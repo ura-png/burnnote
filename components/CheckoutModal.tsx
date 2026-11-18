@@ -165,20 +165,32 @@ export default function CheckoutModal() {
           {stage === 'SUCCESS' ? (
             /* Celebration Screen */
             <div className="text-center py-6 space-y-5">
-              <div className="w-16 h-16 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center mx-auto shadow-[0_0_30px_rgba(245,158,11,0.5)]">
-                <Sparkles className="w-8 h-8" />
+              <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto ${
+                plan === 'ENTERPRISE'
+                  ? 'bg-purple-500/20 border border-purple-500/40 shadow-[0_0_30px_rgba(168,85,247,0.5)]'
+                  : 'bg-amber-500/20 border border-amber-500/40 shadow-[0_0_30px_rgba(245,158,11,0.5)]'
+              }`}>
+                <Sparkles className={`w-8 h-8 ${plan === 'ENTERPRISE' ? 'text-purple-400' : 'text-amber-400'}`} />
               </div>
 
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-xs">
+                <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-mono text-xs border ${
+                  plan === 'ENTERPRISE'
+                    ? 'bg-purple-500/10 border-purple-500/30 text-purple-400'
+                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                }`}>
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>TRANSACTION CONFIRMED</span>
+                  <span>TRANSACTION CONFIRMED · {plan}</span>
                 </div>
                 <h3 className="text-2xl font-bold font-mono text-white">
-                  {t.checkout.successTitle}
+                  {plan === 'ENTERPRISE'
+                    ? (t.checkout.successTitleEnterprise || 'ENTERPRISE PLAN ACTIVATED!')
+                    : t.checkout.successTitle}
                 </h3>
                 <p className="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
-                  {t.checkout.successDesc}
+                  {plan === 'ENTERPRISE'
+                    ? (t.checkout.successDescEnterprise || 'Full Enterprise access granted: 1,000,000 chars, 200 MB files, team workspaces.')
+                    : t.checkout.successDesc}
                 </p>
               </div>
 
@@ -186,7 +198,11 @@ export default function CheckoutModal() {
                 <a
                   href="/"
                   onClick={(e) => { e.preventDefault(); closeCheckoutModal(); window.scrollTo({ top: 0, behavior: 'smooth' }); if (window.location.pathname !== '/') { window.location.href = '/'; } }}
-                  className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-mono text-xs font-bold transition-all shadow-[0_0_20px_rgba(245,158,11,0.4)] flex items-center justify-center gap-2"
+                  className={`w-full py-3 px-6 rounded-xl font-mono text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                    plan === 'ENTERPRISE'
+                      ? 'bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-400 hover:to-indigo-400 text-white shadow-[0_0_20px_rgba(168,85,247,0.4)]'
+                      : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 shadow-[0_0_20px_rgba(245,158,11,0.4)]'
+                  }`}
                 >
                   <Flame className="w-4 h-4" />
                   <span>{t.checkout.createNoteBtn || 'Create Encrypted Note'}</span>
