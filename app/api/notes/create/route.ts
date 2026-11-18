@@ -3,8 +3,25 @@ import { createBurnNoteAction } from '@/app/actions';
 import { createNoteSchema } from '@/lib/validations';
 
 export async function POST(req: NextRequest) {
+  // Enforce JSON Content-Type
+  const contentType = req.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return NextResponse.json(
+      { success: false, error: 'Content-Type must be application/json' },
+      { status: 415 }
+    );
+  }
+
   try {
-    const body = await req.json();
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON body' },
+        { status: 400 }
+      );
+    }
 
     // 1. Zod Validation
     const validation = createNoteSchema.safeParse(body);
