@@ -316,7 +316,8 @@ export const translations = {
       "mainHeading": "Simple, Transparent Security",
       "manageSubBtn": "Manage Subscription",
       "archGuaranteeTitle": "Immutable Zero-Knowledge Architecture Across Every Tier",
-      "archGuaranteeDesc": "Regardless of whether you choose Free, PRO, or Enterprise, the decryption key (#key=...) is derived client-side and never leaves your browser."
+      "archGuaranteeDesc": "Regardless of whether you choose Free, PRO, or Enterprise, the decryption key (#key=...) is derived client-side and never leaves your browser.",
+      "createNoteBtn": "Create Note"
     },
     "auth": {
       "loginTitle": "Sign In to Account",
@@ -391,6 +392,7 @@ export const translations = {
       "successTitle": "PRO SUBSCRIPTION ACTIVATED!",
       "successDesc": "All extended limits (50 MB files, custom timers, password lock) have been immediately unlocked on your account.",
       "continueBtn": "Proceed to Create Note",
+      "createNoteBtn": "Create Encrypted Note →",
       "invalidCard": "Please enter a valid card number (16 digits).",
       "invalidExpiry": "Enter a valid expiry date (MM/YY).",
       "invalidCvc": "Enter a 3-digit CVC/CVV code.",
@@ -872,7 +874,8 @@ export const translations = {
       "mainHeading": "Прості, прозорі тарифи безпеки",
       "manageSubBtn": "Керувати підпискою",
       "archGuaranteeTitle": "Незмінна Zero-Knowledge архітектура на кожному тарифі",
-      "archGuaranteeDesc": "Незалежно від обраного плану (Free, PRO чи Enterprise), ключ дешифрування (#key=...) генерується на стороні клієнта і ніколи не залишає ваш браузер."
+      "archGuaranteeDesc": "Незалежно від обраного плану (Free, PRO чи Enterprise), ключ дешифрування (#key=...) генерується на стороні клієнта і ніколи не залишає ваш браузер.",
+      "createNoteBtn": "Створити нотатку"
     },
     "auth": {
       "loginTitle": "Вхід в акаунт",
@@ -947,6 +950,7 @@ export const translations = {
       "successTitle": "ПІДПИСКУ PRO АКТИВОВАНО!",
       "successDesc": "Всі розширені ліміти (50 МБ, 7 днів, 10 переглядів) миттєво підключено до вашого акаунту.",
       "continueBtn": "Перейти до створення нотатки",
+      "createNoteBtn": "Створити зашифровану нотатку →",
       "invalidCard": "Будь ласка, введіть дійсний номер картки (16 цифр).",
       "invalidExpiry": "Введіть коректний термін дії картки (ММ/РР).",
       "invalidCvc": "Введіть 3-значний CVC/CVV код.",
@@ -1428,7 +1432,8 @@ export const translations = {
       "mainHeading": "Proste, Przejrzyste Bezpieczeństwo",
       "manageSubBtn": "Zarządzaj subskrypcją",
       "archGuaranteeTitle": "Niezmienna architektura Zero-Knowledge w każdym planie",
-      "archGuaranteeDesc": "Bez względu na wybrany pakiet, klucz deszyfrujący (#key=...) jest tworzony lokalnie i nigdy nie opuszcza Twojej przeglądarki."
+      "archGuaranteeDesc": "Bez względu na wybrany pakiet, klucz deszyfrujący (#key=...) jest tworzony lokalnie i nigdy nie opuszcza Twojej przeglądarki.",
+      "createNoteBtn": "Utwórz notatkę"
     },
     "auth": {
       "loginTitle": "Logowanie do konta",
@@ -1503,6 +1508,7 @@ export const translations = {
       "successTitle": "SUBSKRYPCJA PRO AKTYWNA!",
       "successDesc": "Wszystkie rozszerzone limity zostały natychmiast odblokowane na Twoim koncie.",
       "continueBtn": "Przejdź do tworzenia notatek",
+      "createNoteBtn": "Utwórz zaszyfrowaną notatkę →",
       "invalidCard": "Wprowadź prawidłowy 16-cyfrowy numer karty.",
       "invalidExpiry": "Wprowadź prawidłową datę ważności (MM/RR).",
       "invalidCvc": "Wprowadź 3-cyfrowy kod CVC/CVV.",
@@ -1984,7 +1990,8 @@ export const translations = {
       "mainHeading": "Einfache, transparente Sicherheit",
       "manageSubBtn": "Abo verwalten",
       "archGuaranteeTitle": "Garantierte Zero-Knowledge-Architektur in jedem Tarif",
-      "archGuaranteeDesc": "Unabhängig vom gewählten Plan wird der Entschlüsselungsschlüssel (#key=...) ausschließlich clientseitig generiert."
+      "archGuaranteeDesc": "Unabhängig vom gewählten Plan wird der Entschlüsselungsschlüssel (#key=...) ausschließlich clientseitig generiert.",
+      "createNoteBtn": "Notiz erstellen"
     },
     "auth": {
       "loginTitle": "Kontoanmeldung",
@@ -2059,6 +2066,7 @@ export const translations = {
       "successTitle": "PRO-ABONNEMENT AKTIVIERT!",
       "successDesc": "Alle erweiterten Limits (50 MB, flexible Timer, Passwortschutz) sind jetzt freigeschaltet.",
       "continueBtn": "Weiter zur Notizerstellung",
+      "createNoteBtn": "Verschlüsselte Notiz erstellen →",
       "invalidCard": "Bitte geben Sie eine gültige 16-stellige Kartennummer ein.",
       "invalidExpiry": "Bitte geben Sie ein gültiges Ablaufdatum ein (MM/JJ).",
       "invalidCvc": "Bitte geben Sie den 3-stelligen CVC-Code ein.",

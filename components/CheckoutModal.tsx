@@ -182,10 +182,18 @@ export default function CheckoutModal() {
                 </p>
               </div>
 
-              <div className="pt-3">
+              <div className="pt-3 space-y-2.5">
+                <a
+                  href="/"
+                  onClick={(e) => { e.preventDefault(); closeCheckoutModal(); window.scrollTo({ top: 0, behavior: 'smooth' }); if (window.location.pathname !== '/') { window.location.href = '/'; } }}
+                  className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-mono text-xs font-bold transition-all shadow-[0_0_20px_rgba(245,158,11,0.4)] flex items-center justify-center gap-2"
+                >
+                  <Flame className="w-4 h-4" />
+                  <span>{t.checkout.createNoteBtn || 'Create Encrypted Note'}</span>
+                </a>
                 <button
                   onClick={closeCheckoutModal}
-                  className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-mono text-xs font-bold transition-all shadow-[0_0_20px_rgba(245,158,11,0.4)]"
+                  className="w-full py-2.5 px-6 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 font-mono text-xs font-medium transition-colors"
                 >
                   {t.checkout.continueBtn}
                 </button>

@@ -271,7 +271,7 @@ export default function PricingPage() {
         <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 flex items-center justify-center shrink-0">
           <Lock className="w-5 h-5 text-indigo-400" />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1 flex-1">
           <h4 className="text-sm font-bold font-mono text-white">
             {t.pricing.archGuaranteeTitle}
           </h4>
@@ -279,6 +279,14 @@ export default function PricingPage() {
             {t.pricing.archGuaranteeDesc}
           </p>
         </div>
+        <Link
+          href="/"
+          className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-mono text-xs font-semibold transition-all active:scale-95 shadow-md"
+        >
+          <Flame className="w-3.5 h-3.5" />
+          <span>{t.pricing.createNoteBtn || 'Create Note'}</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
       </div>
 
       {/* FAQ Section */}
