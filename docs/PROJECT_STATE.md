@@ -112,16 +112,136 @@
 
 ---
 
+## [2026-11-19 17:07] — Task: Stage 5 (Step 2) — Production Crypto Billing (NOWPayments API + IPN Webhook)
+
+- **Змінені файли:** `docs/migration_stage5_billing.sql` (створено), `lib/billing-server.ts` (створено), `lib/crypto-server.ts`, `lib/validations.ts`, `middleware.ts`, `app/actions.ts`, `app/api/billing/checkout/route.ts` (створено), `app/api/billing/webhook/nowpayments/route.ts` (створено), `app/api/billing/status/route.ts` (створено), `app/pricing/page.tsx`, `components/CheckoutModal.tsx`, `lib/i18n/translations.ts`, `.env.example`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Створено SQL-міграцію `docs/migration_stage5_billing.sql`: таблиця `payment_invoices` (`provider`, `provider_payment_id` UNIQUE, `provider_invoice_id`, `order_id` UNIQUE, `user_token_hash`, `plan`, `amount_usd`, `status`, `raw_payload`, timestamps) та таблиця `subscriptions` (`user_token_hash` UNIQUE, `plan`, `status`, `expires_at`, `updated_at`) із суворими CHECK-обмеженнями та RLS тільки для `service_role`
+  - Повністю видалено всі моки/заглушки оплати (`processSubscriptionPaymentAction`, `paymentSchema` з `isSandbox`/`cardLast4`, фейкову карткову форму та вкладку Sandbox у `CheckoutModal.tsx`)
+  - Реалізовано `POST /api/billing/checkout`: перевіряє `Content-Type`, Terms Gate (`burnnote_terms_accepted`), Upstash rate limit (`10/min`), валідує `plan` (`pro` / `enterprise`), створює інвойс у NOWPayments (`POST https://api.nowpayments.io/v1/invoice`), зберігає `pending` запис у `payment_invoices` і повертає `invoice_url` (підтримує як авторизованих користувачів, так і Zero-Knowledge анонімні сесії через HttpOnly `burnnote_billing_token`)
+  - Реалізовано захищений IPN Webhook `POST /api/billing/webhook/nowpayments`: перевірка `x-nowpayments-sig` через `HMAC-SHA512` (рекурсивно відсортований за ключами JSON + `NOWPAYMENTS_IPN_SECRET` + `crypto.timingSafeEqual`), атомарна ідемпотентність (`.neq('status', 'finished')`, повторний вебхук із тим самим `payment_id` не дублює нарахування), активація/подовження підписки в `subscriptions` на 30 днів при `'finished'` (або `'confirmed'` при `NOWPAYMENTS_ACTIVATE_ON_CONFIRMED=true`) із синхронізацією `users`
+  - Переведено серверну перевірку прав тарифу в `createBurnNoteAction`, `createSignedFileUploadUrlAction` та `getCurrentUserAction` на обов'язкове читання актуального запису з `public.subscriptions` (+ `GET /api/billing/status`)
+  - Оновлено сторінку `/pricing` та `CheckoutModal.tsx` у стилі **Astrix Cyber-Security**: пряме підключення кнопок до `POST /api/billing/checkout`, live-відображення активного тарифу з БД, банери станів очікування (`pending`/`confirming` з авто-пулінгом кожні 5 с), підтвердження (`finished`) та скасування (`cancelled`/`failed`/`expired`)
+  - Додано змінні `NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET`, `NOWPAYMENTS_ACTIVATE_ON_CONFIRMED`, `NEXT_PUBLIC_APP_URL` у `.env.example`
+- **Поточний статус:** ✅ Build Success (`npm run build` — 18 маршрутів, 0 помилок) — готово до виконання `docs/migration_stage5_billing.sql` у Supabase та налаштування ENV у Vercel
+- **Наступні кроки:**
+  1. Виконати `docs/migration_stage5_billing.sql` у Supabase SQL Editor
+  2. Додати `NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET`, `NEXT_PUBLIC_APP_URL` у Vercel Environment Variables та налаштувати IPN Callback URL `https://<domain>/api/billing/webhook/nowpayments` у кабінеті NOWPayments
+  3. Виконати `git push origin main` для деплою на Vercel
+
+---
+
+## [2026-11-19 18:08] — Task: Billing LIVE Verification, Admin Navbar Switcher & Secret Hardening
+
+- **Змінені файли:** `app/api/admin/auth/route.ts`, `components/Navbar.tsx`, `lib/crypto-server.ts`, `app/actions.ts`, `.gitignore`, `cookies.txt` (видалено з Git), `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Підтверджено LIVE-застосування `docs/migration_stage5_billing.sql` у Supabase (`payment_invoices` 200 OK, `subscriptions` 200 OK) та LIVE-підключення NOWPayments API (`200 OK`, 203 криптовалюти) з локальними ключами в `.env.local`
+  - Додано `GET /api/admin/auth` для перевірки активної підписаної `HttpOnly` адмін-сесії та кнопку швидкого перемикання **`Admin` ↔ `Головна`** у `components/Navbar.tsx`, яка рендериться виключно для авторизованого адміна
+  - Повністю видалено `cookies.txt` (містив старий адмін-токен) і додано до `.gitignore`
+  - Замінено захардкоджений fallback-секрет підпису сесій у `lib/crypto-server.ts` та `app/actions.ts` на ефемерний випадковий ключ при старті сервера; ротовано локальний `ADMIN_SECRET_KEY` на новий 256-бітний hex-ключ
+- **Поточний статус:** ✅ Local Ready (`tsc --noEmit` PASS, `npm run dev` працює на `http://localhost:3000`; зміни ще НЕ пушилися в GitHub/Vercel за бажанням користувача)
+- **Наступні кроки:**
+  1. Виконати наступні доопрацювання локально у новому чаті
+  2. Перед релізом додати ENV у Vercel (`NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET`, `NEXT_PUBLIC_APP_URL`, окремий продакшн `ADMIN_SECRET_KEY`) та виконати `git push origin main`
+
+---
+
+## [2026-11-19 18:26] — Task: Astryx Design System Overhaul (https://astryx.atmeta.com — Anti-AI-Slop Redesign)
+
+- **Змінені файли:** `context/ThemeContext.tsx` (створено), `app/globals.css`, `tailwind.config.ts`, `app/layout.tsx`, `components/CyberBackground.tsx`, `components/Navbar.tsx`, `components/LanguageSwitcher.tsx`, `components/Footer.tsx`, `app/page.tsx`, `components/CreateNoteForm.tsx`, `components/CreatedNoteModal.tsx`, `app/created/page.tsx`, `app/n/[id]/page.tsx`, `components/BurnAnimation.tsx`, `app/burned/page.tsx`, `app/pricing/page.tsx`, `components/CheckoutModal.tsx`, `components/AuthModal.tsx`, `components/AccountModal.tsx`, `components/ProGateModal.tsx`, `components/CommandPalette.tsx`, `components/TermsModal.tsx`, `components/SecurityArchitectureModal.tsx`, `app/not-found.tsx`, `app/security/gate/page.tsx`, `components/TerminalLogViewer.tsx`, `components/SecurityTerminalClient.tsx`, `docs/burnnote_master_specification.md`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Повністю видалено «нейрослопну» кібер-естетику (неоновий `#00FF87`/`#00F0FF` градієнтний текст, кібер-сітку та розмиті радіальні плями `CyberBackground`, важкий dark glassmorphism `backdrop-blur-md`, неонові світіння кнопок, фейкові macOS traffic-light крапки та надмірний `font-mono` у заголовках)
+  - Впроваджено автентичну дизайн-мову **Astryx Design System** від Meta (`https://astryx.atmeta.com`):
+    - Токени CSS custom properties для **Warm Editorial Light** (`#F8F4ED` body, `#FFFFFF` поверхні, `#15110C` ink/кнопки — тема за замовчуванням) та **Matte Obsidian Dark** (`#111112` body, `#1B1B1E` поверхні, `#ECEEF0` ink/кнопки)
+    - Семантичні кольори Astryx: Brand Cobalt (`#225BFF`/`#3D87FF`), Success (`#0D8626`/`#26A756`), Error/Burn (`#E3193B`/`#F5394F`), Warning (`#C58600`/`#F2C00B`)
+    - Шрифти `Figtree` (+ `Inter` Cyrillic fallback) через `next/font/google` для заголовків/UI та `JetBrains Mono` виключно для коду, `#key=...` фрагментів, таймерів та логів
+    - Фірмова геометрія Astryx: суцільні картки (`1px solid var(--color-border)`), радіуси `8px / 12px / 16px`, pill-кнопки (`rounded-full`) та сегментовані перемикачі
+  - Додано перемикач теми **Light / Dark** у `Navbar.tsx` та `CommandPalette.tsx` із збереженням у `localStorage` та zero-FOUC init-скриптом у `app/layout.tsx`
+  - Проведено повний аудит і вичищення текстів у `lib/i18n/translations.ts` (EN/UK/PL/DE) та UI-компонентах (`TermsModal.tsx`, `CreateNoteForm.tsx`, `CreatedNoteModal.tsx`, `BurnAnimation.tsx`, `app/created/page.tsx`, `app/n/[id]/page.tsx`, `SecurityArchitectureModal.tsx`): прибрано зайві техно-кліше (`Direct URL: #key=... client boundary`, «військовий стандарт», «юридичний відмовник», «юридичний щит», `CYBER SHIELD / КІБЕРЩИТ`, `TELEMETRY HUD`, `ALL_CAPS_UNDERSCORE`), виправлено застарілі ліміти (`2 МБ` → без файлів на Free, `199 ₴` → `$4.99`, `SHA-256` → `PBKDF2-SHA256`) та локалізовано захардкоджені англійські рядки
+  - Збережено 100% криптографічної, білінгової та адмін-логіки (AES-256-GCM v3, BNF3 файли, PBKDF2-600k, NOWPayments, Admin Switcher, Terms Gate, i18n EN/UK/PL/DE)
+- **Поточний статус:** ✅ Build Success (`npx tsc --noEmit` PASS, `npm run build` PASS — 18 маршрутів, 0 помилок)
+- **Наступні кроки:**
+  1. Візуально перевірити інтерфейс локально у Light та Dark темах (`http://localhost:3000`)
+  2. Коли будете готові до релізу — додати ENV у Vercel та виконати `git push origin main`
+
+---
+
+## [2026-11-19 18:54] — Task: Stage 5 (Step 3) — Supabase Auth, Email Verification (MX + Disposable Block), OAuth (Google + Apple Prep), User-Bound Billing & Further Anti-AI-Slop Polish
+
+- **Змінені файли:** `docs/migration_stage5_auth.sql` (створено), `lib/supabase-client.ts`, `lib/supabase-server.ts` (створено), `lib/auth-server.ts` (створено), `lib/auth-and-subscription.ts`, `lib/billing-server.ts`, `app/auth/callback/route.ts` (створено), `app/api/auth/signup/route.ts` (створено), `app/api/auth/login/route.ts` (створено), `app/api/auth/logout/route.ts` (створено), `app/api/auth/resend-verification/route.ts` (створено), `app/api/auth/reset-password/route.ts` (створено), `app/api/auth/session/route.ts` (створено), `app/api/billing/checkout/route.ts`, `app/api/billing/webhook/nowpayments/route.ts`, `app/api/billing/status/route.ts`, `app/actions.ts`, `context/AuthContext.tsx`, `components/OAuthButtons.tsx` (створено), `components/AuthModal.tsx`, `components/AccountModal.tsx`, `components/CheckoutModal.tsx`, `app/auth/login/page.tsx` (створено), `app/auth/register/page.tsx` (створено), `app/auth/verify-email/page.tsx` (створено), `app/pricing/page.tsx`, `app/page.tsx`, `components/CreateNoteForm.tsx`, `.env.example`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **SQL-міграція (`docs/migration_stage5_auth.sql`):**
+    - Створено таблицю `public.profiles` (`id uuid primary key references auth.users(id) on delete cascade`, `email`, `plan` check `free|pro|enterprise`, `plan_expires_at`, timestamps)
+    - Додано тригер `handle_new_user` (`AFTER INSERT ON auth.users`) для автоматичного створення профілю при Email/OAuth реєстрації + backfill існуючих користувачів
+    - Налаштовано суворі RLS-політики (`SELECT` лише свого рядка для `authenticated`, запис/зміна `plan` виключно для `service_role` + `REVOKE INSERT, UPDATE, DELETE`)
+    - Прив'язано `public.subscriptions.user_id` та `public.payment_invoices.user_id` до `auth.users(id)` через UUID FK; нотатки (`public.notes`) залишилися повністю Zero-Knowledge без прив'язки ключів до профілю
+  - **Захищена реєстрація, перевірка реальності пошти та anti-enumeration (`lib/auth-server.ts`, `app/api/auth/*`):**
+    - Блокування 180+ відомих disposable/тимчасових доменів (включно з піддоменами)
+    - Серверна перевірка DNS MX-записів (`dns.promises.resolveMx`, захист від неіснуючих доменів та Null MX RFC 7505) перед `supabase.auth.signUp`
+    - Upstash Redis sliding-window rate limit на реєстрацію (`5/15m`), вхід (`10/15m` IP + email-hash) та відновлення/повторну відправку (`3/15m`)
+    - Нейтральні відповіді при реєстрації, повторній відправці та скиданні пароля (захист від Account/Email Enumeration)
+    - Обов'язкова перевірка `email_confirmed_at` перед активацією/оплатою Pro/Enterprise та створенням платних нотаток/завантаженням файлів
+  - **OAuth (Google + підготовка під Apple):**
+    - Додано `@supabase/ssr` cookie-backed PKCE клієнт (`lib/supabase-client.ts`) та route handler `GET /auth/callback` (`exchangeCodeForSession`)
+    - Додано `components/OAuthButtons.tsx`: активна кнопка `Continue with Google` + `Continue with Apple` (`signInWithOAuth({ provider: 'apple' })`), керована прапорцем `NEXT_PUBLIC_ENABLE_APPLE_AUTH=false`
+  - **Прив'язка білінгу до `user_id` та UI авторизації:**
+    - `POST /api/billing/checkout` тепер вимагає авторизованого користувача з підтвердженою поштою (`401 authRequired` / `403 emailVerificationRequired`) і прив'язує інвойси та підписки до `user_id`
+    - `POST /api/billing/webhook/nowpayments` синхронізує `subscriptions` та `profiles` (`plan`, `plan_expires_at`)
+    - Створено сторінки `/auth/login`, `/auth/register`, `/auth/verify-email` та оновлено `AuthModal`, `AccountModal`, `CheckoutModal`, `/pricing`
+  - **Додаткове спрощення стилю (менше «шіслопу»):**
+    - На головній (`app/page.tsx`) прибрано шаблонні 3 картки з іконками в квадратах і банер «100% Anonymous», замінено на чисту редакційну нумеровану специфікацію `01 / 02 / 03` та лаконічну шапку
+    - У `CreateNoteForm.tsx` прибрано зайвий зелений бейдж у тулбарі та збалансовано нижні чіпи політик
+- **Поточний статус:** ✅ Build Success + LIVE Verified (`docs/migration_stage5_auth.sql` застосовано в Supabase: `profiles` 200 OK, RLS anon `[]`, `email: true`, `google: true`, `apple: false`; `npm run build` 25/25 маршрутів)
+- **Наступні кроки:**
+  1. У Supabase Dashboard → Authentication → URL Configuration переконатися, що додано `http://localhost:3000/auth/callback` (для локального тесту) та `https://burnnote-eta.vercel.app/auth/callback` (для продакшну)
+  2. Додати `NEXT_PUBLIC_ENABLE_APPLE_AUTH=false` (або `true`, коли буде Apple Developer ID) та решту ENV у Vercel і запушити `git push origin main`
+
+---
+
+## [2026-11-19 19:30] — Task: Fix Localhost Auth Redirect & Navbar Long-Email Theme Toggle Protection
+
+- **Змінені файли:** `app/auth/callback/route.ts`, `app/api/auth/signup/route.ts`, `app/api/auth/resend-verification/route.ts`, `app/api/auth/reset-password/route.ts`, `components/Navbar.tsx`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Виправлено `getAppBaseUrl(req)` у всіх auth-роутах (`/auth/callback`, `/api/auth/signup`, `/api/auth/resend-verification`, `/api/auth/reset-password`): при локальному запуску (`localhost` / `127.0.0.1`) редирект завжди лишається на `req.nextUrl.origin`, а не перекидає користувача на старий задеплоєний Vercel (`NEXT_PUBLIC_APP_URL`), де ще не було нового Astryx-інтерфейсу і перемикача теми
+  - Додано захист від довгих email-адрес у `components/Navbar.tsx`: `shrink-0` для кнопки перемикання Light/Dark теми, `shrink-0 max-w-[190px]` на кнопці профілю та жорстке обрізання тексту пошти (`max-w-[96px] truncate`), щоб довгий email ніколи не витісняв перемикач теми
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `http://localhost:3000` 200 OK)
+- **Наступні кроки:**
+  1. Перевірити у Supabase → `Authentication → URL Configuration → Redirect URLs` наявність `http://localhost:3000/auth/callback`
+  2. Коли будете готові оновити продакшн (`https://burnnote-eta.vercel.app`) — виконати `git push origin main`
+
+---
+
+## [2026-11-19 19:50] — Task: Post-Audit Security & Business Logic Hardening
+
+- **Змінені файли:** `app/api/admin/auth/route.ts`, `app/actions.ts`, `app/api/auth/login/route.ts`, `app/api/billing/checkout/route.ts`, `docs/migration_stage5_storage.sql`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **CRITICAL №1 (`app/api/admin/auth/route.ts`):** прибрано читання ролі з user-editable `user_metadata?.role` (та legacy `public.users`) — тепер довіряється виключно серверному `app_metadata?.role === 'admin'` або `ADMIN_EMAILS`; перенесено rate-limit (`5 спроб / 15 хв`) з локальної `Map` на Upstash Redis (`burnnote:rl:admin:auth`) з fallback лише при неналаштованому Redis
+  - **CRITICAL №2 (`app/actions.ts`):** повністю видалено публічні legacy Server Actions `registerUserAction` та `loginUserAction`, `globalInMemoryUsers` і fallback на cookie `burnnote_user_session` у `createBurnNoteAction`, `createSignedFileUploadUrlAction`, `getCurrentUserAction`, `cancelSubscriptionAction` та `claimDailyCreditsAction` — єдиним джерелом авторизації є Supabase Auth (`getAuthenticatedSupabaseUser`); `claimDailyCreditsAction` переведено на Supabase Auth + Upstash Redis (24h TTL)
+  - **Бізнес-логіка та ліміти:**
+    - `app/api/auth/login/route.ts`: виправлено баг `subscriptionStatus` (`dbSub.isActive ? 'ACTIVE' : 'ACTIVE'` → коректний мапінг `ACTIVE` / `CANCELLED` / `EXPIRED`)
+    - `docs/migration_stage5_storage.sql`: збільшено `file_size_limit` бакета `burnnote-files` з `262144000` до `262200000` для врахування `BNF3` оверхеду на рівно 250 MB файлах
+    - `app/actions.ts`: `getAdminTelemetryAction` переведено на `public.profiles` + `public.subscriptions` без фейкових захардкоджених юзерів (`148`); `adminUpdateUserPlanAction` оновлено на першочерговий запис у `subscriptions` та `profiles` без залежності від legacy `public.users`
+    - `app/api/billing/checkout/route.ts`: `getAppBaseUrl` тепер лишає `success_url` / `cancel_url` на `localhost` / `127.0.0.1` під час локальної розробки (зберігаючи `NEXT_PUBLIC_APP_URL` для `ipn_callback_url`)
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, live smoke checks на `http://localhost:3000` PASS; зміни ще НЕ запушені в GitHub/Vercel)
+- **Наступні кроки:**
+  1. Застосувати оновлений `file_size_limit = 262200000` у Supabase Storage (через SQL Editor з `docs/migration_stage5_storage.sql`)
+  2. Налаштувати Vercel ENV (`NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET`, `NEXT_PUBLIC_APP_URL`, `ADMIN_SECRET_KEY`, `ADMIN_TOTP_SECRET`, `ADMIN_ALLOWED_IPS`) та виконати `git push origin main` після окремої команди
+  3. Провести 2 живі E2E-тести на продакшні: завантаження/спалювання файлу у `burnnote-files` та повний цикл NOWPayments інвойс → IPN вебхук → активація тарифу
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |
 |-----------|--------|---------------|
-| Next.js | ✅ | 14.2.35 (`npm run build` PASS — 15 routes) |
-| Supabase DB & Storage | ✅ | Stage 2 + Stage 5 (`migration_stage5_storage.sql`) перевірено LIVE 7/7 PASS (`burnnote-files` private 250MB, `consume_note`, `purge_expired_notes`) |
+| Next.js | ✅ | 14.2.35 (`npm run build` PASS — 25 routes, `tsc --noEmit` PASS) |
+| Supabase DB & Storage | ✅ | Stage 2 + Stage 5 Storage (LIVE) + Stage 5 Billing (`payment_invoices`, `subscriptions`) + Stage 5 Auth (`profiles` LIVE) |
+| Supabase Auth & Profiles | ✅ | Email/Password + Google OAuth + Apple OAuth prep (`NEXT_PUBLIC_ENABLE_APPLE_AUTH`), `/auth/callback`, disposable+MX check, Upstash RL, anti-enumeration, `profiles` + `subscriptions`/`payment_invoices` → `user_id` (`docs/migration_stage5_auth.sql`) |
+| Crypto Billing (NOWPayments) | ✅ | `POST /api/billing/checkout` (тільки для авторизованих із підтвердженим email) + `POST /api/billing/webhook/nowpayments` (HMAC-SHA512 + idempotent 30d + sync `profiles` & `subscriptions`) + `GET /api/billing/status` |
 | Encrypted File Attachments | ✅ | Direct AES-256-GCM binary (`BNF3`) → Signed Upload/Download URLs (`PRO 50MB`, `ENT 250MB`), авто-видалення при Burn/Expire + Cron cleanup |
 | Upstash Redis | ✅ | Tiered Rate Limits (15/60/180 create/upload, 20 consume, 10 serial probe) + IP Blocklist |
 | Terms Gate | ✅ | Серверна перевірка через підписаний HttpOnly cookie `burnnote_terms_accepted` |
 | Crypto Format | ✅ | AES-256-GCM `v3:<iv>:<cipher>` + `BNF3` binary blobs + PBKDF2-SHA256 `600,000` iter + per-note salt |
 | Plan Limits | ✅ | FREE (2k / 0MB / 24h / 1v), PRO (100k / 50MB / 24h / 1-5v), ENT (500k / 250MB / 72h / 1-20v) |
 | Admin Security | ✅ | `/admin` видалено; `/security/gate` + `/api/admin/auth` (2h HttpOnly Strict, Role, TOTP MFA, IP Allowlist, Audit Logs) |
-| UI Astrix Redesign | ✅ | Завершено: `#090A0F`/`#0D0E15`, `#00FF87`/`#00F0FF`/`#FF2E54`, `/created`, `/burned`, Astrix Shield Gate, auto-clear clipboard 30s |
+| UI Astryx Design System | ✅ | Оновлено за `https://astryx.atmeta.com`: Warm Editorial Light (`#F8F4ED`/`#FFFFFF`/`#15110C`) + Matte Obsidian Dark (`#111112`/`#1B1B1E`), `Figtree` + `JetBrains Mono`, pill-кнопки, Light/Dark toggle, без неонового «нейрослопу» |

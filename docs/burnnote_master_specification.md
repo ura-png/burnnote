@@ -13,15 +13,20 @@
 
 ---
 
-## 2. Дизайн-система «Astrix Cyber-Security» (UI/UX)
+## 2. Дизайн-система «Astryx Design System» (https://astryx.atmeta.com)
 
 ### 2.1. Візуальний стиль та колірна палітра
 
-- **Фон:** `#090A0F`, `#0D0E15` + subtle cyber grid
-- **Акценти:** `#00FF87` / `#00F0FF` (cyber green), `#FF2E54` (burn/destroy)
-- **Поверхні:** Glassmorphic dark, `backdrop-blur-md`, `border-white/10`
-- **Типографіка заголовків:** Inter / Geist / SF Pro Display
-- **Крипто-дані:** JetBrains Mono / Fira Code
+- **Підхід:** Офіційна дизайн-мова **Astryx by Meta** — тепла редакційна світла тема за замовчуванням + стримана матова темна тема з перемикачем Light/Dark. Без неонових світінь, кібер-сіток, градієнтного тексту та важкого glassmorphism.
+- **Світла тема (`data-theme="light"`, за замовчуванням):**
+  - Фон: `#F8F4ED` (теплий папір / linen), поверхні: `#FFFFFF`, приглушені панелі: `#F3EEE6` / `#EBE5DB`
+  - Основний текст та акцент кнопок: `#15110C` (теплий графіт) + `#FFFFFF` текст на кнопці
+- **Темна тема (`data-theme="dark"`):**
+  - Фон: `#111112` (матовий обсидіан), поверхні: `#1B1B1E`, панелі: `#161618` / `#242529`
+  - Основний текст та акцент кнопок: `#ECEEF0` + `#15110C` текст на кнопці
+- **Семантичні кольори Astryx:** Brand Cobalt `#225BFF` / `#3D87FF`, Success `#0D8626` / `#26A756`, Error / Burn `#E3193B` / `#F5394F`, Warning `#C58600` / `#F2C00B`
+- **Поверхні та геометрія:** Суцільні картки (`1px solid var(--color-border)`), радіуси `8px / 12px / 16px`, фірмові pill-кнопки (`rounded-full`)
+- **Типографіка:** `Figtree` (+ `Inter` Cyrillic fallback) для заголовків і UI; `JetBrains Mono` виключно для коду, ключів `#key=...` та технічних метаданих
 
 ### 2.2. User Flow
 

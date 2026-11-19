@@ -3,26 +3,31 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Flame, 
-  Lock, 
-  Clock, 
-  Paperclip, 
-  X, 
-  ShieldCheck, 
-  FileCode, 
+import {
+  Flame,
+  Lock,
+  Clock,
+  Paperclip,
+  X,
+  FileText,
   AlertCircle,
   UploadCloud,
-  Crown,
   KeyRound,
   Eye,
   EyeOff,
   ChevronDown,
   Sparkles,
   Check,
-  Code2
+  Code2,
+  ShieldCheck,
 } from 'lucide-react';
-import { encryptNote, hashPassword, encryptFileToBlob, generateMasterKey, generateSecurePassword } from '@/lib/security-and-crypto';
+import {
+  encryptNote,
+  hashPassword,
+  encryptFileToBlob,
+  generateMasterKey,
+  generateSecurePassword,
+} from '@/lib/security-and-crypto';
 import { createBurnNoteAction } from '@/app/actions';
 import { formatBytes } from '@/lib/utils';
 import CreatedNoteModal from './CreatedNoteModal';
@@ -32,7 +37,7 @@ import { useModals } from '@/context/ModalContext';
 
 export default function CreateNoteForm() {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { isPro, isEnterprise, planLimits, openProGateModal } = useAuth();
   const { openTermsGate } = useModals();
   const [content, setContent] = useState('');
@@ -211,7 +216,18 @@ export default function CreateNoteForm() {
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [content, selectedFile, isSubmitting, enablePassword, password, confirmPassword, expiresInHours, burnAfterReadSeconds, isCodeSnippet, maxViews]);
+  }, [
+    content,
+    selectedFile,
+    isSubmitting,
+    enablePassword,
+    password,
+    confirmPassword,
+    expiresInHours,
+    burnAfterReadSeconds,
+    isCodeSnippet,
+    maxViews,
+  ]);
 
   const uploadEncryptedBlobToSignedUrl = (
     signedUrl: string,
@@ -255,7 +271,9 @@ export default function CreateNoteForm() {
       if (!isPro) {
         openProGateModal(t.proGate.reasonChars);
       } else {
-        setErrorMessage(`Максимальна довжина нотатки для вашого плану: ${planLimits.maxChars.toLocaleString()} символів.`);
+        setErrorMessage(
+          `Максимальна довжина нотатки для вашого плану: ${planLimits.maxChars.toLocaleString()} символів.`
+        );
       }
       return;
     }
@@ -434,119 +452,89 @@ export default function CreateNoteForm() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="astrix-card cyber-card-glow rounded-2xl max-w-4xl mx-auto overflow-hidden shadow-2xl transition-all"
+      className="astryx-surface max-w-4xl mx-auto overflow-hidden"
     >
-      {/* Astrix Terminal Bar with Mode Switcher & Real-time Indicator */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-white/10 bg-[#090A0F]/75 font-mono text-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FF2E54]/80" />
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
-            <span className="w-2.5 h-2.5 rounded-full bg-[#00FF87] shadow-[0_0_8px_#00FF87]" />
-          </div>
-
-          <span className="text-white/15 hidden sm:inline">|</span>
-
-          {/* Mode Switcher: Plain Text vs Code / .env */}
-          <div className="flex items-center p-0.5 rounded-lg bg-[#0D0E15] border border-white/10 text-[11px] font-mono">
-            <button
-              type="button"
-              onClick={() => setIsCodeSnippet(false)}
-              className={`flex items-center gap-1 px-2.5 py-0.5 rounded-md transition-colors ${
-                !isCodeSnippet
-                  ? 'bg-white/10 text-white font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <FileCode className="w-3 h-3 text-zinc-400" />
-              <span>Plain Text</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsCodeSnippet(true)}
-              className={`flex items-center gap-1 px-2.5 py-0.5 rounded-md transition-colors ${
-                isCodeSnippet
-                  ? 'bg-[#00F0FF]/15 text-[#00F0FF] font-semibold border border-[#00F0FF]/35 shadow-[0_0_10px_rgba(0,240,255,0.2)]'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <Code2 className="w-3 h-3 text-[#00F0FF]" />
-              <span>Code / .env</span>
-            </button>
-          </div>
+      {/* Top Toolbar — Clean Astryx Segmented Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)]">
+        {/* Left: Mode Switcher */}
+        <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] text-xs">
+          <button
+            type="button"
+            onClick={() => setIsCodeSnippet(false)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full transition-all text-xs ${
+              !isCodeSnippet
+                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>{t.form.modePlainText}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsCodeSnippet(true)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full transition-all text-xs ${
+              isCodeSnippet
+                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
+            }`}
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            <span>{t.form.modeCodeSnippet}</span>
+          </button>
         </div>
 
-        {/* Right Info: Privacy Mask Toggle + Pulsing ZK Badge + Plan Badge */}
-        <div className="flex items-center gap-2.5 text-[11px] text-zinc-400">
-          {/* Privacy Blur Mask Toggle */}
+        {/* Right: Privacy Mask + Encryption Indicator */}
+        <div className="flex items-center gap-2.5 text-xs">
           <button
             type="button"
             onClick={() => setIsPrivacyMasked(!isPrivacyMasked)}
-            title="Privacy Mask (Anti-Shoulder Surfing)"
-            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-mono transition-colors ${
+            title={t.form.privacyMaskTitle}
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium transition-colors ${
               isPrivacyMasked
-                ? 'bg-[#FF2E54]/15 border-[#FF2E54]/40 text-[#FF2E54]'
-                : 'bg-[#0D0E15] border-white/10 text-zinc-400 hover:text-zinc-200'
+                ? 'astryx-badge-danger'
+                : 'bg-[var(--color-background-surface)] border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
             }`}
           >
             {isPrivacyMasked ? (
               <>
-                <EyeOff className="w-3 h-3 text-[#FF2E54]" />
-                <span>Masked</span>
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>{lang === 'uk' ? 'Приховано' : lang === 'pl' ? 'Ukryto' : lang === 'de' ? 'Verdeckt' : 'Masked'}</span>
               </>
             ) : (
               <>
-                <Eye className="w-3 h-3 text-zinc-500" />
-                <span className="hidden sm:inline">Privacy Mask</span>
+                <Eye className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {lang === 'uk' ? 'Приховати текст' : lang === 'pl' ? 'Ukryj tekst' : lang === 'de' ? 'Text verdecken' : 'Privacy mask'}
+                </span>
               </>
             )}
           </button>
-
-          {isEnterprise ? (
-            <span className="hidden sm:flex items-center gap-1 text-[#00F0FF] bg-[#00F0FF]/10 border border-[#00F0FF]/30 px-2 py-0.5 rounded font-mono font-semibold">
-              <Crown className="w-3 h-3" />
-              ENTERPRISE • 500K
-            </span>
-          ) : isPro ? (
-            <span className="hidden sm:flex items-center gap-1 text-[#00FF87] bg-[#00FF87]/10 border border-[#00FF87]/30 px-2 py-0.5 rounded font-mono font-semibold">
-              <Crown className="w-3 h-3" />
-              {t.form.pro100kBadge}
-            </span>
-          ) : (
-            <span className="hidden md:inline text-zinc-500 font-mono">
-              {t.form.freeMaxChars}
-            </span>
-          )}
-
-          {/* Real-time Pulsing AES-256-GCM Badge */}
-          <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#00FF87]/10 border border-[#00FF87]/30 text-[#00FF87] font-mono text-[10px]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00FF87] animate-pulse shrink-0" />
-            <span className="font-semibold tracking-wider">AES-256-GCM • ZERO-KNOWLEDGE</span>
-          </div>
         </div>
       </div>
 
       {/* Error Alert */}
       {errorMessage && (
         <motion.div
-          initial={{ opacity: 0, y: -6 }}
+          initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mx-5 mt-4 p-3.5 rounded-xl bg-[#FF2E54]/10 border border-[#FF2E54]/40 flex items-center gap-3 text-[#FF2E54] text-xs font-mono"
+          className="mx-5 mt-4 px-4 py-3 rounded-[12px] astryx-badge-danger flex items-center gap-2.5 text-xs font-medium"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span className="text-rose-200">{errorMessage}</span>
+          <span className="flex-1">{errorMessage}</span>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
-            className="ml-auto text-[#FF2E54] hover:text-white"
+            className="p-1 rounded-full hover:bg-black/10 transition-colors"
+            aria-label="Dismiss error"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </motion.div>
       )}
 
-      {/* Distraction-Free Monospace Editor with Privacy Masking */}
-      <div className="relative bg-[#0D0E15]/40">
+      {/* Distraction-Free Editor Surface */}
+      <div className="relative bg-[var(--color-background-surface)]">
         <textarea
           ref={textareaRef}
           id="note-content"
@@ -561,70 +549,84 @@ export default function CreateNoteForm() {
           rows={9}
           placeholder={
             isCodeSnippet
-              ? '# Paste API keys, .env secrets, or code snippet here...\nDATABASE_URL=postgres://...\nJWT_SECRET=super_secret_key'
+              ? '# Paste API keys, .env secrets, or code snippet...\nDATABASE_URL=postgres://...\nJWT_SECRET=super_secret_key'
               : t.form.bodyPlaceholder
           }
           style={{
-            filter: isPrivacyMasked ? 'blur(6px)' : 'none',
+            filter: isPrivacyMasked ? 'blur(7px)' : 'none',
             userSelect: isPrivacyMasked ? 'none' : 'auto',
           }}
-          className={`w-full bg-transparent px-6 py-5 pb-10 text-sm font-mono text-zinc-100 placeholder-zinc-600 focus:outline-none resize-y leading-relaxed min-h-[220px] transition-all ${
-            isCodeSnippet ? 'selection:bg-[#00F0FF]/25 tracking-tight' : 'selection:bg-[#00FF87]/25'
+          className={`w-full bg-transparent px-5 sm:px-6 py-5 pb-11 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none resize-y leading-relaxed min-h-[230px] transition-all ${
+            isCodeSnippet ? 'font-mono tracking-tight' : 'font-mono'
           }`}
           autoFocus
         />
 
-        {/* Mask Overlay banner if active */}
+        {/* Privacy Mask Overlay */}
         {isPrivacyMasked && (
           <div
             onClick={() => setIsPrivacyMasked(false)}
-            className="absolute inset-0 flex items-center justify-center bg-[#090A0F]/60 backdrop-blur-[2px] cursor-pointer group"
+            className="absolute inset-0 flex items-center justify-center bg-[var(--color-background-surface)]/75 backdrop-blur-[2px] cursor-pointer"
           >
-            <div className="px-3.5 py-2 rounded-lg bg-[#0D0E15] border border-[#FF2E54]/40 text-[#FF2E54] text-xs font-mono flex items-center gap-2 shadow-xl group-hover:scale-105 transition-transform">
+            <div className="astryx-btn-secondary h-10 px-4 text-xs shadow-md">
               <Eye className="w-3.5 h-3.5" />
-              <span>Privacy Mask Active (Click to Reveal)</span>
+              <span>
+                {lang === 'uk'
+                  ? 'Текст приховано — натисніть, щоб показати'
+                  : 'Text hidden — click to reveal'}
+              </span>
             </div>
           </div>
         )}
 
-        {/* Live Line & Character Counter + Astrix Limit Bar */}
-        <div className="absolute bottom-2.5 left-6 right-6 flex items-center justify-between gap-4 text-[11px] font-mono text-zinc-500 select-none pointer-events-none">
-          <div className="hidden sm:flex items-center gap-2 flex-1 max-w-[180px]">
-            <div className="w-full h-1 rounded-full bg-white/10 overflow-hidden">
+        {/* Quiet Bottom Counter & Character Limit Track */}
+        <div className="absolute bottom-3 left-5 sm:left-6 right-5 sm:right-6 flex items-center justify-between gap-4 text-[11px] text-[var(--color-text-tertiary)] select-none pointer-events-none">
+          <div className="hidden sm:flex items-center gap-2.5 flex-1 max-w-[180px]">
+            <div className="w-full h-1 rounded-full bg-[var(--color-background-muted)] overflow-hidden">
               <div
-                className={`h-full transition-all duration-150 ${
-                  isOverLimit
-                    ? 'bg-[#FF2E54]'
+                className="h-full transition-all duration-150 rounded-full"
+                style={{
+                  width: `${charRatio}%`,
+                  backgroundColor: isOverLimit
+                    ? 'var(--color-error)'
                     : charRatio > 80
-                    ? 'bg-amber-400'
-                    : 'bg-gradient-to-r from-[#00FF87] to-[#00F0FF]'
-                }`}
-                style={{ width: `${charRatio}%` }}
+                    ? 'var(--color-warning)'
+                    : 'var(--color-accent)',
+                }}
               />
             </div>
           </div>
-          <div className="ml-auto flex items-center gap-3">
-            <span>{t.form.linesPrefix} {lineCount}</span>
-            <span>•</span>
-            <span className={isOverLimit ? 'text-[#FF2E54] font-bold' : 'text-zinc-400'}>
-              {content.length.toLocaleString()} / {planLimits.maxChars.toLocaleString()} {t.form.charsSuffix}
+          <div className="ml-auto flex items-center gap-2.5 font-mono">
+            <span>
+              {t.form.linesPrefix} {lineCount}
+            </span>
+            <span>·</span>
+            <span
+              className={
+                isOverLimit
+                  ? 'text-[var(--color-error)] font-semibold'
+                  : 'text-[var(--color-text-secondary)]'
+              }
+            >
+              {content.length.toLocaleString()} / {planLimits.maxChars.toLocaleString()}{' '}
+              {t.form.charsSuffix}
             </span>
           </div>
         </div>
       </div>
 
-      {/* File Dropzone / Attached File Ribbon */}
-      <div className="px-6 py-2.5 border-t border-white/10 bg-[#090A0F]/45">
+      {/* Encrypted File Dropzone */}
+      <div className="px-5 sm:px-6 py-3.5 border-t border-[var(--color-border)] bg-[var(--color-background-subtle)]/70">
         {!selectedFile ? (
           <div
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
-            className={`border border-dashed rounded-xl p-3 text-center cursor-pointer transition-all ${
+            className={`border border-dashed rounded-[12px] px-4 py-3 text-center cursor-pointer transition-colors ${
               isDragging
-                ? 'border-[#00F0FF] bg-[#00F0FF]/10 shadow-[0_0_16px_rgba(0,240,255,0.15)]'
-                : 'border-white/15 hover:border-[#00F0FF]/40 bg-[#0D0E15]/50 hover:bg-[#0D0E15]/80'
+                ? 'border-[var(--color-brand)] bg-[var(--color-brand-bg)]'
+                : 'border-[var(--color-border-emphasized)] hover:border-[var(--color-text-secondary)] bg-[var(--color-background-surface)]'
             }`}
           >
             <input
@@ -633,27 +635,33 @@ export default function CreateNoteForm() {
               onChange={handleFileChange}
               className="hidden"
             />
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-mono text-zinc-400">
-              <UploadCloud className="w-4 h-4 text-[#00F0FF]" />
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--color-text-secondary)]">
+              <UploadCloud className="w-4 h-4 text-[var(--color-text-secondary)]" />
               <span>{t.form.dropzonePrompt}</span>
-              <span className="text-[#00FF87] underline underline-offset-4 font-medium">
+              <span className="text-[var(--color-brand-text)] underline underline-offset-4 font-medium">
                 {t.form.dropzoneBrowse}
               </span>
-              <span className="text-[10px] text-zinc-500">
-                ({isEnterprise ? 'Enterprise: up to 250 MB' : isPro ? t.form.dropzoneProLimit : 'PRO / Enterprise only'})
+              <span className="text-[11px] text-[var(--color-text-tertiary)]">
+                (
+                {isEnterprise
+                  ? 'Enterprise: up to 250 MB'
+                  : isPro
+                  ? t.form.dropzoneProLimit
+                  : 'Pro / Enterprise'}
+                )
               </span>
             </div>
           </div>
         ) : (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between p-2.5 px-3.5 rounded-xl bg-[#0D0E15] border border-[#00F0FF]/30 text-xs font-mono">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-[12px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] text-xs">
               <div className="flex items-center gap-2.5 overflow-hidden">
-                <Paperclip className="w-4 h-4 text-[#00F0FF] shrink-0" />
-                <span className="text-zinc-200 font-medium truncate max-w-[280px] sm:max-w-md">
+                <Paperclip className="w-4 h-4 text-[var(--color-brand)] shrink-0" />
+                <span className="text-[var(--color-text-primary)] font-medium truncate max-w-[260px] sm:max-w-md">
                   {selectedFile.name}
                 </span>
-                <span className="text-[11px] text-zinc-500">
-                  ({formatBytes(selectedFile.size)}) • Direct Zero-Knowledge Storage
+                <span className="text-[11px] font-mono text-[var(--color-text-tertiary)]">
+                  {formatBytes(selectedFile.size)} · BNF3 encrypted
                 </span>
               </div>
 
@@ -661,20 +669,22 @@ export default function CreateNoteForm() {
                 type="button"
                 disabled={isSubmitting}
                 onClick={handleRemoveFile}
-                className="p-1 rounded text-zinc-400 hover:text-[#FF2E54] hover:bg-[#FF2E54]/10 transition-colors disabled:opacity-40"
+                className="p-1 rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-error)] hover:bg-[var(--color-error-bg)] transition-colors disabled:opacity-40"
+                aria-label="Remove attachment"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
+
             {uploadProgress !== null && (
-              <div className="space-y-1 font-mono">
-                <div className="flex items-center justify-between text-[10px] text-[#00F0FF]">
-                  <span>AES-256-GCM Binary Upload → Private Storage</span>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono text-[var(--color-text-secondary)]">
+                  <span>Uploading encrypted binary blob</span>
                   <span>{uploadProgress}%</span>
                 </div>
-                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div className="h-1.5 rounded-full bg-[var(--color-background-muted)] overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-[#00F0FF] to-[#00FF87] transition-all duration-150"
+                    className="h-full bg-[var(--color-brand)] transition-all duration-150 rounded-full"
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
@@ -684,27 +694,25 @@ export default function CreateNoteForm() {
         )}
       </div>
 
-      {/* Security Tags Bar & Options */}
-      <div className="px-6 py-3.5 border-t border-white/10 bg-[#090A0F]/80 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
-        {/* Left: Quick Policy Micro-Badges */}
+      {/* Bottom Policy Chips & Primary Pill Action */}
+      <div className="px-5 sm:px-6 py-4 border-t border-[var(--color-border)] bg-[var(--color-background-surface)] flex flex-wrap items-center justify-between gap-3">
+        {/* Left: Policy Pills */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Burn-on-Read / Views Tag */}
           <button
             type="button"
             onClick={() => setShowAdvanced(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FF2E54]/10 border border-[#FF2E54]/30 text-[#FF2E54] text-[11px] hover:bg-[#FF2E54]/15 transition-colors"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
           >
-            <Flame className="w-3 h-3" />
+            <Flame className="w-3.5 h-3.5 text-[var(--color-error)]" />
             <span>{maxViews === 1 ? t.form.burnOnReadTag : `${maxViews} views max`}</span>
           </button>
 
-          {/* Expiration Tag */}
           <button
             type="button"
             onClick={() => setShowAdvanced(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0D0E15] border border-white/10 hover:border-[#00F0FF]/30 text-zinc-300 text-[11px] transition-colors"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
           >
-            <Clock className="w-3 h-3 text-[#00F0FF]" />
+            <Clock className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
             <span>
               {t.form.ttlTag}{' '}
               {expiresInHours < 1
@@ -713,50 +721,54 @@ export default function CreateNoteForm() {
             </span>
           </button>
 
-          {/* Password Status Tag */}
           <button
             type="button"
             onClick={handleTogglePassword}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] transition-colors ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium transition-colors ${
               enablePassword
-                ? 'bg-[#00FF87]/15 border-[#00FF87]/40 text-[#00FF87]'
-                : 'bg-[#0D0E15] border-white/10 text-zinc-400 hover:text-zinc-200 hover:border-white/20'
+                ? 'astryx-badge-success'
+                : 'bg-[var(--color-background-subtle)] border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
             }`}
           >
-            <Lock className="w-3 h-3" />
+            <Lock className="w-3.5 h-3.5" />
             <span>{enablePassword ? t.form.passwordProtectedTag : t.form.addPasswordTag}</span>
             {!isPro && (
-              <span className="text-[9px] text-[#00F0FF] uppercase font-bold ml-0.5">PRO</span>
+              <span className="px-1.5 py-0.2 rounded-full astryx-badge-brand text-[10px] font-semibold">
+                PRO
+              </span>
             )}
           </button>
 
-          {/* Advanced Settings Toggle */}
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-zinc-400 hover:text-[#00F0FF] transition-colors"
+            className="astryx-btn-ghost h-8 px-3 text-xs"
           >
             <span>{t.form.optionsBtn}</span>
-            <ChevronDown className={`w-3 h-3 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                showAdvanced ? 'rotate-180' : ''
+              }`}
+            />
           </button>
         </div>
 
-        {/* Right: Astrix Cyber-Green Submit Button */}
+        {/* Right: Signature Astryx Solid Pill CTA */}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="ml-auto inline-flex items-center gap-2.5 px-5 py-2.5 rounded-xl astrix-btn-primary text-xs font-mono disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98]"
+          className="ml-auto astryx-btn-primary h-10 px-5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isSubmitting ? (
             <>
-              <div className="w-3.5 h-3.5 border-2 border-[#090A0F] border-t-transparent rounded-full animate-spin" />
+              <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
               <span>{encryptionStatus || t.form.submitting}</span>
             </>
           ) : (
             <>
-              <KeyRound className="w-3.5 h-3.5" />
+              <KeyRound className="w-4 h-4" />
               <span>{t.form.createNoteBtn}</span>
-              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-[#090A0F]/20 text-[#090A0F] rounded font-bold">
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-white/15 dark:bg-black/15">
                 ⌘↵
               </kbd>
             </>
@@ -764,115 +776,153 @@ export default function CreateNoteForm() {
         </button>
       </div>
 
-      {/* Advanced Collapsible Settings Panel (Expandable Drawer) */}
+      {/* Expandable Security Options Drawer */}
       <AnimatePresence>
         {showAdvanced && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="border-t border-white/10 bg-[#090A0F]/95 p-5 space-y-4 overflow-hidden"
+            className="border-t border-[var(--color-border)] bg-[var(--color-background-subtle)] px-5 sm:px-6 py-5 space-y-5 overflow-hidden"
           >
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {/* TTL Selector */}
               <div className="space-y-1.5">
-                <label className="text-xs font-mono text-zinc-300 flex items-center justify-between">
+                <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-[#00F0FF]" />
+                    <Clock className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
                     {t.form.ttlBeforeOpening}
                   </span>
-                  {!isPro && <span className="text-[10px] text-[#00F0FF] font-bold">PRO: 5m–24h</span>}
+                  {!isPro && (
+                    <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
+                      PRO: 5m–24h
+                    </span>
+                  )}
                 </label>
                 <select
                   value={expiresInHours}
                   onChange={(e) => handleTtlChange(Number(e.target.value))}
-                  className="w-full bg-[#0D0E15] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#00F0FF]"
+                  className="astryx-input w-full px-3 py-2 text-xs"
                 >
                   <option value={24}>{t.form.ttlOption24h}</option>
-                  <option value={0.0833}>{t.form.ttl5m} {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={0.25}>{t.form.ttl15m} {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={1}>{t.form.ttl1h} {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={6}>{t.form.ttl6h} {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={12}>{t.form.ttl12h} {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={0.0833}>
+                    {t.form.ttl5m} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
+                  <option value={0.25}>
+                    {t.form.ttl15m} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
+                  <option value={1}>
+                    {t.form.ttl1h} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
+                  <option value={6}>
+                    {t.form.ttl6h} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
+                  <option value={12}>
+                    {t.form.ttl12h} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
                   <option value={48}>48h {!isEnterprise ? '(ENT)' : ''}</option>
                   <option value={72}>72h {!isEnterprise ? '(ENT)' : ''}</option>
                 </select>
               </div>
 
-              {/* Max Views Selector (Free: 1, Pro: 1-5, Enterprise: 1-20) */}
+              {/* Max Views Selector */}
               <div className="space-y-1.5">
-                <label className="text-xs font-mono text-zinc-300 flex items-center justify-between">
+                <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <Eye className="w-3.5 h-3.5 text-[#00FF87]" />
-                    Max Views
+                    <Eye className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
+                    {lang === 'uk' ? 'Кількість переглядів' : 'Max views'}
                   </span>
-                  {!isPro && <span className="text-[10px] text-[#00FF87] font-bold">PRO: 1–5</span>}
-                  {isPro && !isEnterprise && <span className="text-[10px] text-[#00F0FF] font-bold">ENT: up to 20</span>}
+                  {!isPro && (
+                    <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
+                      PRO: 1–5
+                    </span>
+                  )}
+                  {isPro && !isEnterprise && (
+                    <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
+                      ENT: 1–20
+                    </span>
+                  )}
                 </label>
                 <select
                   value={maxViews}
                   onChange={(e) => handleMaxViewsChange(Number(e.target.value))}
-                  className="w-full bg-[#0D0E15] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#00FF87]"
+                  className="astryx-input w-full px-3 py-2 text-xs"
                 >
-                  <option value={1}>1 view (Burn on read)</option>
-                  <option value={2}>2 views {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={3}>3 views {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={5}>5 views {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={10}>10 views {!isEnterprise ? '(ENT)' : ''}</option>
-                  <option value={20}>20 views {!isEnterprise ? '(ENT)' : ''}</option>
+                  <option value={1}>
+                    {lang === 'uk' ? '1 перегляд (знищити одразу)' : '1 view (burn on read)'}
+                  </option>
+                  <option value={2}>2 {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={3}>3 {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={5}>5 {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={10}>10 {!isEnterprise ? '(ENT)' : ''}</option>
+                  <option value={20}>20 {!isEnterprise ? '(ENT)' : ''}</option>
                 </select>
               </div>
 
               {/* Screen Burn After Read Timer */}
               <div className="space-y-1.5">
-                <label className="text-xs font-mono text-zinc-300 flex items-center justify-between">
+                <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <Flame className="w-3.5 h-3.5 text-[#FF2E54]" />
+                    <Flame className="w-3.5 h-3.5 text-[var(--color-error)]" />
                     {t.form.screenCountdown}
                   </span>
-                  {!isPro && <span className="text-[10px] text-[#FF2E54] font-bold">PRO: 1m, 1h</span>}
+                  {!isPro && (
+                    <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
+                      PRO: 1m–1h
+                    </span>
+                  )}
                 </label>
                 <select
                   value={burnAfterReadSeconds}
                   onChange={(e) => handleBurnAfterReadChange(Number(e.target.value))}
-                  className="w-full bg-[#0D0E15] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#FF2E54]"
+                  className="astryx-input w-full px-3 py-2 text-xs"
                 >
                   <option value={300}>{t.form.postReadOption5m}</option>
-                  <option value={60}>{t.form.postReadOption1m} {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={900}>{t.form.postReadOption15m} {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={3600}>{t.form.postReadOption1h} {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={0}>{t.form.postReadOptionManual} {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={60}>
+                    {t.form.postReadOption1m} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
+                  <option value={900}>
+                    {t.form.postReadOption15m} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
+                  <option value={3600}>
+                    {t.form.postReadOption1h} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
+                  <option value={0}>
+                    {t.form.postReadOptionManual} {!isPro ? t.form.proBadgeShort : ''}
+                  </option>
                 </select>
               </div>
             </div>
 
-            {/* Password Generator & inputs */}
-            <div className="pt-3 border-t border-white/10 space-y-3">
+            {/* PBKDF2 Password Generator & Inputs */}
+            <div className="pt-4 border-t border-[var(--color-border)] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-mono text-zinc-300 flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-[#00FF87]" />
-                  <span>PBKDF2-SHA256 Master Protection (600,000 iters)</span>
+                <div className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-2">
+                  <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
+                  <span>{t.form.passwordToggleTitle}</span>
+                  <span className="font-mono text-[11px] text-[var(--color-text-tertiary)]">
+                    PBKDF2-SHA256
+                  </span>
                 </div>
 
-                {/* 1-Click Cryptographic Password Generator */}
                 <button
                   type="button"
                   onClick={handleGeneratePassword}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono border transition-all ${
+                  className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium border transition-colors ${
                     generatedCopied
-                      ? 'bg-[#00FF87]/15 border-[#00FF87]/40 text-[#00FF87]'
-                      : 'bg-[#0D0E15] border-white/10 text-zinc-300 hover:text-white hover:border-[#00F0FF]/40'
+                      ? 'astryx-badge-success'
+                      : 'bg-[var(--color-background-surface)] border-[var(--color-border-emphasized)] text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
                   }`}
                 >
                   {generatedCopied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-[#00FF87]" />
-                      <span>Copied 24-char password!</span>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{t.form.passwordCopiedNotice}</span>
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-3.5 h-3.5 text-[#00F0FF]" />
-                      <span>Generate Password (24 chars)</span>
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--color-brand)]" />
+                      <span>{t.form.generatePasswordBtn}</span>
                     </>
                   )}
                 </button>
@@ -885,24 +935,28 @@ export default function CreateNoteForm() {
                   className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1"
                 >
                   <div className="space-y-1">
-                    <label className="text-[11px] font-mono text-zinc-400">{t.form.passphraseLabel}</label>
+                    <label className="text-xs font-medium text-[var(--color-text-secondary)]">
+                      {t.form.passphraseLabel}
+                    </label>
                     <input
                       type="password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t.form.passphrasePlaceholder}
-                      className="w-full bg-[#0D0E15] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#00FF87]"
+                      className="astryx-input w-full px-3.5 py-2 text-xs font-mono"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-mono text-zinc-400">{t.form.passphraseConfirmLabel}</label>
+                    <label className="text-xs font-medium text-[var(--color-text-secondary)]">
+                      {t.form.passphraseConfirmLabel}
+                    </label>
                     <input
                       type="password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder={t.form.passphraseRepeatPlaceholder}
-                      className="w-full bg-[#0D0E15] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#00FF87]"
+                      className="astryx-input w-full px-3.5 py-2 text-xs font-mono"
                     />
                   </div>
                 </motion.div>

@@ -2,13 +2,13 @@
 
 import React, { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ShieldCheck, Key, Lock, Database, ArrowRight, Flame, ServerOff, Terminal } from 'lucide-react';
+import { X, ShieldCheck, Key, Lock, Database, Flame, ServerOff } from 'lucide-react';
 import { useModals } from '@/context/ModalContext';
 import { useLanguage } from '@/context/LanguageContext';
 
 export default function SecurityArchitectureModal() {
   const { isSecurityArchOpen, closeSecurityArch } = useModals();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   useEffect(() => {
     if (!isSecurityArchOpen) return;
@@ -23,151 +23,136 @@ export default function SecurityArchitectureModal() {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeSecurityArch();
+        }}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-[2px]"
+      >
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 10 }}
+          initial={{ opacity: 0, scale: 0.98, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 10 }}
-          transition={{ duration: 0.15 }}
-          className="relative w-full max-w-3xl rounded-2xl border border-zinc-800 bg-[#09090b]/98 p-6 sm:p-8 shadow-[0_25px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl max-h-[85vh] overflow-y-auto space-y-6"
+          exit={{ opacity: 0, scale: 0.98, y: 8 }}
+          transition={{ duration: 0.16 }}
+          className="relative w-full max-w-3xl astryx-popover p-6 sm:p-8 max-h-[85vh] overflow-y-auto space-y-6"
         >
-          {/* Close Button */}
           <button
             onClick={closeSecurityArch}
-            className="absolute top-5 right-5 p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+            aria-label="Close"
+            className="absolute top-5 right-5 w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
 
           {/* Header */}
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs font-mono">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <div className="inline-flex items-center gap-1.5 astryx-badge-success px-2.5 py-0.5 rounded-full text-xs font-medium">
+              <ShieldCheck className="w-3.5 h-3.5" />
               <span>{t.securityArch.badge}</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-bold font-mono text-white tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
               {t.securityArch.title}
             </h2>
-            <p className="text-xs text-zinc-400 font-sans">
-              {t.securityArch.subtitle}
-            </p>
+            <p className="text-sm text-[var(--color-text-secondary)]">{t.securityArch.subtitle}</p>
           </div>
 
-          {/* Interactive Pipeline Diagram */}
-          <div className="p-4 sm:p-5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 space-y-4">
-            <div className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Terminal className="w-3.5 h-3.5 text-cyan-400" />
-              <span>End-to-End Cryptographic Flow</span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs font-mono">
-              <div className="p-3 rounded-lg bg-zinc-950/80 border border-zinc-800/90 space-y-1.5">
-                <div className="flex items-center justify-between text-emerald-400">
+          {/* Pipeline Overview */}
+          <div className="astryx-panel p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-[12px] bg-[var(--color-background-surface)] border border-[var(--color-border)] space-y-1.5">
+                <div className="flex items-center justify-between text-[var(--color-text-primary)]">
                   <Key className="w-4 h-4" />
-                  <span className="text-[10px] text-zinc-500">Step 1</span>
+                  <span className="text-[10px] font-mono text-[var(--color-text-tertiary)]">01</span>
                 </div>
-                <div className="font-semibold text-zinc-200">Local Browser</div>
-                <div className="text-[11px] text-zinc-400 font-sans">
-                  Generate 256-bit key via native <code className="text-zinc-300">crypto.subtle</code>
+                <div className="font-semibold text-[var(--color-text-primary)]">
+                  {t.securityArch.diagramBrowser}
+                </div>
+                <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                  AES-256-GCM · Web Crypto
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-zinc-950/80 border border-zinc-800/90 space-y-1.5">
-                <div className="flex items-center justify-between text-cyan-400">
+              <div className="p-3.5 rounded-[12px] bg-[var(--color-background-surface)] border border-[var(--color-border)] space-y-1.5">
+                <div className="flex items-center justify-between text-[var(--color-text-primary)]">
                   <Lock className="w-4 h-4" />
-                  <span className="text-[10px] text-zinc-500">Step 2</span>
+                  <span className="text-[10px] font-mono text-[var(--color-text-tertiary)]">02</span>
                 </div>
-                <div className="font-semibold text-zinc-200">AES-256-GCM</div>
-                <div className="text-[11px] text-zinc-400 font-sans">
-                  Encrypt payload locally. Key placed into URL fragment <code className="text-zinc-300">#key=...</code>
+                <div className="font-semibold text-[var(--color-text-primary)]">#key=...</div>
+                <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                  {lang === 'uk' ? 'Ключ лишається в посиланні' : 'Key stays in link fragment'}
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-zinc-950/80 border border-zinc-800/90 space-y-1.5">
-                <div className="flex items-center justify-between text-amber-400">
+              <div className="p-3.5 rounded-[12px] bg-[var(--color-background-surface)] border border-[var(--color-border)] space-y-1.5">
+                <div className="flex items-center justify-between text-[var(--color-text-primary)]">
                   <Database className="w-4 h-4" />
-                  <span className="text-[10px] text-zinc-500">Step 3</span>
+                  <span className="text-[10px] font-mono text-[var(--color-text-tertiary)]">03</span>
                 </div>
-                <div className="font-semibold text-zinc-200">Blind Storage</div>
-                <div className="text-[11px] text-zinc-400 font-sans">
-                  Supabase stores ONLY ciphertext. Server cannot read the note
+                <div className="font-semibold text-[var(--color-text-primary)]">
+                  {t.securityArch.diagramServer}
+                </div>
+                <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                  {lang === 'uk' ? 'Лише шифротекст' : 'Ciphertext only'}
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-zinc-950/80 border border-zinc-800/90 space-y-1.5">
-                <div className="flex items-center justify-between text-orange-400">
+              <div className="p-3.5 rounded-[12px] bg-[var(--color-background-surface)] border border-[var(--color-border)] space-y-1.5">
+                <div className="flex items-center justify-between text-[var(--color-error)]">
                   <Flame className="w-4 h-4" />
-                  <span className="text-[10px] text-zinc-500">Step 4</span>
+                  <span className="text-[10px] font-mono text-[var(--color-text-tertiary)]">04</span>
                 </div>
-                <div className="font-semibold text-zinc-200">Instant Obliteration</div>
-                <div className="text-[11px] text-zinc-400 font-sans">
-                  Recipient consumes ciphertext, DB wipes row, decrypted in RAM
+                <div className="font-semibold text-[var(--color-text-primary)]">
+                  {t.securityArch.diagramDestroy}
+                </div>
+                <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                  {lang === 'uk' ? 'Миттєво після читання' : 'Deleted on read'}
                 </div>
               </div>
             </div>
           </div>
 
           {/* 4 Detailed Flow Steps */}
-          <div className="space-y-3.5 text-xs font-mono">
-            <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800/80 space-y-1">
-              <div className="font-semibold text-zinc-200 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-[10px] font-bold">1</span>
-                {t.securityArch.step1Title}
+          <div className="space-y-3 text-xs">
+            {[
+              { n: '1', title: t.securityArch.step1Title, desc: t.securityArch.step1Desc },
+              { n: '2', title: t.securityArch.step2Title, desc: t.securityArch.step2Desc },
+              { n: '3', title: t.securityArch.step3Title, desc: t.securityArch.step3Desc },
+              { n: '4', title: t.securityArch.step4Title, desc: t.securityArch.step4Desc },
+            ].map((step) => (
+              <div key={step.n} className="astryx-panel p-4 space-y-1">
+                <div className="font-semibold text-sm text-[var(--color-text-primary)] flex items-center gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center text-[10px] font-mono font-semibold">
+                    {step.n}
+                  </span>
+                  <span>{step.title}</span>
+                </div>
+                <p className="text-[var(--color-text-secondary)] leading-relaxed pl-7">
+                  {step.desc}
+                </p>
               </div>
-              <p className="text-zinc-400 font-sans leading-relaxed pl-7">
-                {t.securityArch.step1Desc}
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800/80 space-y-1">
-              <div className="font-semibold text-zinc-200 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-cyan-500/10 text-cyan-400 flex items-center justify-center text-[10px] font-bold">2</span>
-                {t.securityArch.step2Title}
-              </div>
-              <p className="text-zinc-400 font-sans leading-relaxed pl-7">
-                {t.securityArch.step2Desc}
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800/80 space-y-1">
-              <div className="font-semibold text-zinc-200 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-indigo-500/10 text-indigo-400 flex items-center justify-center text-[10px] font-bold">3</span>
-                {t.securityArch.step3Title}
-              </div>
-              <p className="text-zinc-400 font-sans leading-relaxed pl-7">
-                {t.securityArch.step3Desc}
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800/80 space-y-1">
-              <div className="font-semibold text-zinc-200 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-orange-500/10 text-orange-400 flex items-center justify-center text-[10px] font-bold">4</span>
-                {t.securityArch.step4Title}
-              </div>
-              <p className="text-zinc-400 font-sans leading-relaxed pl-7">
-                {t.securityArch.step4Desc}
-              </p>
-            </div>
+            ))}
           </div>
 
-          {/* Technical FAQ Callout */}
-          <div className="p-4 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-xs font-mono space-y-2">
-            <div className="font-semibold text-zinc-200 flex items-center gap-2">
-              <ServerOff className="w-4 h-4 text-emerald-400" />
-              <span>Why URL Hash Fragments (#key=...) Are Strictly Zero-Knowledge</span>
+          {/* Concise Hash Fragment Note */}
+          <div className="astryx-panel p-4 text-xs space-y-1.5">
+            <div className="font-semibold text-sm text-[var(--color-text-primary)] flex items-center gap-2">
+              <ServerOff className="w-4 h-4 text-[var(--color-success)]" />
+              <span>
+                {lang === 'uk'
+                  ? 'Чому сервер ніколи не бачить ключ (#key=...)'
+                  : 'Why the server never sees your key (#key=...)'}
+              </span>
             </div>
-            <p className="text-zinc-400 font-sans leading-relaxed">
-              Per RFC 3986 (URI Generic Syntax), the fragment identifier (everything after <code className="text-zinc-300">#</code>) is processed exclusively by the user agent (browser) and is never transmitted in HTTP request headers or bodies. Neither our Next.js edge servers nor Cloudflare nor upstream ISPs can ever observe your encryption key.
+            <p className="text-[var(--color-text-secondary)] leading-relaxed">
+              {lang === 'uk'
+                ? 'Усе, що стоїть після символу # у посиланні, обробляється виключно браузером і ніколи не передається в HTTP-запитах на сервер.'
+                : 'Everything after the # symbol in a URL is processed exclusively by your browser and is never sent to our servers in HTTP requests.'}
             </p>
           </div>
 
-          {/* Action button */}
           <div className="pt-2 flex justify-end">
-            <button
-              onClick={closeSecurityArch}
-              className="px-5 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-mono text-xs font-semibold transition-all active:scale-95"
-            >
-              Close Architecture
+            <button onClick={closeSecurityArch} className="astryx-btn-primary h-9 px-5 text-xs">
+              {t.securityArch.closeBtn}
             </button>
           </div>
         </motion.div>

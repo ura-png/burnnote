@@ -2,23 +2,41 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Lock, Mail, ShieldCheck, AlertCircle, ArrowRight } from 'lucide-react';
+import { X, Lock, Mail, AlertCircle, ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
+import OAuthButtons from './OAuthButtons';
 
 export default function AuthModal() {
-  const { isAuthModalOpen, closeAuthModal, authModalMode, openAuthModal, login, register } = useAuth();
-  const { t } = useLanguage();
+  const {
+    isAuthModalOpen,
+    closeAuthModal,
+    authModalMode,
+    authModalNotice,
+    openAuthModal,
+    login,
+    register,
+    resendVerification,
+    resetPassword,
+  } = useAuth();
+  const { t, lang } = useLanguage();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [showResendForEmail, setShowResendForEmail] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResending, setIsResending] = useState(false);
 
-  // Esc key listener to close modal
   useEffect(() => {
-    if (!isAuthModalOpen) return;
+    if (!isAuthModalOpen) {
+      setError(null);
+      setInfoMessage(null);
+      setShowResendForEmail(false);
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeAuthModal();
@@ -31,39 +49,100 @@ export default function AuthModal() {
   if (!isAuthModalOpen) return null;
 
   const isLogin = authModalMode === 'login';
+  const isRegister = authModalMode === 'register';
+  const isReset = authModalMode === 'reset';
+
+  const handleResend = async () => {
+    if (!email.trim()) return;
+    setIsResending(true);
+    setError(null);
+    const res = await resendVerification(email.trim());
+    setIsResending(false);
+    if (res.success) {
+      setInfoMessage(res.message || 'Лист надіслано.');
+    } else {
+      setError(res.error || 'Не вдалося надіслати лист.');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
+    setShowResendForEmail(false);
+
+    if (isReset) {
+      if (!email.trim()) {
+        setError('Введіть електронну пошту.');
+        return;
+      }
+      setIsSubmitting(true);
+      const res = await resetPassword(email.trim());
+      setIsSubmitting(false);
+      if (res.success) {
+        setInfoMessage(
+          res.message ||
+            'Якщо акаунт із цією поштою існує, ми надіслали інструкцію для відновлення пароля.'
+        );
+      } else {
+        setError(res.error || 'Помилка запиту.');
+      }
+      return;
+    }
 
     if (!email || !password) {
       setError(t.auth.errorInvalid);
       return;
     }
 
-    if (!isLogin && password !== confirmPassword) {
+    if (isRegister && password !== confirmPassword) {
       setError(t.auth.errorMatch);
       return;
     }
 
-    if (!isLogin && password.length < 6) {
-      setError(t.auth.errorShort);
+    if (isRegister && password.length < 8) {
+      setError(
+        lang === 'uk'
+          ? 'Пароль має містити щонайменше 8 символів.'
+          : 'Password must be at least 8 characters.'
+      );
       return;
     }
 
     try {
       setIsSubmitting(true);
-      const res = isLogin ? await login(email, password) : await register(email, password);
-      if (!res.success) {
-        setError(res.error || (isLogin ? t.auth.errorInvalid : t.auth.errorExists));
+      if (isLogin) {
+        const res = await login(email, password);
+        if (!res.success) {
+          setError(res.error || t.auth.errorInvalid);
+          if (res.emailNotConfirmed) {
+            setShowResendForEmail(true);
+          }
+        } else {
+          setEmail('');
+          setPassword('');
+          setConfirmPassword('');
+        }
       } else {
-        closeAuthModal();
-        setEmail('');
-        setPassword('');
-        setConfirmPassword('');
+        const res = await register(email, password);
+        if (!res.success) {
+          setError(res.error || 'Помилка реєстрації.');
+        } else {
+          setPassword('');
+          setConfirmPassword('');
+          if (res.needsEmailVerification) {
+            setInfoMessage(
+              res.message ||
+                'Якщо ця пошта ще не підтверджена, ми надіслали лист із посиланням для активації.'
+            );
+            setShowResendForEmail(true);
+          } else {
+            closeAuthModal();
+          }
+        }
       }
     } catch (err: any) {
-      setError(err.message || 'An error occurred.');
+      setError(err?.message || 'An error occurred.');
     } finally {
       setIsSubmitting(false);
     }
@@ -71,52 +150,108 @@ export default function AuthModal() {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeAuthModal();
+        }}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-[2px]"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.98, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.98, y: 8 }}
-          className="relative w-full max-w-md linear-card rounded-2xl p-6 sm:p-8 border border-zinc-800 bg-[#0f0f12]/95 backdrop-blur-xl shadow-2xl space-y-6"
+          transition={{ duration: 0.16 }}
+          className="relative w-full max-w-md astryx-popover p-6 sm:p-8 space-y-5 max-h-[92vh] overflow-y-auto"
         >
-          {/* Close Button */}
           <button
             onClick={closeAuthModal}
-            className="absolute top-4 right-4 p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+            aria-label="Close"
+            className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
 
           {/* Header */}
-          <div className="space-y-1.5 text-left">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs font-mono">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{t.auth.developerAccount}</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold font-mono text-white tracking-tight">
-              {isLogin ? t.auth.loginTitle : t.auth.registerTitle}
+          <div className="space-y-1.5 text-left pr-6">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
+              {isReset
+                ? lang === 'uk'
+                  ? 'Відновлення пароля'
+                  : 'Reset password'
+                : isLogin
+                ? t.auth.loginTitle
+                : t.auth.registerTitle}
             </h2>
-            <p className="text-xs text-zinc-400 font-sans">
-              {isLogin ? t.auth.loginSubtitle : t.auth.registerSubtitle}
+            <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+              {isReset
+                ? lang === 'uk'
+                  ? 'Введіть вашу пошту, щоб отримати посилання для скидання пароля.'
+                  : 'Enter your email address to receive a password reset link.'
+                : isLogin
+                ? t.auth.loginSubtitle
+                : t.auth.registerSubtitle}
             </p>
           </div>
 
-          {/* Error Alert */}
-          {error && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="p-3 rounded-xl bg-red-950/30 border border-red-500/30 flex items-center gap-2 text-red-300 text-xs font-mono"
-            >
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-              <span>{error}</span>
-            </motion.div>
+          {authModalNotice && (
+            <div className="p-3 rounded-[12px] astryx-badge-brand text-xs leading-relaxed">
+              {authModalNotice}
+            </div>
           )}
 
-          {/* Form */}
+          {/* OAuth Providers (Google active + Apple prepared) */}
+          {!isReset && (
+            <>
+              <OAuthButtons
+                nextPath={typeof window !== 'undefined' ? window.location.pathname : '/'}
+                onError={(msg) => setError(msg)}
+              />
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-1 border-t border-[var(--color-border)]" />
+                <span className="px-3 text-[11px] text-[var(--color-text-tertiary)]">
+                  {lang === 'uk' ? 'або через пошту' : 'or with email'}
+                </span>
+                <div className="flex-1 border-t border-[var(--color-border)]" />
+              </div>
+            </>
+          )}
+
+          {error && (
+            <div className="p-3 rounded-[12px] astryx-badge-danger flex items-start gap-2 text-xs font-medium">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{error}</span>
+            </div>
+          )}
+
+          {infoMessage && (
+            <div className="p-3.5 rounded-[12px] astryx-badge-success flex items-start gap-2.5 text-xs">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{infoMessage}</span>
+            </div>
+          )}
+
+          {showResendForEmail && email && (
+            <button
+              type="button"
+              disabled={isResending}
+              onClick={handleResend}
+              className="astryx-btn-secondary w-full h-9 px-4 text-xs disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isResending ? 'animate-spin' : ''}`} />
+              <span>
+                {lang === 'uk'
+                  ? 'Надіслати лист підтвердження повторно'
+                  : 'Resend verification email'}
+              </span>
+            </button>
+          )}
+
+          {/* Email / Password Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-mono text-zinc-300 flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-zinc-400" />
+              <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                 {t.auth.emailLabel}
               </label>
               <input
@@ -125,30 +260,47 @@ export default function AuthModal() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={t.auth.emailPlaceholder}
-                className="w-full bg-[#0a0a0d] border border-zinc-800 rounded-xl px-4 py-2.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600"
+                className="astryx-input w-full px-3.5 py-2.5 text-sm"
                 autoFocus
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-mono text-zinc-300 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-zinc-400" />
-                {t.auth.passwordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t.auth.passwordPlaceholder}
-                className="w-full bg-[#0a0a0d] border border-zinc-800 rounded-xl px-4 py-2.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600"
-              />
-            </div>
-
-            {!isLogin && (
+            {!isReset && (
               <div className="space-y-1.5">
-                <label className="text-xs font-mono text-zinc-300 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-zinc-400" />
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+                    {t.auth.passwordLabel}
+                  </label>
+                  {isLogin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setInfoMessage(null);
+                        openAuthModal('reset');
+                      }}
+                      className="text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+                    >
+                      {lang === 'uk' ? 'Забули пароль?' : 'Forgot password?'}
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={t.auth.passwordPlaceholder}
+                  className="astryx-input w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+            )}
+
+            {isRegister && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                   {t.auth.confirmPasswordLabel}
                 </label>
                 <input
@@ -157,7 +309,7 @@ export default function AuthModal() {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder={t.auth.passwordPlaceholder}
-                  className="w-full bg-[#0a0a0d] border border-zinc-800 rounded-xl px-4 py-2.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600"
+                  className="astryx-input w-full px-3.5 py-2.5 text-sm"
                 />
               </div>
             )}
@@ -165,31 +317,41 @@ export default function AuthModal() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-mono text-xs font-semibold shadow-md disabled:opacity-50 transition-all mt-2 active:scale-95"
+              className="astryx-btn-primary w-full h-11 px-5 text-sm disabled:opacity-50"
             >
               {isSubmitting ? (
                 <>
-                  <div className="w-3.5 h-3.5 border-2 border-zinc-900 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                   <span>{t.auth.submitting}</span>
                 </>
               ) : (
                 <>
-                  <span>{isLogin ? t.auth.submitLogin : t.auth.submitRegister}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>
+                    {isReset
+                      ? lang === 'uk'
+                        ? 'Надіслати посилання'
+                        : 'Send reset link'
+                      : isLogin
+                      ? t.auth.submitLogin
+                      : t.auth.submitRegister}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
           </form>
 
-          {/* Toggle between Login and Register */}
-          <div className="text-center pt-2 border-t border-zinc-800">
+          {/* Mode Switcher */}
+          <div className="text-center pt-4 border-t border-[var(--color-border)]">
             <button
               type="button"
               onClick={() => {
                 setError(null);
+                setInfoMessage(null);
+                setShowResendForEmail(false);
                 openAuthModal(isLogin ? 'register' : 'login');
               }}
-              className="text-xs font-mono text-zinc-400 hover:text-zinc-200 transition-colors"
+              className="text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
             >
               {isLogin ? t.auth.switchRegister : t.auth.switchLogin}
             </button>

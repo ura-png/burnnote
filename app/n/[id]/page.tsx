@@ -13,7 +13,7 @@ import {
   Paperclip,
   AlertTriangle,
   Clock,
-  FileCode,
+  FileText,
   KeyRound,
   ShieldCheck,
   ArrowLeft,
@@ -35,7 +35,7 @@ import { useLanguage } from '@/context/LanguageContext';
 type ViewStage = 'CHECKING' | 'PREVIEW_PROTECTION' | 'DECRYPTING' | 'REVEALED' | 'BURNED' | 'ERROR';
 
 export default function ViewNotePage() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const params = useParams();
   const noteId = params?.id as string;
   const router = useRouter();
@@ -187,7 +187,7 @@ export default function ViewNotePage() {
     checkStatus();
   }, [noteId]);
 
-  // Astrix Ash Dissolution burn sequence -> /burned (also immediately burns Storage blob)
+  // Burn sequence -> /burned (also immediately burns Storage blob)
   const triggerBurnSequence = useCallback(() => {
     if (isBurningAnimation) return;
     burnStorageFileIfFinal(false);
@@ -202,7 +202,7 @@ export default function ViewNotePage() {
       setIsBurningAnimation(false);
       setStage('BURNED');
       router.replace('/burned');
-    }, 750);
+    }, 700);
   }, [isBurningAnimation, router, wipeEphemeralStorage, burnStorageFileIfFinal]);
 
   // Screen burn countdown timer after reading
@@ -370,7 +370,6 @@ export default function ViewNotePage() {
     try {
       let blob: Blob;
 
-      // Path A: Supabase Storage Signed Download URL (Pro 50MB / Enterprise 250MB)
       if (attachedFile.storage === 'supabase') {
         const access = fileAccessRef.current;
         if (!access || access.burned) {
@@ -382,7 +381,6 @@ export default function ViewNotePage() {
           return;
         }
 
-        // 1. Exchange HMAC consume token for 60s private Signed Download URL
         const dlRes = await fetch('/api/files/download', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -393,26 +391,22 @@ export default function ViewNotePage() {
           throw new Error(dlJson.error || 'Signed download URL unavailable.');
         }
 
-        // 2. Fetch encrypted binary blob directly from Supabase Storage
         const blobRes = await fetch(dlJson.signedUrl);
         if (!blobRes.ok) {
           throw new Error('Failed to fetch encrypted blob from Storage.');
         }
         const encryptedArrayBuffer = await blobRes.arrayBuffer();
 
-        // 3. Decrypt locally in browser via AES-256-GCM
         blob = await decryptFileFromArrayBuffer(
           encryptedArrayBuffer,
           activeKey,
           attachedFile.type
         );
 
-        // 4. Immediately obliterate blob from Storage if this was the final view
         if (access.isFinalView) {
           burnStorageFileIfFinal(false);
         }
       } else {
-        // Path B: Legacy inline Base64 attachment (backwards compatibility)
         const inlineData = attachedFile.data || '';
         if (activeKey) {
           try {
@@ -460,56 +454,52 @@ export default function ViewNotePage() {
       : 0;
 
   return (
-    <div className="max-w-3xl mx-auto py-4">
+    <div className="max-w-3xl mx-auto py-2">
       {/* 1. CHECKING STAGE */}
       {stage === 'CHECKING' && (
-        <div className="astrix-card rounded-2xl p-12 text-center space-y-4">
-          <div className="w-8 h-8 border-2 border-[#00F0FF] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-mono text-zinc-400">
+        <div className="astryx-surface p-12 text-center space-y-4">
+          <div className="w-7 h-7 border-2 border-[var(--color-accent)] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs text-[var(--color-text-secondary)]">
             {t.view.queryingStatus}
           </p>
         </div>
       )}
 
-      {/* 2. ASTRIX SHIELD GATE (BOT PREVIEW PROTECTION) */}
+      {/* 2. SHIELD GATE (BOT PREVIEW PROTECTION) */}
       {stage === 'PREVIEW_PROTECTION' && (
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="astrix-card cyber-card-glow rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl relative overflow-hidden"
+          className="astryx-surface p-6 sm:p-8 max-w-2xl mx-auto space-y-6"
         >
-          {/* Subtle animated radar scanline */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#00FF87]/70 to-transparent" />
-
           {/* Header */}
-          <div className="flex flex-col items-center text-center space-y-3 pb-2">
-            <div className="w-16 h-16 rounded-2xl bg-[#090A0F] border border-[#00F0FF]/35 flex items-center justify-center shadow-[0_0_28px_rgba(0,240,255,0.18)] relative">
-              <div className="absolute inset-0 rounded-2xl bg-[#00F0FF]/10 blur-lg animate-pulse" />
-              <ShieldAlert className="w-8 h-8 text-[#00F0FF] relative z-10" />
+          <div className="flex flex-col items-center text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--color-background-muted)] border border-[var(--color-border-emphasized)] flex items-center justify-center text-[var(--color-text-primary)]">
+              <ShieldAlert className="w-6 h-6" />
             </div>
 
             <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#00F0FF]/10 border border-[#00F0FF]/30 text-[#00F0FF] font-mono text-[11px] font-semibold">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>ASTRIX SHIELD GATE • {t.view.antiCrawlerShield}</span>
+              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full astryx-badge text-xs">
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-success)]" />
+                <span>{t.view.antiCrawlerShield}</span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-bold font-sans text-white tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
                 {t.view.sealedTitle}
               </h1>
-              <p className="text-xs text-zinc-400 max-w-md font-mono leading-relaxed">
+              <p className="text-sm text-[var(--color-text-secondary)] max-w-md leading-relaxed">
                 {t.view.sealedDesc}
               </p>
             </div>
           </div>
 
-          {/* Security Spec Box */}
-          <div className="rounded-xl bg-[#090A0F]/90 border border-white/10 p-4 space-y-2.5 text-xs font-mono">
-            <div className="flex items-center justify-between text-zinc-400">
-              <span className="flex items-center gap-1.5 text-zinc-300">
-                <Flame className="w-3.5 h-3.5 text-[#FF2E54]" />
+          {/* Security Policy Table */}
+          <div className="astryx-panel p-4 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-[var(--color-text-secondary)]">
+                <Flame className="w-3.5 h-3.5 text-[var(--color-error)]" />
                 {t.view.destructionRuleLabel}
               </span>
-              <span className="text-[#FF2E54] font-semibold">
+              <span className="font-semibold text-[var(--color-error-text)]">
                 {metadata?.viewsRemaining && metadata.viewsRemaining > 1
                   ? `${metadata.viewsRemaining} views remaining`
                   : t.view.strictOneView}
@@ -517,51 +507,53 @@ export default function ViewNotePage() {
             </div>
 
             {metadata?.expiresAt && (
-              <div className="flex items-center justify-between text-zinc-400 border-t border-white/10 pt-2">
-                <span className="flex items-center gap-1.5 text-zinc-300">
-                  <Clock className="w-3.5 h-3.5 text-[#00F0FF]" />
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2.5">
+                <span className="flex items-center gap-2 text-[var(--color-text-secondary)]">
+                  <Clock className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                   {t.view.ttlRemainingLabel}
                 </span>
-                <span className="text-zinc-200">
+                <span className="font-mono text-[var(--color-text-primary)] font-medium">
                   {formatTimeRemaining(new Date(metadata.expiresAt).getTime() - Date.now())}
                 </span>
               </div>
             )}
 
             {metadata?.hasFile && (
-              <div className="flex items-center justify-between text-zinc-400 border-t border-white/10 pt-2">
-                <span className="flex items-center gap-1.5 text-zinc-300">
-                  <Paperclip className="w-3.5 h-3.5 text-[#00FF87]" />
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2.5">
+                <span className="flex items-center gap-2 text-[var(--color-text-secondary)]">
+                  <Paperclip className="w-3.5 h-3.5 text-[var(--color-brand)]" />
                   {t.view.fileAttachmentLabel}
                 </span>
-                <span className="text-[#00FF87] font-semibold">{t.view.fileAttachedStatus}</span>
+                <span className="text-[var(--color-success-text)] font-semibold">
+                  {t.view.fileAttachedStatus}
+                </span>
               </div>
             )}
 
             {metadata?.hasPassword && (
-              <div className="flex items-center justify-between text-zinc-400 border-t border-white/10 pt-2">
-                <span className="flex items-center gap-1.5 text-zinc-300">
-                  <Cpu className="w-3.5 h-3.5 text-[#00F0FF]" />
-                  Key Derivation
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2.5">
+                <span className="flex items-center gap-2 text-[var(--color-text-secondary)]">
+                  <Cpu className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+                  Key derivation
                 </span>
-                <span className="text-[#00F0FF] font-semibold">
-                  PBKDF2-SHA256 • {(metadata.passwordIterations || 600000).toLocaleString()} iters
+                <span className="font-mono text-[var(--color-text-primary)] font-medium">
+                  PBKDF2-SHA256 · {(metadata.passwordIterations || 600000).toLocaleString()} iters
                 </span>
               </div>
             )}
           </div>
 
-          {/* Password Prompt with PBKDF2 Auto-Verification */}
+          {/* Password Prompt with PBKDF2 Verification */}
           {metadata?.hasPassword && (
-            <div className="space-y-2 font-mono">
-              <div className="flex items-center justify-between">
-                <label className="text-xs text-zinc-200 flex items-center gap-1.5 font-medium">
-                  <Lock className="w-3.5 h-3.5 text-[#00FF87]" />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <label className="font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
                   {t.view.enterPassphraseLabel}
                 </label>
                 {isVerifyingPbkdf2 && (
-                  <span className="text-[11px] text-[#00F0FF] flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 border-2 border-[#00F0FF] border-t-transparent rounded-full animate-spin" />
+                  <span className="text-[11px] font-mono text-[var(--color-brand-text)] flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                     Deriving PBKDF2-SHA256...
                   </span>
                 )}
@@ -577,11 +569,11 @@ export default function ViewNotePage() {
                   if (e.key === 'Enter') handleDecryptAndRead();
                 }}
                 placeholder={t.view.passphraseInputPlaceholder}
-                className="w-full bg-[#090A0F] border border-white/15 rounded-xl px-4 py-3 text-xs font-mono text-zinc-100 focus:outline-none focus:border-[#00FF87] transition-colors"
+                className="astryx-input w-full px-4 py-3 text-sm font-mono"
                 autoFocus
               />
               {passwordError && (
-                <p className="text-[11px] text-[#FF2E54] flex items-center gap-1.5 pt-1">
+                <p className="text-xs text-[var(--color-error-text)] flex items-center gap-1.5 pt-0.5">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   {passwordError}
                 </p>
@@ -591,31 +583,35 @@ export default function ViewNotePage() {
 
           {/* Key Missing Alert */}
           {keyMissingError && !encryptionKey && (
-            <div className="p-3.5 rounded-xl bg-[#FF2E54]/10 border border-[#FF2E54]/35 text-xs font-mono text-rose-200 space-y-1">
-              <p className="font-semibold text-[#FF2E54] flex items-center gap-1.5">
+            <div className="p-3.5 rounded-[12px] astryx-badge-danger text-xs space-y-1">
+              <p className="font-semibold flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />
                 {t.view.keyMissingHeading}
               </p>
-              <p className="text-zinc-400 text-[11px]">
-                {t.view.keyMissingText}
-              </p>
+              <p className="opacity-90">{t.view.keyMissingText}</p>
             </div>
           )}
 
           {/* Decrypt & Read Note CTA */}
-          <div className="pt-2">
+          <div className="space-y-2.5 pt-1">
             <button
               onClick={handleDecryptAndRead}
               disabled={isVerifyingPbkdf2}
-              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl astrix-btn-primary font-mono text-xs sm:text-sm disabled:opacity-60 active:scale-[0.99] transition-all"
+              className="astryx-btn-primary w-full h-11 px-6 text-sm disabled:opacity-60"
             >
               <KeyRound className="w-4 h-4" />
-              <span>{isVerifyingPbkdf2 ? 'Verifying PBKDF2-SHA256...' : 'Decrypt & Read Note'}</span>
-              <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 text-[10px] bg-[#090A0F]/20 text-[#090A0F] rounded font-bold">
+              <span>
+                {isVerifyingPbkdf2
+                  ? lang === 'uk'
+                    ? 'Перевірка пароля...'
+                    : 'Verifying password...'
+                  : t.view.decryptReadBtn}
+              </span>
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-white/15 dark:bg-black/15">
                 ⌘↵
               </kbd>
             </button>
-            <p className="text-[11px] text-zinc-500 text-center font-mono mt-2.5">
+            <p className="text-xs text-[var(--color-text-tertiary)] text-center">
               {t.view.permanentDeleteWarning}
             </p>
           </div>
@@ -624,11 +620,15 @@ export default function ViewNotePage() {
 
       {/* 3. DECRYPTING LOADER */}
       {stage === 'DECRYPTING' && (
-        <div className="astrix-card rounded-2xl p-12 text-center space-y-4">
-          <div className="w-9 h-9 border-2 border-[#00FF87] border-t-transparent rounded-full animate-spin mx-auto" />
-          <div className="space-y-1 font-mono">
-            <p className="text-xs font-bold text-[#00FF87]">{t.view.consumingTitle}</p>
-            <p className="text-[11px] text-zinc-400">{t.view.consumingSubtitle}</p>
+        <div className="astryx-surface p-12 text-center space-y-4">
+          <div className="w-7 h-7 border-2 border-[var(--color-accent)] border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-[var(--color-text-primary)]">
+              {t.view.consumingTitle}
+            </p>
+            <p className="text-xs text-[var(--color-text-secondary)]">
+              {t.view.consumingSubtitle}
+            </p>
           </div>
         </div>
       )}
@@ -636,63 +636,68 @@ export default function ViewNotePage() {
       {/* 4. REVEALED NOTE SCREEN */}
       {stage === 'REVEALED' && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.99 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className={`astrix-card rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl transition-all ${
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={`astryx-surface p-6 sm:p-8 space-y-6 transition-all ${
             isBurningAnimation ? 'burn-erasure' : ''
           }`}
         >
-          {/* Header Status Ribbon */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-            <div className="flex items-center gap-2 font-mono">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#00FF87] shadow-[0_0_10px_#00FF87]" />
-              <span className="text-xs font-bold text-[#00FF87] uppercase tracking-wide">
+          {/* Header Status Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] pb-4">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="w-2 h-2 rounded-full bg-[var(--color-success)]" />
+              <span className="font-semibold text-[var(--color-success-text)]">
                 {t.view.decryptedRecordPurged}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 font-mono">
+            <div className="flex flex-wrap items-center gap-2">
               {postReadSeconds !== null && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FF2E54]/10 border border-[#FF2E54]/35 text-[11px] text-[#FF2E54] font-semibold">
-                  <Clock className="w-3.5 h-3.5 animate-pulse" />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full astryx-badge-danger text-xs font-mono font-semibold">
+                  <Clock className="w-3.5 h-3.5" />
                   <span>
                     {t.view.autoDestructionScreen}{' '}
-                    {Math.floor(postReadSeconds / 60)}:{String(postReadSeconds % 60).padStart(2, '0')}
+                    {Math.floor(postReadSeconds / 60)}:
+                    {String(postReadSeconds % 60).padStart(2, '0')}
                   </span>
                 </div>
               )}
 
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#090A0F] border border-white/10 text-[11px] text-zinc-400">
-                <Flame className="w-3 h-3 text-[#FF2E54]" />
+              <div className="astryx-badge px-2.5 py-1 text-xs">
+                <Flame className="w-3 h-3 text-[var(--color-error)]" />
                 <span>{t.view.zeroDbFootprint}</span>
               </div>
             </div>
           </div>
 
-          {/* Live Auto-Wipe Progress Bar */}
+          {/* Minimal Auto-Wipe Progress Track */}
           {postReadSeconds !== null && (
-            <div className="w-full h-1.5 bg-[#090A0F] rounded-full overflow-hidden border border-white/5">
+            <div className="w-full h-1 bg-[var(--color-background-muted)] rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-[#FF2E54] via-amber-400 to-[#00FF87] transition-all duration-1000 ease-linear"
+                className="h-full bg-[var(--color-error)] transition-all duration-1000 ease-linear"
                 style={{ width: `${countdownPercent}%` }}
               />
             </div>
           )}
 
           {/* Decrypted Note Content */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
-              <div className="flex items-center gap-2">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 font-medium text-[var(--color-text-secondary)]">
                 {isCodeMode ? (
-                  <span className="flex items-center gap-1.5 text-[#00F0FF] font-semibold">
-                    <Code2 className="w-3.5 h-3.5" />
-                    {t.view.codeSnippetLabel}
-                  </span>
+                  <>
+                    <Code2 className="w-4 h-4 text-[var(--color-text-primary)]" />
+                    <span className="text-[var(--color-text-primary)]">
+                      {t.view.codeSnippetLabel}
+                    </span>
+                  </>
                 ) : (
-                  <span className="flex items-center gap-1.5 text-zinc-300">
-                    <FileCode className="w-3.5 h-3.5 text-[#00F0FF]" />
-                    {t.view.decryptedPlaintextLabel}
-                  </span>
+                  <>
+                    <FileText className="w-4 h-4 text-[var(--color-text-primary)]" />
+                    <span className="text-[var(--color-text-primary)]">
+                      {t.view.decryptedPlaintextLabel}
+                    </span>
+                  </>
                 )}
               </div>
 
@@ -700,22 +705,28 @@ export default function ViewNotePage() {
                 <button
                   type="button"
                   onClick={() => setIsCodeMode(!isCodeMode)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-mono text-zinc-300 hover:text-white bg-[#090A0F] border border-white/10 hover:border-[#00F0FF]/40 transition-colors"
+                  className="astryx-btn-secondary h-8 px-3 text-xs"
                 >
-                  {isCodeMode ? 'Text Mode' : 'Code Mode'}
+                  {isCodeMode
+                    ? lang === 'uk'
+                      ? 'Текст'
+                      : 'Text'
+                    : lang === 'uk'
+                    ? 'Код'
+                    : 'Code'}
                 </button>
 
                 <button
                   onClick={handleCopyText}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
+                  className={`h-8 px-3.5 text-xs rounded-full inline-flex items-center gap-1.5 font-medium transition-colors ${
                     copied
-                      ? 'bg-[#00FF87]/20 text-[#00FF87] border border-[#00FF87]/40 shadow-[0_0_12px_rgba(0,255,135,0.3)]'
-                      : 'text-zinc-200 hover:text-white bg-[#090A0F] hover:bg-white/5 border border-white/10'
+                      ? 'astryx-badge-success'
+                      : 'astryx-btn-secondary'
                   }`}
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-[#00FF87] stroke-[3]" />
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                       <span>{isCodeMode ? t.view.copiedCodeBtn : t.view.copiedBtn}</span>
                     </>
                   ) : (
@@ -728,30 +739,29 @@ export default function ViewNotePage() {
               </div>
             </div>
 
-            {/* Display Box: Code Mode vs Plain Text */}
             {isCodeMode ? (
-              <div className="rounded-xl border border-white/10 bg-[#090A0F] shadow-inner overflow-hidden font-mono text-xs">
-                <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 bg-[#0D0E15]/80 text-[11px] text-zinc-500">
-                  <span className="flex items-center gap-1 text-[#00F0FF]">
-                    <Code2 className="w-3 h-3" />
+              <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] overflow-hidden font-mono text-xs">
+                <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)] text-[11px] text-[var(--color-text-secondary)]">
+                  <span className="flex items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
+                    <Code2 className="w-3.5 h-3.5" />
                     decrypted_secret.env
                   </span>
                   <span>{decryptedContent ? decryptedContent.split('\n').length : 0} lines</span>
                 </div>
-                <div className="flex overflow-x-auto p-4 leading-relaxed font-mono">
-                  <div className="pr-4 select-none text-right text-zinc-600 border-r border-white/10 min-w-[2.2rem]">
+                <div className="flex overflow-x-auto p-4 leading-relaxed">
+                  <div className="pr-4 select-none text-right text-[var(--color-text-tertiary)] border-r border-[var(--color-border)] min-w-[2.2rem]">
                     {(decryptedContent || '').split('\n').map((_, i) => (
                       <div key={i}>{i + 1}</div>
                     ))}
                   </div>
-                  <pre className="pl-4 font-mono text-zinc-100 text-xs whitespace-pre select-text overflow-x-auto flex-1 font-normal">
+                  <pre className="pl-4 font-mono text-[var(--color-text-primary)] text-xs whitespace-pre select-text overflow-x-auto flex-1 font-normal">
                     {decryptedContent || t.view.noTextContent}
                   </pre>
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-white/10 bg-[#090A0F] p-5 shadow-inner">
-                <pre className="font-mono text-sm text-zinc-100 whitespace-pre-wrap break-words leading-relaxed select-text font-normal">
+              <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] p-5">
+                <pre className="font-mono text-sm text-[var(--color-text-primary)] whitespace-pre-wrap break-words leading-relaxed select-text font-normal">
                   {decryptedContent || t.view.noTextContent}
                 </pre>
               </div>
@@ -760,15 +770,15 @@ export default function ViewNotePage() {
 
           {/* Attached File */}
           {attachedFile && (
-            <div className="p-3.5 rounded-xl bg-[#090A0F] border border-[#00F0FF]/30 flex items-center justify-between gap-4 font-mono">
+            <div className="astryx-panel p-4 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3 overflow-hidden">
-                <Paperclip className="w-4 h-4 text-[#00F0FF] shrink-0" />
+                <Paperclip className="w-4 h-4 text-[var(--color-brand)] shrink-0" />
                 <div className="overflow-hidden">
-                  <p className="text-xs font-medium text-white truncate max-w-[200px] sm:max-w-xs">
+                  <p className="text-sm font-medium text-[var(--color-text-primary)] truncate max-w-[220px] sm:max-w-xs">
                     {attachedFile.name}
                   </p>
-                  <p className="text-[10px] text-zinc-500">
-                    {formatBytes(attachedFile.size)} • {attachedFile.type || 'binary'}
+                  <p className="text-xs font-mono text-[var(--color-text-tertiary)]">
+                    {formatBytes(attachedFile.size)} · {attachedFile.type || 'binary'}
                   </p>
                 </div>
               </div>
@@ -776,14 +786,14 @@ export default function ViewNotePage() {
               <button
                 onClick={handleDownloadFile}
                 disabled={isDownloadingFile || (attachedFile.storage === 'supabase' && fileBurnedInStorage)}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg astrix-btn-primary font-mono text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="astryx-btn-primary h-9 px-4 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>
                   {isDownloadingFile
                     ? 'Decrypting...'
                     : attachedFile.storage === 'supabase' && fileBurnedInStorage
-                    ? 'Downloaded & Purged'
+                    ? 'Downloaded & purged'
                     : t.view.saveFileBtn}
                 </span>
               </button>
@@ -791,28 +801,28 @@ export default function ViewNotePage() {
           )}
 
           {/* Destruction Toolbar */}
-          <div className="pt-3 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-white/10">
-            <p className="text-[11px] text-zinc-500 font-mono text-center sm:text-left">
-              {t.view.burnHint} • Auto-wipe on tab close active
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-[var(--color-border)]">
+            <p className="text-xs text-[var(--color-text-tertiary)] text-center sm:text-left">
+              {t.view.burnHint}
             </p>
 
             <button
               onClick={triggerBurnSequence}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl astrix-btn-burn font-mono text-xs tracking-wider uppercase active:scale-95"
+              className="astryx-btn-danger w-full sm:w-auto h-10 px-5 text-xs"
             >
               <Flame className="w-4 h-4" />
-              <span>BURN &amp; WIPE NOW</span>
+              <span>{t.view.burnNowWipeBtn}</span>
             </button>
           </div>
         </motion.div>
       )}
 
-      {/* 5. BURNED STAGE (Fallback before /burned route transition) */}
+      {/* 5. BURNED STAGE */}
       {stage === 'BURNED' && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          className="astrix-card rounded-2xl border border-[#FF2E54]/25 overflow-hidden shadow-2xl"
+          className="astryx-surface overflow-hidden"
         >
           <BurnAnimation noteId={noteId} />
         </motion.div>
@@ -821,29 +831,29 @@ export default function ViewNotePage() {
       {/* 6. ERROR / NOT FOUND STAGE */}
       {stage === 'ERROR' && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.99 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="astrix-card rounded-2xl p-8 sm:p-12 text-center space-y-5 shadow-2xl font-mono"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="astryx-surface p-8 sm:p-12 max-w-xl mx-auto text-center space-y-5"
         >
-          <div className="w-14 h-14 rounded-2xl bg-[#090A0F] border border-[#FF2E54]/30 flex items-center justify-center mx-auto shadow-lg">
-            <Flame className="w-7 h-7 text-[#FF2E54]" />
+          <div className="w-12 h-12 rounded-2xl bg-[var(--color-error-bg)] border border-[var(--color-error-border)] flex items-center justify-center mx-auto text-[var(--color-error)]">
+            <Flame className="w-6 h-6" />
           </div>
 
           <div className="space-y-1.5">
-            <h2 className="text-xl font-bold text-white tracking-tight">
+            <h2 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
               {t.view.error404Title}
             </h2>
-            <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
+            <p className="text-sm text-[var(--color-text-secondary)] max-w-md mx-auto leading-relaxed">
               {errorMessage || t.view.error404Desc}
             </p>
           </div>
 
-          <div className="pt-2">
+          <div className="pt-1">
             <button
               onClick={() => router.push('/')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl astrix-btn-primary font-mono text-xs transition-colors active:scale-95"
+              className="astryx-btn-primary h-10 px-5 text-sm"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4" />
               <span>{t.view.createNewNoteBtn}</span>
             </button>
           </div>

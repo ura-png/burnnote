@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 
 export const ADMIN_SESSION_COOKIE = 'burnnote_admin_session';
+export const USER_SESSION_COOKIE = 'burnnote_user_session';
 export const TERMS_COOKIE_NAME = 'burnnote_terms_accepted';
 export const ADMIN_SESSION_TTL_SECONDS = 2 * 60 * 60; // 2 hours (Spec 5.1)
 export const STORAGE_BUCKET = 'burnnote-files';
@@ -13,8 +14,11 @@ export function isValidStorageFilePath(filePath: string | null | undefined): fil
   return STORAGE_FILE_PATH_REGEX.test(filePath);
 }
 
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+
 function getSigningSecret(): string {
-  return (process.env.ADMIN_SECRET_KEY || 'burnnote_secure_session_secret_key_9918').trim();
+  const configured = (process.env.ADMIN_SECRET_KEY || '').trim();
+  return configured || EPHEMERAL_FALLBACK_SECRET;
 }
 
 /**
@@ -299,6 +303,41 @@ export function verifyFileAccessToken(token: string | null | undefined): FileAcc
     if (!parsed.exp || Date.now() > parsed.exp) return null;
     if (!isValidStorageFilePath(parsed.filePath)) return null;
     return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export interface VerifiedUserSessionCookie {
+  id: string;
+  email: string;
+  plan?: string;
+  subscriptionStatus?: string;
+  planExpiresAt?: string | null;
+  billingCycle?: string;
+  credits?: number;
+  iat?: number;
+  exp?: number;
+}
+
+/**
+ * Verify a signed `burnnote_user_session` HttpOnly cookie token (HMAC-SHA256).
+ */
+export function verifyUserSessionToken(token: string | null | undefined): VerifiedUserSessionCookie | null {
+  if (!token) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [base64, sig] = parts;
+    const expectedSig = crypto.createHmac('sha256', getSigningSecret()).update(base64).digest('hex');
+    if (!safeTimingCompare(expectedSig, sig)) return null;
+    const jsonStr = Buffer.from(base64, 'base64').toString('utf8');
+    const data = JSON.parse(jsonStr) as VerifiedUserSessionCookie;
+    if (data.exp && Date.now() > data.exp) {
+      return null;
+    }
+    if (!data.id) return null;
+    return data;
   } catch {
     return null;
   }

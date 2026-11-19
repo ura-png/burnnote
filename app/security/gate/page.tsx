@@ -47,44 +47,49 @@ export default function AdminAuthGatePage() {
   };
 
   return (
-    <div className="max-w-md mx-auto py-12 px-4">
-      <div className="rounded-2xl border border-white/10 bg-[#0D0E15]/95 backdrop-blur-xl p-6 sm:p-8 space-y-6 shadow-2xl">
-        <div className="flex flex-col items-center text-center space-y-2">
-          <div className="w-12 h-12 rounded-xl bg-emerald-950/50 border border-emerald-500/30 flex items-center justify-center text-[#00FF87]">
+    <div className="max-w-md mx-auto py-8 sm:py-12 px-4">
+      <div className="astryx-surface p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col items-center text-center space-y-2.5">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--color-background-muted)] border border-[var(--color-border-emphasized)] flex items-center justify-center text-[var(--color-text-primary)]">
             <ShieldCheck className="w-6 h-6" />
           </div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-white/10 text-zinc-400 font-mono text-[10px]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00FF87] animate-pulse" />
-            <span>ASTRIX ZERO-TRUST ADMIN GATE</span>
+          <div className="astryx-badge px-3 py-0.5 text-[11px]">
+            <span>Zero-Trust Admin Gate</span>
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
             Security Operations Console
           </h1>
-          <p className="text-xs text-zinc-400 font-mono">
-            Strict 2h HttpOnly session • Role verification • TOTP MFA
+          <p className="text-xs text-[var(--color-text-secondary)]">
+            Strict 2h HttpOnly session · Role verification · TOTP MFA
           </p>
         </div>
 
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#090A0F] border border-white/10 font-mono text-xs">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] text-xs">
           <button
             type="button"
-            onClick={() => { setAuthMode('supabase'); setError(null); }}
-            className={`py-2 rounded-lg transition-colors ${
+            onClick={() => {
+              setAuthMode('supabase');
+              setError(null);
+            }}
+            className={`py-1.5 rounded-full transition-all ${
               authMode === 'supabase'
-                ? 'bg-zinc-800 text-white font-semibold'
-                : 'text-zinc-500 hover:text-zinc-300'
+                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
             }`}
           >
             Supabase Admin
           </button>
           <button
             type="button"
-            onClick={() => { setAuthMode('master'); setError(null); }}
-            className={`py-2 rounded-lg transition-colors ${
+            onClick={() => {
+              setAuthMode('master');
+              setError(null);
+            }}
+            className={`py-1.5 rounded-full transition-all ${
               authMode === 'master'
-                ? 'bg-zinc-800 text-white font-semibold'
-                : 'text-zinc-500 hover:text-zinc-300'
+                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
             }`}
           >
             Master Key
@@ -92,18 +97,18 @@ export default function AdminAuthGatePage() {
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-950/40 border border-[#FF2E54]/40 text-red-300 text-xs font-mono flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-[#FF2E54] shrink-0" />
+          <div className="p-3 rounded-[12px] astryx-badge-danger text-xs font-medium flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 font-mono">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {authMode === 'supabase' ? (
             <>
               <div className="space-y-1.5">
-                <label className="text-xs text-zinc-300 flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5 text-zinc-400" />
+                <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                   <span>Admin Email (role === &apos;admin&apos;)</span>
                 </label>
                 <input
@@ -112,13 +117,13 @@ export default function AdminAuthGatePage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@company.com"
-                  className="w-full bg-[#090A0F] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-[#00FF87]/50"
+                  className="astryx-input w-full px-3.5 py-2.5 text-sm"
                   autoFocus
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs text-zinc-300 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-zinc-400" />
+                <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                   <span>Password</span>
                 </label>
                 <input
@@ -127,14 +132,14 @@ export default function AdminAuthGatePage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full bg-[#090A0F] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-[#00FF87]/50"
+                  className="astryx-input w-full px-3.5 py-2.5 text-sm"
                 />
               </div>
             </>
           ) : (
             <div className="space-y-1.5">
-              <label className="text-xs text-zinc-300 flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+              <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                 <span>Break-Glass Master Secret Key</span>
               </label>
               <input
@@ -143,7 +148,7 @@ export default function AdminAuthGatePage() {
                 value={masterKey}
                 onChange={(e) => setMasterKey(e.target.value)}
                 placeholder="Paste ADMIN_SECRET_KEY..."
-                className="w-full bg-[#090A0F] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-[#00FF87]/50"
+                className="astryx-input w-full px-3.5 py-2.5 text-sm font-mono"
                 autoFocus
               />
             </div>
@@ -151,12 +156,14 @@ export default function AdminAuthGatePage() {
 
           {/* Optional/Required TOTP MFA Input */}
           <div className="space-y-1.5">
-            <label className="text-xs text-zinc-300 flex items-center justify-between">
+            <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center justify-between">
               <span className="flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-[#00F0FF]" />
+                <Smartphone className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                 <span>MFA / TOTP Code</span>
               </span>
-              <span className="text-[10px] text-zinc-500">6 digits (if enabled)</span>
+              <span className="text-[11px] text-[var(--color-text-tertiary)]">
+                6 digits (if enabled)
+              </span>
             </label>
             <input
               type="text"
@@ -165,22 +172,23 @@ export default function AdminAuthGatePage() {
               value={totpCode}
               onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
               placeholder="000000"
-              className="w-full bg-[#090A0F] border border-white/10 rounded-xl px-4 py-2.5 text-xs tracking-[0.35em] text-zinc-200 focus:outline-none focus:border-[#00F0FF]/50"
+              className="astryx-input w-full px-3.5 py-2.5 text-sm font-mono tracking-[0.35em]"
             />
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#00FF87] hover:bg-[#00e67a] text-[#090A0F] text-xs font-bold transition-all active:scale-95 disabled:opacity-50"
+            className="astryx-btn-primary w-full h-11 px-5 text-sm disabled:opacity-50"
           >
-            <span>{isSubmitting ? 'Verifying Credentials...' : 'Establish 2h Strict Session'}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>{isSubmitting ? 'Verifying credentials...' : 'Establish 2h strict session'}</span>
+            <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
-        <div className="pt-2 text-center text-[10px] font-mono text-zinc-500 border-t border-white/10">
-          All authentication events are recorded in <code className="text-zinc-400">admin_audit_logs</code>.
+        <div className="pt-4 text-center text-[11px] text-[var(--color-text-tertiary)] border-t border-[var(--color-border)]">
+          All authentication events are recorded in{' '}
+          <code className="font-mono text-[var(--color-text-secondary)]">admin_audit_logs</code>.
         </div>
       </div>
     </div>

@@ -20,12 +20,12 @@ export default function BurnedPage() {
   }, []);
 
   return (
-    <div className="max-w-3xl mx-auto py-6">
+    <div className="max-w-2xl mx-auto py-4">
       <motion.div
-        initial={{ opacity: 0, scale: 0.985 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.35 }}
-        className="astrix-card rounded-2xl border border-[#FF2E54]/25 overflow-hidden shadow-2xl"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+        className="astryx-surface overflow-hidden"
       >
         <BurnAnimation />
       </motion.div>

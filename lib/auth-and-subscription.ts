@@ -60,6 +60,8 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
 export interface UserSession {
   id: string;
   email: string;
+  emailConfirmed?: boolean;
+  authProvider?: 'email' | 'google' | 'apple' | string;
   plan: PlanType;
   subscriptionStatus: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
   planExpiresAt: string | null;
@@ -69,6 +71,7 @@ export interface UserSession {
 
 export function isPlanActive(session: UserSession | null | undefined): boolean {
   if (!session) return false;
+  if (session.emailConfirmed === false) return false;
   if (session.plan === 'FREE') return false;
   if (session.subscriptionStatus !== 'ACTIVE') return false;
   if (!session.planExpiresAt) return true;

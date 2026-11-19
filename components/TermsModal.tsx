@@ -2,16 +2,16 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  X, 
-  ShieldAlert, 
-  Lock, 
-  Flame, 
-  FileText, 
-  Scale, 
+import {
+  X,
+  ShieldAlert,
+  Lock,
+  Flame,
+  FileText,
+  Scale,
   ArrowRight,
   ShieldCheck,
-  Globe
+  Globe,
 } from 'lucide-react';
 import { useModals, TERMS_STORAGE_KEY } from '@/context/ModalContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -31,7 +31,6 @@ export default function TermsModal() {
   const [hasAgreedCheck, setHasAgreedCheck] = useState(false);
   const [alreadyAcceptedOnDevice, setAlreadyAcceptedOnDevice] = useState(false);
 
-  // Check if user previously accepted on this client
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -41,7 +40,6 @@ export default function TermsModal() {
     }
   }, [isTermsOpen]);
 
-  // Handle ESC key: only allowed in review mode (NOT in gate mode)
   useEffect(() => {
     if (!isTermsOpen || isTermsGate) return;
 
@@ -55,7 +53,6 @@ export default function TermsModal() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isTermsOpen, isTermsGate, closeTerms]);
 
-  // Reset checkbox state when modal opens
   useEffect(() => {
     if (isTermsOpen) {
       setHasAgreedCheck(false);
@@ -65,12 +62,10 @@ export default function TermsModal() {
   if (!isTermsOpen) return null;
 
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    // Prevent closing when in mandatory legal gate mode
     if (isTermsGate) {
       e.stopPropagation();
       return;
     }
-    // If clicking directly on the backdrop in review mode, close
     if (e.target === e.currentTarget) {
       closeTerms();
     }
@@ -84,43 +79,31 @@ export default function TermsModal() {
 
   return (
     <AnimatePresence>
-      <div 
+      <div
         onClick={handleBackdropClick}
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-[2px]"
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 12 }}
+          initial={{ opacity: 0, scale: 0.98, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 12 }}
+          exit={{ opacity: 0, scale: 0.98, y: 10 }}
           transition={{ duration: 0.16 }}
-          className="relative w-full max-w-2xl rounded-2xl border border-zinc-800 bg-[#09090b]/98 p-6 sm:p-8 shadow-[0_25px_80px_rgba(0,0,0,0.9)] backdrop-blur-2xl max-h-[88vh] overflow-y-auto space-y-6 text-zinc-200"
+          className="relative w-full max-w-2xl astryx-popover p-6 sm:p-8 max-h-[88vh] overflow-y-auto space-y-6"
           role="dialog"
           aria-modal="true"
         >
-          {/* Close Button - ONLY visible in normal review mode */}
-          {!isTermsGate && (
-            <button
-              onClick={closeTerms}
-              type="button"
-              className="absolute top-5 right-5 p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-
-          {/* Language Switcher — compact dropdown in top-left corner */}
-          <div className="absolute top-5 left-5 z-10">
+          {/* Top Bar: Language Dropdown + Close */}
+          <div className="flex items-center justify-between gap-3">
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setIsLangOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 hover:border-zinc-600 text-zinc-400 hover:text-zinc-200 text-xs font-mono transition-colors"
+                className="astryx-btn-secondary h-8 px-3 text-xs"
                 aria-label="Select language"
               >
-                <Globe className="w-3 h-3" />
+                <Globe className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
                 <span>{LANG_OPTIONS.find((l) => l.code === lang)?.label ?? 'EN'}</span>
-                <span className="text-zinc-600">▾</span>
+                <span className="text-[var(--color-text-tertiary)]">▾</span>
               </button>
               <AnimatePresence>
                 {isLangOpen && (
@@ -129,171 +112,201 @@ export default function TermsModal() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.97 }}
                     transition={{ duration: 0.1 }}
-                    className="absolute top-full left-0 mt-1 w-28 rounded-xl border border-zinc-700 bg-zinc-950 shadow-xl overflow-hidden"
+                    className="absolute top-full left-0 mt-1.5 w-32 astryx-popover overflow-hidden z-20 p-1"
                   >
                     {LANG_OPTIONS.map((opt) => (
                       <button
                         key={opt.code}
                         type="button"
-                        onClick={() => { setLang(opt.code); setIsLangOpen(false); }}
-                        className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs font-mono transition-colors ${
+                        onClick={() => {
+                          setLang(opt.code);
+                          setIsLangOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-left text-xs transition-colors ${
                           lang === opt.code
-                            ? 'bg-zinc-800 text-white'
-                            : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200'
+                            ? 'bg-[var(--color-background-muted)] text-[var(--color-text-primary)] font-semibold'
+                            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-overlay-hover)] hover:text-[var(--color-text-primary)]'
                         }`}
                       >
                         <span>{opt.flag}</span>
                         <span>{opt.label}</span>
-                        {lang === opt.code && <span className="ml-auto text-emerald-400">✓</span>}
+                        {lang === opt.code && (
+                          <span className="ml-auto text-[var(--color-success)]">✓</span>
+                        )}
                       </button>
                     ))}
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
+
+            {!isTermsGate && (
+              <button
+                onClick={closeTerms}
+                type="button"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           {/* Header */}
-          <div className="space-y-2 pt-2">
+          <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <div className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono border ${
-                isTermsGate 
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-400' 
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-              }`}>
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                  isTermsGate ? 'astryx-badge-warning' : 'astryx-badge'
+                }`}
+              >
                 {isTermsGate ? (
-                  <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                 ) : (
-                  <FileText className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span>
-                  {isTermsGate 
-                    ? (t.terms.gateBadge || "MANDATORY LEGAL & SECURITY GATE") 
+                  {isTermsGate
+                    ? t.terms.gateBadge || 'Mandatory Legal & Security Gate'
                     : t.terms.badge}
                 </span>
               </div>
 
               {!isTermsGate && alreadyAcceptedOnDevice && (
-                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/40 border border-emerald-500/30 text-emerald-400 text-[11px] font-mono">
+                <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full astryx-badge-success text-xs font-medium">
                   <ShieldCheck className="w-3 h-3" />
-                  <span>{t.terms.acceptedBadge || "Accepted on this device"}</span>
+                  <span>{t.terms.acceptedBadge || 'Accepted on this device'}</span>
                 </div>
               )}
             </div>
 
-            <h2 className="text-xl sm:text-2xl font-bold font-mono text-white tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
               {t.terms.title}
             </h2>
-            <p className="text-xs text-zinc-400 font-sans leading-relaxed">
+            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
               {t.terms.subtitle}
             </p>
           </div>
 
           {/* Zero Liability Notice Banner */}
-          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3 text-amber-300 text-xs font-mono">
-            <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-[12px] astryx-badge-warning flex items-start gap-3 text-xs">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="leading-relaxed">
-              <strong className="text-amber-200">ZERO-LIABILITY & ZERO-KNOWLEDGE ARCHITECTURE:</strong> The encryption key is derived strictly inside your browser and transmitted only inside the URL fragment (<code className="text-amber-100 font-semibold">#key=...</code>). Servers never receive, store, or log plaintext or keys. BurnNote operates on an ephemeral "as-is" basis and disclaims all liability for lost keys, unrecoverable data, or third-party misuse.
+              {lang === 'uk' ? (
+                <>
+                  <strong className="font-semibold">Політика Zero-Knowledge:</strong> ключ
+                  шифрування створюється лише у вашому браузері й ніколи не передається на сервер.
+                  Сервіс працює за принципом «як є» та не має технічної можливості відновити
+                  втрачені або вже знищені секрети.
+                </>
+              ) : lang === 'pl' ? (
+                <>
+                  <strong className="font-semibold">Polityka Zero-Knowledge:</strong> klucz
+                  szyfrowania jest generowany wyłącznie w Twojej przeglądarce i nigdy nie trafia na
+                  serwer. Usługa działa w modelu „as-is” bez możliwości odzyskania utraconych lub
+                  zniszczonych danych.
+                </>
+              ) : lang === 'de' ? (
+                <>
+                  <strong className="font-semibold">Zero-Knowledge-Richtlinie:</strong> Der
+                  Schlüssel wird ausschließlich in Ihrem Browser erzeugt und niemals an den Server
+                  übertragen. Der Dienst wird „wie besehen“ bereitgestellt — verlorene oder
+                  gelöschte Inhalte können nicht wiederhergestellt werden.
+                </>
+              ) : (
+                <>
+                  <strong className="font-semibold">Zero-Knowledge Policy:</strong> Encryption keys
+                  are generated exclusively in your browser and never sent to our servers. BurnNote
+                  is provided &quot;as-is&quot; with no technical ability to recover lost keys or
+                  destroyed secrets.
+                </>
+              )}
             </div>
           </div>
 
-          {/* 4 Pillars of Legal & Security Terms */}
-          <div className="space-y-3.5 text-xs font-mono">
-            {/* 1. As Is / Zero Liability */}
-            <div className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/80 space-y-1.5 hover:border-zinc-700/80 transition-colors">
-              <div className="font-semibold text-zinc-200 flex items-center gap-2">
-                <Scale className="w-4 h-4 text-emerald-400 shrink-0" />
+          {/* 4 Pillars */}
+          <div className="space-y-3 text-xs">
+            <div className="astryx-panel p-4 space-y-1.5">
+              <div className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 text-sm">
+                <Scale className="w-4 h-4 text-[var(--color-text-secondary)] shrink-0" />
                 <span>{t.terms.asIsTitle}</span>
               </div>
-              <p className="text-zinc-400 font-sans leading-relaxed pl-6">
+              <p className="text-[var(--color-text-secondary)] leading-relaxed pl-6">
                 {t.terms.asIsDesc}
               </p>
             </div>
 
-            {/* 2. Zero-Knowledge Guarantee */}
-            <div className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/80 space-y-1.5 hover:border-zinc-700/80 transition-colors">
-              <div className="font-semibold text-zinc-200 flex items-center gap-2">
-                <Lock className="w-4 h-4 text-cyan-400 shrink-0" />
+            <div className="astryx-panel p-4 space-y-1.5">
+              <div className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 text-sm">
+                <Lock className="w-4 h-4 text-[var(--color-text-secondary)] shrink-0" />
                 <span>{t.terms.zkTitle}</span>
               </div>
-              <p className="text-zinc-400 font-sans leading-relaxed pl-6">
+              <p className="text-[var(--color-text-secondary)] leading-relaxed pl-6">
                 {t.terms.zkDesc}
               </p>
             </div>
 
-            {/* 3. Sole User Content Responsibility */}
-            <div className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/80 space-y-1.5 hover:border-zinc-700/80 transition-colors">
-              <div className="font-semibold text-zinc-200 flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="astryx-panel p-4 space-y-1.5">
+              <div className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 text-sm">
+                <ShieldAlert className="w-4 h-4 text-[var(--color-text-secondary)] shrink-0" />
                 <span>{t.terms.liabilityTitle}</span>
               </div>
-              <p className="text-zinc-400 font-sans leading-relaxed pl-6">
+              <p className="text-[var(--color-text-secondary)] leading-relaxed pl-6">
                 {t.terms.liabilityDesc}
               </p>
             </div>
 
-            {/* 4. Irreversible Burn-on-Read Destruction */}
-            <div className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/80 space-y-1.5 hover:border-zinc-700/80 transition-colors">
-              <div className="font-semibold text-zinc-200 flex items-center gap-2">
-                <Flame className="w-4 h-4 text-orange-400 shrink-0" />
+            <div className="astryx-panel p-4 space-y-1.5">
+              <div className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 text-sm">
+                <Flame className="w-4 h-4 text-[var(--color-error)] shrink-0" />
                 <span>{t.terms.destructionTitle}</span>
               </div>
-              <p className="text-zinc-400 font-sans leading-relaxed pl-6">
+              <p className="text-[var(--color-text-secondary)] leading-relaxed pl-6">
                 {t.terms.destructionDesc}
               </p>
             </div>
           </div>
 
-          {/* Gate or Review Mode Footer */}
+          {/* Footer */}
           {isTermsGate ? (
-            <form onSubmit={handleGateSubmit} className="pt-2 space-y-4 border-t border-zinc-800/80">
-              {/* Interactive Checkbox */}
-              <label 
-                htmlFor="gate-terms-checkbox" 
-                className="flex items-start gap-3 p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 cursor-pointer select-none transition-colors"
+            <form
+              onSubmit={handleGateSubmit}
+              className="pt-4 space-y-4 border-t border-[var(--color-border)]"
+            >
+              <label
+                htmlFor="gate-terms-checkbox"
+                className="flex items-start gap-3 p-3.5 rounded-[12px] bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] cursor-pointer select-none transition-colors hover:bg-[var(--color-overlay-hover)]"
               >
                 <input
                   type="checkbox"
                   id="gate-terms-checkbox"
                   checked={hasAgreedCheck}
                   onChange={(e) => setHasAgreedCheck(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-zinc-700 bg-zinc-950 text-orange-500 focus:ring-orange-500/30 focus:ring-offset-0 cursor-pointer shrink-0 accent-orange-500"
+                  className="mt-0.5 h-4 w-4 rounded accent-[var(--color-accent)] cursor-pointer shrink-0"
                 />
-                <span className="text-xs font-mono text-zinc-300 leading-relaxed">
-                  {t.terms.checkboxLabel || "Я приймаю Умови використання та розумію політику безпеки (Zero-Knowledge & Zero Liability)."}
+                <span className="text-xs text-[var(--color-text-primary)] leading-relaxed">
+                  {t.terms.checkboxLabel ||
+                    'Я приймаю Умови використання та розумію політику безпеки (Zero-Knowledge & Zero Liability).'}
                 </span>
               </label>
 
-              {/* Action Button */}
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <span className="text-[11px] font-mono text-zinc-500">
-                  * Mandatory before accessing BurnNote
-                </span>
-
+              <div className="flex flex-wrap items-center justify-end gap-3">
                 <button
                   type="submit"
                   disabled={!hasAgreedCheck}
-                  className={`inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl font-mono text-xs font-semibold transition-all ${
-                    hasAgreedCheck
-                      ? 'bg-zinc-100 hover:bg-white text-zinc-950 shadow-[0_0_20px_rgba(255,255,255,0.15)] active:scale-95 cursor-pointer'
-                      : 'bg-zinc-800/60 text-zinc-500 border border-zinc-800 cursor-not-allowed opacity-60'
-                  }`}
+                  className="astryx-btn-primary h-10 px-6 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  <span>{t.terms.continueBtn || "Підтвердити та продовжити"}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>{t.terms.continueBtn || 'Підтвердити та продовжити'}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
             </form>
           ) : (
-            <div className="pt-2 flex items-center justify-between border-t border-zinc-800/80">
-              <div className="text-[11px] font-mono text-zinc-500">
-                Direct URL: <code className="text-zinc-400">#key=...</code> fragment client boundary
-              </div>
-
+            <div className="pt-4 flex items-center justify-end border-t border-[var(--color-border)]">
               <button
                 type="button"
                 onClick={closeTerms}
-                className="px-5 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-mono text-xs font-semibold transition-all active:scale-95"
+                className="astryx-btn-primary h-9 px-5 text-xs"
               >
                 {t.terms.closeBtn}
               </button>

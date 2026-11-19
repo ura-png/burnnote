@@ -9,7 +9,6 @@ import {
   QrCode,
   ShieldCheck,
   KeyRound,
-  Flame,
   ExternalLink,
   Download,
   PlusCircle,
@@ -47,7 +46,7 @@ export default function CreatedNoteModal({
   notice,
   onReset,
 }: CreatedNoteModalProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [copied, setCopied] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState(false);
@@ -160,108 +159,113 @@ export default function CreatedNoteModal({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12, scale: 0.985 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="astrix-card cyber-card-glow rounded-2xl p-6 sm:p-8 max-w-2xl mx-auto space-y-6 shadow-2xl"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: 'easeOut' }}
+      className="astryx-surface p-6 sm:p-8 max-w-2xl mx-auto space-y-6"
     >
-      {/* Header Banner */}
-      <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-5">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#00FF87]/10 border border-[#00FF87]/30 text-[#00FF87] font-mono text-[11px] font-semibold">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--color-border)] pb-5">
+        <div className="space-y-2">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full astryx-badge-success text-xs font-medium">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{t.modal.zeroKnowledgeDispatched}</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold font-sans text-white tracking-tight flex items-center gap-2">
-            <span>{t.modal.readyToShareTitle}</span>
-            <Flame className="w-5 h-5 text-[#FF2E54]" />
+          <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
+            {t.modal.readyToShareTitle}
           </h2>
-          <p className="text-xs text-zinc-400 font-mono">
+          <p className="text-xs text-[var(--color-text-secondary)] font-mono">
             {t.modal.idPrefix}{' '}
-            <span className="text-[#00F0FF] select-all">{noteId}</span> •{' '}
+            <span className="text-[var(--color-text-primary)] font-medium select-all">{noteId}</span>
+            {' · '}
             {maxViews === 1 ? t.modal.oneViewMax : `${maxViews} views max`}
           </p>
         </div>
 
         <button
           onClick={onReset}
-          className="text-xs font-mono text-zinc-300 hover:text-white flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#090A0F] border border-white/10 hover:border-[#00FF87]/40 transition-colors shrink-0"
+          className="astryx-btn-secondary h-9 px-3.5 text-xs shrink-0"
         >
-          <PlusCircle className="w-3.5 h-3.5 text-[#00FF87]" />
+          <PlusCircle className="w-3.5 h-3.5" />
           <span>{t.modal.newNoteBtn}</span>
-          <kbd className="hidden sm:inline-block ml-1 px-1 py-0.2 text-[9px] bg-white/5 text-zinc-400 rounded border border-white/10">
+          <kbd className="hidden sm:inline-block px-1.5 py-0.2 text-[10px] font-mono rounded-full bg-[var(--color-background-muted)] text-[var(--color-text-secondary)]">
             Esc
           </kbd>
         </button>
       </div>
 
-      {/* Notice Banner */}
+      {/* Optional Notice */}
       {notice && (
-        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-mono text-amber-300 flex items-center gap-2.5">
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+        <div className="p-3.5 rounded-[12px] astryx-badge-warning text-xs flex items-center gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
         </div>
       )}
 
       {/* Split Link Architecture: Public Route + Masked #key=... Fragment */}
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-          <span className="flex items-center gap-1.5 font-semibold text-zinc-200">
-            <KeyRound className="w-3.5 h-3.5 text-[#00F0FF]" />
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="flex items-center gap-1.5 font-semibold text-[var(--color-text-primary)]">
+            <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
             {t.modal.decryptionLinkTitle}
           </span>
-          <span className="text-[11px] text-[#00FF87]/80">{t.modal.keyNeverReachesServer}</span>
+          <span className="text-[11px] text-[var(--color-text-secondary)]">
+            {t.modal.keyNeverReachesServer}
+          </span>
         </div>
 
-        {/* Visual Split Box */}
-        <div className="rounded-xl bg-[#090A0F] border border-white/10 p-4 space-y-3 shadow-inner">
+        <div className="astryx-panel p-4 space-y-3.5">
           {/* Part 1: Public Route */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-              <span>1. Public Server Route (Visible in HTTP)</span>
-              <span className="text-zinc-400">NO DECRYPTION POWER</span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">
+              <span className="font-medium">
+                {lang === 'uk' ? '1. Адреса нотатки' : '1. Note link'}
+              </span>
+              <span className="text-[11px]">
+                {lang === 'uk' ? 'Без ключа розшифрування' : 'Without decryption key'}
+              </span>
             </div>
-            <div className="px-3 py-2 rounded-lg bg-[#0D0E15] border border-white/10 font-mono text-xs sm:text-sm text-zinc-200 break-all select-all">
+            <div className="px-3.5 py-2.5 rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border)] font-mono text-xs sm:text-sm text-[var(--color-text-primary)] break-all select-all">
               {publicUrlPart}
             </div>
           </div>
 
           {/* Part 2: Secret #key=... Fragment with Reveal Animation */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider">
-              <span className="text-[#00FF87] flex items-center gap-1">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[var(--color-success-text)] font-medium flex items-center gap-1.5">
                 <Lock className="w-3 h-3" />
-                2. Client-Only Fragment (#key=...)
+                {lang === 'uk' ? '2. Ключ розшифрування (#key=...)' : '2. Decryption key (#key=...)'}
               </span>
               <button
                 type="button"
                 onClick={() => setIsKeyRevealed((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#00F0FF]/10 hover:bg-[#00F0FF]/20 border border-[#00F0FF]/30 text-[#00F0FF] text-[10px] font-semibold transition-all active:scale-95"
+                className="astryx-btn-secondary h-7 px-3 text-[11px]"
               >
                 {isKeyRevealed ? (
                   <>
                     <EyeOff className="w-3 h-3" />
-                    <span>Hide Secret Key</span>
+                    <span>{lang === 'uk' ? 'Сховати ключ' : 'Hide key'}</span>
                   </>
                 ) : (
                   <>
                     <Eye className="w-3 h-3" />
-                    <span>Reveal Secret Key</span>
+                    <span>{lang === 'uk' ? 'Показати ключ' : 'Reveal key'}</span>
                   </>
                 )}
               </button>
             </div>
 
-            <div className="relative overflow-hidden rounded-lg bg-[#0D0E15] border border-[#00FF87]/25 px-3 py-2.5 font-mono text-xs sm:text-sm">
+            <div className="relative overflow-hidden rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] px-3.5 py-2.5 font-mono text-xs sm:text-sm">
               <AnimatePresence mode="wait">
                 {isKeyRevealed ? (
                   <motion.div
                     key="revealed"
-                    initial={{ opacity: 0, filter: 'blur(8px)', y: 4 }}
+                    initial={{ opacity: 0, filter: 'blur(6px)', y: 3 }}
                     animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
-                    exit={{ opacity: 0, filter: 'blur(8px)', y: -4 }}
-                    transition={{ duration: 0.25 }}
-                    className="text-[#00FF87] break-all select-all"
+                    exit={{ opacity: 0, filter: 'blur(6px)', y: -3 }}
+                    transition={{ duration: 0.2 }}
+                    className="text-[var(--color-success-text)] break-all select-all"
                   >
                     {secretFragment}
                   </motion.div>
@@ -271,14 +275,14 @@ export default function CreatedNoteModal({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    transition={{ duration: 0.2 }}
+                    transition={{ duration: 0.16 }}
                     onClick={() => setIsKeyRevealed(true)}
-                    className="flex items-center justify-between gap-2 cursor-pointer group"
+                    className="flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    <span className="text-zinc-500 tracking-widest select-none truncate">
-                      #key=••••••••••••••••••••••••••••••••••••••••••••
+                    <span className="text-[var(--color-text-tertiary)] tracking-widest select-none truncate">
+                      #key=••••••••••••••••••••••••••••••••••••••••
                     </span>
-                    <span className="text-[10px] text-[#00F0FF]/80 group-hover:text-[#00F0FF] shrink-0">
+                    <span className="text-[10px] text-[var(--color-text-secondary)] shrink-0">
                       AES-256-GCM
                     </span>
                   </motion.div>
@@ -288,39 +292,39 @@ export default function CreatedNoteModal({
           </div>
         </div>
 
-        {/* Copy Encrypted Link CTA + Auto-Clear Clipboard 30s Controls */}
+        {/* Copy Encrypted Link CTA + Auto-Clear Clipboard 30s */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <button
             type="button"
             onClick={handleCopy}
-            className={`flex-1 py-3 px-5 rounded-xl font-mono text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+            className={`flex-1 h-11 px-5 text-sm ${
               copied
-                ? 'bg-[#00FF87] text-[#090A0F] shadow-[0_0_24px_rgba(0,255,135,0.5)]'
-                : 'astrix-btn-primary'
+                ? 'rounded-full bg-[var(--color-success)] text-white font-semibold inline-flex items-center justify-center gap-2 transition-colors'
+                : 'astryx-btn-primary'
             }`}
           >
             {copied ? (
               <>
-                <Check className="w-4 h-4 stroke-[3]" />
+                <Check className="w-4 h-4 stroke-[2.5]" />
                 <span>{t.modal.copiedBtn}</span>
               </>
             ) : (
               <>
                 <Copy className="w-4 h-4" />
-                <span>Copy Encrypted Link</span>
+                <span>{t.modal.copyLinkBtn}</span>
               </>
             )}
           </button>
 
-          <label className="inline-flex items-center justify-center gap-2 px-3.5 py-3 rounded-xl bg-[#090A0F] border border-white/10 hover:border-[#00F0FF]/30 text-[11px] font-mono text-zinc-300 cursor-pointer select-none">
+          <label className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-full bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] text-xs text-[var(--color-text-secondary)] cursor-pointer select-none hover:text-[var(--color-text-primary)] transition-colors">
             <input
               type="checkbox"
               checked={autoClearEnabled}
               onChange={(e) => setAutoClearEnabled(e.target.checked)}
-              className="accent-[#00FF87] w-3.5 h-3.5 rounded"
+              className="w-3.5 h-3.5 rounded accent-[var(--color-accent)]"
             />
-            <Timer className="w-3.5 h-3.5 text-[#00F0FF]" />
-            <span>Auto-clear clipboard in 30s</span>
+            <Timer className="w-3.5 h-3.5" />
+            <span>{lang === 'uk' ? 'Очистити буфер через 30с' : 'Auto-clear in 30s'}</span>
           </label>
         </div>
 
@@ -333,24 +337,25 @@ export default function CreatedNoteModal({
               exit={{ opacity: 0, height: 0 }}
               className="overflow-hidden"
             >
-              <div className="p-3 rounded-xl bg-[#00F0FF]/10 border border-[#00F0FF]/30 space-y-2 font-mono text-[11px]">
-                <div className="flex items-center justify-between text-[#00F0FF]">
-                  <span className="flex items-center gap-1.5">
-                    <Timer className="w-3.5 h-3.5 animate-pulse" />
-                    Auto-clearing clipboard in <strong>{clipboardCountdown}s</strong>
+              <div className="p-3.5 rounded-[12px] astryx-badge-brand space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <Timer className="w-3.5 h-3.5" />
+                    {lang === 'uk' ? 'Очищення буфера обміну через' : 'Clearing clipboard in'}{' '}
+                    <strong className="font-mono">{clipboardCountdown}s</strong>
                   </span>
                   <button
                     type="button"
                     onClick={clearClipboardNow}
-                    className="inline-flex items-center gap-1 text-[#FF2E54] hover:underline font-semibold"
+                    className="inline-flex items-center gap-1 text-[var(--color-error-text)] hover:underline font-semibold"
                   >
                     <Trash2 className="w-3 h-3" />
-                    Wipe now
+                    {lang === 'uk' ? 'Очистити зараз' : 'Clear now'}
                   </button>
                 </div>
-                <div className="w-full h-1 bg-[#090A0F] rounded-full overflow-hidden">
+                <div className="w-full h-1 bg-[var(--color-background-surface)] rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-[#00FF87] to-[#00F0FF] transition-all duration-1000 ease-linear"
+                    className="h-full bg-[var(--color-brand)] transition-all duration-1000 ease-linear"
                     style={{ width: `${(clipboardCountdown / 30) * 100}%` }}
                   />
                 </div>
@@ -363,56 +368,74 @@ export default function CreatedNoteModal({
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="p-2.5 rounded-xl bg-[#00FF87]/10 border border-[#00FF87]/30 text-[11px] font-mono text-[#00FF87] flex items-center gap-2"
+              className="p-3 rounded-[12px] astryx-badge-success text-xs font-medium flex items-center gap-2"
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Clipboard wiped clean. Zero residual key traces.</span>
+              <ShieldCheck className="w-4 h-4" />
+              <span>
+                {lang === 'uk' ? 'Буфер обміну очищено.' : 'Clipboard cleared.'}
+              </span>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
 
-      {/* Developer Metadata Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-        <div className="p-3 rounded-xl bg-[#090A0F]/80 border border-white/10 text-center font-mono">
-          <span className="block text-[10px] text-zinc-500 uppercase">{t.modal.limitBadge}</span>
-          <span className="text-xs font-bold text-[#FF2E54]">
+      {/* Metadata Summary Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="astryx-panel p-3 text-center">
+          <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+            {t.modal.limitBadge}
+          </span>
+          <span className="text-xs font-semibold text-[var(--color-error-text)]">
             {maxViews === 1 ? t.modal.oneViewBurn : `${maxViews} views`}
           </span>
         </div>
 
-        <div className="p-3 rounded-xl bg-[#090A0F]/80 border border-white/10 text-center font-mono">
-          <span className="block text-[10px] text-zinc-500 uppercase">{t.modal.ttlBadge}</span>
-          <span className="text-xs font-bold text-zinc-200">
+        <div className="astryx-panel p-3 text-center">
+          <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+            {t.modal.ttlBadge}
+          </span>
+          <span className="text-xs font-semibold text-[var(--color-text-primary)] font-mono">
             {expiresInHours < 1
               ? `${Math.round(expiresInHours * 60)} ${t.modal.minSuffix}`
               : `${expiresInHours} ${t.modal.hoursShortSuffix}`}
           </span>
         </div>
 
-        <div className="p-3 rounded-xl bg-[#090A0F]/80 border border-white/10 text-center font-mono">
-          <span className="block text-[10px] text-zinc-500 uppercase">{t.modal.passwordBadge}</span>
-          <span className={`text-xs font-bold ${hasPassword ? 'text-[#00FF87]' : 'text-zinc-500'}`}>
+        <div className="astryx-panel p-3 text-center">
+          <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+            {t.modal.passwordBadge}
+          </span>
+          <span
+            className={`text-xs font-semibold ${
+              hasPassword ? 'text-[var(--color-success-text)] font-mono' : 'text-[var(--color-text-tertiary)]'
+            }`}
+          >
             {hasPassword ? 'PBKDF2-600k' : t.modal.noneStatus}
           </span>
         </div>
 
-        <div className="p-3 rounded-xl bg-[#090A0F]/80 border border-white/10 text-center font-mono">
-          <span className="block text-[10px] text-zinc-500 uppercase">{t.modal.fileBadge}</span>
-          <span className={`text-xs font-bold ${hasFile ? 'text-[#00F0FF]' : 'text-zinc-500'}`}>
+        <div className="astryx-panel p-3 text-center">
+          <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+            {t.modal.fileBadge}
+          </span>
+          <span
+            className={`text-xs font-semibold ${
+              hasFile ? 'text-[var(--color-brand-text)]' : 'text-[var(--color-text-tertiary)]'
+            }`}
+          >
             {hasFile ? t.modal.aes256File : t.modal.noneStatus}
           </span>
         </div>
       </div>
 
       {/* Action Buttons: QR Code & Open Preview */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={() => setShowQR(!showQR)}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#090A0F] hover:bg-white/5 border border-white/10 hover:border-[#00F0FF]/40 text-xs font-mono text-zinc-300 transition-colors"
+          className="astryx-btn-secondary h-9 px-4 text-xs"
         >
-          <QrCode className="w-3.5 h-3.5 text-[#00F0FF]" />
+          <QrCode className="w-3.5 h-3.5" />
           <span>{showQR ? t.modal.hideQrBtn : t.modal.showQrBtn}</span>
         </button>
 
@@ -420,14 +443,14 @@ export default function CreatedNoteModal({
           href={fullNoteUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1.5 text-xs font-mono text-zinc-400 hover:text-[#00FF87] transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
         >
           <span>{t.modal.openInNewTab}</span>
           <ExternalLink className="w-3.5 h-3.5" />
         </a>
       </div>
 
-      {/* QR Code Section */}
+      {/* QR Code Drawer */}
       <AnimatePresence>
         {showQR && (
           <motion.div
@@ -436,27 +459,29 @@ export default function CreatedNoteModal({
             exit={{ opacity: 0, height: 0 }}
             className="overflow-hidden"
           >
-            <div className="p-5 rounded-xl bg-[#090A0F] border border-white/10 flex flex-col sm:flex-row items-center gap-6 justify-center">
-              <div className="p-3 bg-white rounded-xl shadow-lg">
+            <div className="astryx-panel p-5 flex flex-col sm:flex-row items-center gap-6 justify-center">
+              <div className="p-3 bg-white rounded-[12px] border border-[var(--color-border)] shadow-sm">
                 <QRCodeSVG
                   id="note-qr-code"
                   value={fullNoteUrl}
-                  size={150}
+                  size={148}
                   level="M"
                   includeMargin={false}
                 />
               </div>
 
-              <div className="space-y-2 text-center sm:text-left font-mono">
-                <h4 className="text-xs font-bold text-white">{t.modal.scanCameraTitle}</h4>
-                <p className="text-[11px] text-zinc-400 max-w-xs leading-relaxed">
+              <div className="space-y-2 text-center sm:text-left">
+                <h4 className="text-sm font-semibold text-[var(--color-text-primary)]">
+                  {t.modal.scanCameraTitle}
+                </h4>
+                <p className="text-xs text-[var(--color-text-secondary)] max-w-xs leading-relaxed">
                   {t.modal.scanCameraDesc}
                 </p>
                 <button
                   onClick={handleDownloadQR}
-                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D0E15] hover:bg-white/5 text-[11px] font-mono text-zinc-200 border border-white/10 transition-colors"
+                  className="astryx-btn-secondary h-8 px-3.5 text-xs mt-1"
                 >
-                  <Download className="w-3.5 h-3.5 text-[#00F0FF]" />
+                  <Download className="w-3.5 h-3.5" />
                   <span>{t.modal.downloadQrBtn}</span>
                 </button>
               </div>
@@ -465,21 +490,12 @@ export default function CreatedNoteModal({
         )}
       </AnimatePresence>
 
-      {/* Zero-Knowledge Lock Warning */}
-      <div className="p-4 rounded-xl bg-[#FF2E54]/5 border border-[#FF2E54]/25 flex items-start gap-3">
-        <div className="w-8 h-8 rounded-lg bg-[#FF2E54]/15 border border-[#FF2E54]/30 flex items-center justify-center shrink-0 mt-0.5">
-          <ShieldAlert className="w-4 h-4 text-[#FF2E54]" />
-        </div>
-        <div className="text-[11px] font-mono space-y-1">
-          <p className="font-bold text-white flex items-center gap-1.5">
-            <span>Zero-Knowledge Lock</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FF2E54]/20 text-[#FF2E54]">
-              IRRECOVERABLE
-            </span>
-          </p>
-          <p className="leading-relaxed text-zinc-400">
-            {t.modal.zkGuaranteeDesc}
-          </p>
+      {/* Zero-Knowledge Lock Notice */}
+      <div className="p-4 rounded-[12px] astryx-badge-danger flex items-start gap-3">
+        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+        <div className="text-xs space-y-1">
+          <p className="font-semibold">{t.modal.zkGuaranteeTitle}</p>
+          <p className="leading-relaxed opacity-90">{t.modal.zkGuaranteeDesc}</p>
         </div>
       </div>
     </motion.div>

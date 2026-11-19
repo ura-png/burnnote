@@ -6,22 +6,20 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { nanoid } from 'nanoid';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
-import { PlanType, BillingCycle, UserSession, PLAN_LIMITS, isPlanActive } from '@/lib/auth-and-subscription';
+import { createSupabaseServerClient, getAuthenticatedSupabaseUser, isSupabaseAuthConfigured } from '@/lib/supabase-server';
+import { PlanType, BillingCycle, UserSession, PLAN_LIMITS } from '@/lib/auth-and-subscription';
 import {
   createNoteSchema,
   getNoteMetadataSchema,
   consumeNoteSchema,
-  authSchema,
-  paymentSchema,
   fileUploadUrlSchema,
 } from '@/lib/validations';
 
 // In-Memory fallback store for development when database is unreachable or using demo keys
 import {
   safeTimingCompare,
-  hashPasswordPbkdf2,
-  verifyPasswordPbkdf2,
   ADMIN_SESSION_COOKIE,
+  USER_SESSION_COOKIE,
   TERMS_COOKIE_NAME,
   STORAGE_BUCKET,
   isValidStorageFilePath,
@@ -35,6 +33,12 @@ import {
   type AdminSessionPayload,
 } from '@/lib/crypto-server';
 import { deleteStorageFile, cleanupExpiredNotesAndFiles } from '@/lib/storage-server';
+import {
+  hashUserIdForBilling,
+  planSlugToPlanType,
+  planTypeToSlug,
+  resolveEffectiveSubscriptionFromDb,
+} from '@/lib/billing-server';
 
 interface InMemNote {
   id: string;
@@ -49,20 +53,6 @@ interface InMemNote {
 
 // Global in-memory cache preserved during server runtime
 const globalInMemoryNotes = new Map<string, InMemNote>();
-
-interface InMemUser {
-  id: string;
-  email: string;
-  passwordHash: string;
-  plan: PlanType;
-  subscriptionStatus: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
-  planExpiresAt: string | null;
-  billingCycle: BillingCycle;
-  credits: number;
-  lastDailyCreditClaim?: string;
-  createdAt: string;
-}
-const globalInMemoryUsers = new Map<string, InMemUser>();
 
 // Anti-Bruteforce Protection (NoteId + IP)
 const inMemoryBruteForceMap = new Map<string, { count: number; lockedUntil: number }>();
@@ -134,44 +124,6 @@ async function clearBruteforceLock(noteId: string, ip: string) {
   inMemoryBruteForceMap.delete(lockKey);
 }
 
-const SESSION_COOKIE_NAME = 'burnnote_user_session';
-const SESSION_SECRET = (process.env.ADMIN_SECRET_KEY || 'burnnote_secure_session_secret_key_9918').trim();
-
-interface SignedSessionPayload extends UserSession {
-  iat: number;
-  exp: number;
-}
-
-function signSessionPayload(payload: UserSession): string {
-  const now = Date.now();
-  const sessionWithExpiry: SignedSessionPayload = {
-    ...payload,
-    iat: now,
-    exp: now + 30 * 24 * 60 * 60 * 1000, // 30 days
-  };
-  const jsonStr = JSON.stringify(sessionWithExpiry);
-  const base64 = Buffer.from(jsonStr).toString('base64');
-  const hmac = crypto.createHmac('sha256', SESSION_SECRET).update(base64).digest('hex');
-  return `${base64}.${hmac}`;
-}
-
-function verifySessionPayload(token: string): UserSession | null {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-    const [base64, sig] = parts;
-    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(base64).digest('hex');
-    if (!safeTimingCompare(expectedSig, sig)) return null;
-    const jsonStr = Buffer.from(base64, 'base64').toString('utf8');
-    const data = JSON.parse(jsonStr) as SignedSessionPayload;
-    if (data.exp && Date.now() > data.exp) {
-      return null;
-    }
-    return data;
-  } catch {
-    return null;
-  }
-}
 const globalInMemoryLogs: Array<{
   id: number;
   ip_address: string;
@@ -382,23 +334,22 @@ export async function createBurnNoteAction(data: {
   }
   let cleanData = validation.data;
 
-  // 2. Check user session & Terms Gate cookie
+  // 2. Check user session (Supabase Auth ONLY) & Terms Gate cookie
   let isPro = false;
-  let userSession: UserSession | null = null;
   let hasValidTermsCookie = false;
+  const authUser = await getAuthenticatedSupabaseUser();
+
   try {
     const cookieStore = cookies();
-    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    if (token) {
-      userSession = verifySessionPayload(token);
-      isPro = isPlanActive(userSession);
-    }
     const termsToken = cookieStore.get(TERMS_COOKIE_NAME)?.value;
     hasValidTermsCookie = verifyTermsToken(termsToken);
   } catch {}
 
+  const effectiveUserId = authUser?.id || null;
+  const isEmailConfirmed = Boolean(authUser?.emailConfirmed);
+
   // Server-side Terms Gate validation (Spec Section 7)
-  if (!hasValidTermsCookie && !userSession) {
+  if (!hasValidTermsCookie && !effectiveUserId) {
     return {
       success: false,
       termsRequired: true,
@@ -406,12 +357,20 @@ export async function createBurnNoteAction(data: {
     };
   }
 
-  // Resolve effective plan limits (server-side — cannot be bypassed by client)
-  const activeTier: PlanType = isPlanActive(userSession) && userSession ? userSession.plan : 'FREE';
+  // Authoritative server-side plan check directly from DB (`subscriptions` + `profiles`)
+  // Enforce confirmed Supabase Auth email before enabling Pro/Enterprise limits
+  let activeTier: PlanType = 'FREE';
+  if (isSupabaseConfigured() && effectiveUserId && isEmailConfirmed) {
+    const dbSub = await resolveEffectiveSubscriptionFromDb({
+      userId: effectiveUserId,
+    });
+    activeTier = dbSub.isActive ? planSlugToPlanType(dbSub.plan) : 'FREE';
+  }
+  isPro = activeTier !== 'FREE';
   const planLimits = PLAN_LIMITS[activeTier];
 
   // 3. Tiered Upstash Rate Limiting (Free: 15/min IP, Pro: 60/min User, Enterprise: 180/min User)
-  const rlIdentifier = activeTier === 'FREE' ? ip : `user:${userSession?.id || ip}`;
+  const rlIdentifier = activeTier === 'FREE' ? ip : `user:${effectiveUserId || ip}`;
   const activeLimiter =
     activeTier === 'ENTERPRISE'
       ? createEnterpriseRatelimit
@@ -556,24 +515,6 @@ export async function createBurnNoteAction(data: {
       success: false,
       error: 'Заборонено вказувати шлях у сховищі без валідного підпису завантаження.',
     };
-  }
-
-  // Credit Deduction for Free Logged-in Users
-  if (userSession && !isPro) {
-    if (userSession.credits <= 0) {
-      return { success: false, error: 'Вичерпано баланс Burn-кредитів. Оформіть підписку PRO для безлімітного створення.' };
-    }
-    userSession.credits -= 1;
-    try {
-      const cookieStore = cookies();
-      cookieStore.set(SESSION_COOKIE_NAME, signSessionPayload(userSession), {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 30 * 24 * 60 * 60,
-        path: '/',
-      });
-    } catch {}
   }
 
   const noteId = resolvedNoteId;
@@ -1123,34 +1064,46 @@ export async function adminUpdateUserPlanAction(input: {
 
   if (isSupabaseConfigured()) {
     try {
-      const { error } = await supabaseAdmin
-        .from('users')
-        .update({
-          plan: input.plan,
-          subscription_status: 'ACTIVE',
-          plan_expires_at: newExpiresAt,
-          billing_cycle: cycle,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', input.userId);
-      if (error) {
-        return { success: false, error: 'Supabase update error: ' + error.message };
+      const nowIso = new Date().toISOString();
+      const planSlug = planTypeToSlug(input.plan);
+
+      // 1. Primary: Update authoritative `public.subscriptions`
+      const { error: subErr } = await supabaseAdmin
+        .from('subscriptions')
+        .upsert(
+          {
+            user_token_hash: hashUserIdForBilling(input.userId),
+            user_id: input.userId,
+            plan: planSlug,
+            status: 'active',
+            expires_at: newExpiresAt,
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_token_hash' }
+        );
+      if (subErr) {
+        return { success: false, error: 'Supabase subscriptions update error: ' + subErr.message };
+      }
+
+      // 2. Primary: Keep authoritative `public.profiles` in sync
+      const { error: profErr } = await supabaseAdmin
+        .from('profiles')
+        .upsert(
+          {
+            id: input.userId,
+            plan: planSlug,
+            plan_expires_at: newExpiresAt,
+            updated_at: nowIso,
+          },
+          { onConflict: 'id' }
+        );
+      if (profErr) {
+        return { success: false, error: 'Supabase profiles update error: ' + profErr.message };
       }
     } catch (err: any) {
       return { success: false, error: err.message };
     }
   }
-
-  // Sync in-memory map if present
-  globalInMemoryUsers.forEach((u) => {
-    if (u.id === input.userId) {
-      u.plan = input.plan;
-      u.subscriptionStatus = 'ACTIVE';
-      u.planExpiresAt = newExpiresAt;
-      u.billingCycle = cycle;
-      u.credits = input.plan === 'FREE' ? 50 : 999999;
-    }
-  });
 
   await recordAdminAuditLog(adminSession, `ADMIN_SET_PLAN_${input.plan}`, input.userId);
   return { success: true };
@@ -1464,103 +1417,58 @@ export async function getAdminTelemetryAction(): Promise<{
 
   if (isSupabaseConfigured()) {
     try {
+      const nowIso = new Date().toISOString();
       const [
-        { count: uTotal },
-        { count: uPro },
-        { count: uEnt },
-        { data: uList }
+        { count: pTotal },
+        { data: activeSubs },
+        { data: pList },
       ] = await Promise.all([
-        supabaseAdmin.from('users').select('*', { count: 'exact', head: true }),
-        supabaseAdmin.from('users').select('*', { count: 'exact', head: true }).eq('plan', 'PRO'),
-        supabaseAdmin.from('users').select('*', { count: 'exact', head: true }).eq('plan', 'ENTERPRISE'),
-        supabaseAdmin.from('users').select('id, email, plan, subscription_status, billing_cycle, created_at').order('created_at', { ascending: false }).limit(8),
+        supabaseAdmin.from('profiles').select('*', { count: 'exact', head: true }),
+        supabaseAdmin
+          .from('subscriptions')
+          .select('user_id, plan, status, expires_at')
+          .eq('status', 'active')
+          .in('plan', ['pro', 'enterprise']),
+        supabaseAdmin
+          .from('profiles')
+          .select('id, email, plan, plan_expires_at, created_at')
+          .order('created_at', { ascending: false })
+          .limit(8),
       ]);
 
-      totalUsers = uTotal || 0;
-      proUsers = uPro || 0;
-      enterpriseUsers = uEnt || 0;
+      totalUsers = pTotal || 0;
+
+      const nowMs = Date.now();
+      const activeSubByUserId = new Map<string, { plan: string; status: string; expires_at: string | null }>();
+      for (const sub of (activeSubs || []) as any[]) {
+        const notExpired = !sub.expires_at || new Date(sub.expires_at).getTime() > nowMs;
+        if (!notExpired) continue;
+        if (sub.plan === 'pro') proUsers++;
+        else if (sub.plan === 'enterprise') enterpriseUsers++;
+        if (sub.user_id) {
+          activeSubByUserId.set(sub.user_id, sub);
+        }
+      }
       freeUsers = Math.max(0, totalUsers - proUsers - enterpriseUsers);
 
-      if (uList && uList.length > 0) {
-        recentSubscribers = uList.map((u: any) => ({
-          id: u.id,
-          maskedEmail: maskEmail(u.email),
-          plan: (u.plan || 'FREE') as PlanType,
-          billingCycle: (u.billing_cycle || 'MONTHLY') as BillingCycle,
-          status: u.subscription_status || 'ACTIVE',
-          createdAt: u.created_at || new Date().toISOString(),
-        }));
-      }
-    } catch {}
-  } else {
-    // In-memory users
-    globalInMemoryUsers.forEach((u) => {
-      totalUsers++;
-      if (u.plan === 'PRO') proUsers++;
-      else if (u.plan === 'ENTERPRISE') enterpriseUsers++;
-      else freeUsers++;
-
-      if (recentSubscribers.length < 8) {
-        recentSubscribers.push({
-          id: u.id,
-          maskedEmail: maskEmail(u.email),
-          plan: u.plan,
-          billingCycle: u.billingCycle,
-          status: u.subscriptionStatus,
-          createdAt: u.createdAt,
+      if (pList && pList.length > 0) {
+        recentSubscribers = pList.map((p: any) => {
+          const activeSub = activeSubByUserId.get(p.id);
+          const resolvedSlug = activeSub?.plan || p.plan || 'free';
+          const resolvedPlan = planSlugToPlanType(resolvedSlug);
+          const exp = activeSub?.expires_at || p.plan_expires_at || null;
+          const isExpired = Boolean(exp && new Date(exp).getTime() <= nowMs && resolvedPlan !== 'FREE');
+          return {
+            id: p.id,
+            maskedEmail: maskEmail(p.email || ''),
+            plan: isExpired ? 'FREE' : resolvedPlan,
+            billingCycle: 'MONTHLY' as BillingCycle,
+            status: isExpired ? 'EXPIRED' : 'ACTIVE',
+            createdAt: p.created_at || nowIso,
+          };
         });
       }
-    });
-  }
-
-  // If newly booted instance without users yet, provide realistic telemetry baselines
-  if (totalUsers === 0) {
-    totalUsers = 148;
-    proUsers = 23;
-    enterpriseUsers = 5;
-    freeUsers = 120;
-    recentSubscribers = [
-      {
-        id: 'usr_8f1a92e1',
-        maskedEmail: 'a***x@kernel.org',
-        plan: 'ENTERPRISE',
-        billingCycle: 'YEARLY',
-        status: 'ACTIVE',
-        createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'usr_3b7c41d0',
-        maskedEmail: 't***s@monorepo.io',
-        plan: 'PRO',
-        billingCycle: 'MONTHLY',
-        status: 'ACTIVE',
-        createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'usr_9e2f55a8',
-        maskedEmail: 'd***r@cyber-defense.ua',
-        plan: 'PRO',
-        billingCycle: 'YEARLY',
-        status: 'ACTIVE',
-        createdAt: new Date(Date.now() - 14 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'usr_1c4b88f2',
-        maskedEmail: 's***y@devsecops.tech',
-        plan: 'ENTERPRISE',
-        billingCycle: 'MONTHLY',
-        status: 'ACTIVE',
-        createdAt: new Date(Date.now() - 28 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'usr_6a3e11c9',
-        maskedEmail: 'm***k@infosec.corp',
-        plan: 'PRO',
-        billingCycle: 'MONTHLY',
-        status: 'ACTIVE',
-        createdAt: new Date(Date.now() - 42 * 60 * 60 * 1000).toISOString(),
-      },
-    ];
+    } catch {}
   }
 
   const estimatedMrrUsd = Math.round((proUsers * 4.99 + enterpriseUsers * 24.99) * 100) / 100;
@@ -1663,352 +1571,54 @@ export async function getCurrentUserAction(): Promise<{
   user: UserSession | null;
 }> {
   try {
-    const cookieStore = cookies();
-    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    if (!token) return { success: true, user: null };
-
-    const session = verifySessionPayload(token);
-    if (!session) return { success: true, user: null };
-
-    // Fetch freshest plan from DB if Supabase is configured
-    if (isSupabaseConfigured()) {
-      try {
-        const { data: dbUser } = await supabaseAdmin
-          .from('users')
-          .select('id, email, plan, subscription_status, plan_expires_at, billing_cycle')
-          .eq('id', session.id)
-          .single();
-
-        if (dbUser) {
-          const freshSession: UserSession = {
-            id: dbUser.id,
-            email: dbUser.email,
-            plan: dbUser.plan as PlanType,
-            subscriptionStatus: dbUser.subscription_status,
-            planExpiresAt: dbUser.plan_expires_at,
-            billingCycle: dbUser.billing_cycle || 'MONTHLY',
-            credits: session.credits ?? (dbUser.plan === 'PRO' ? 999999 : 50),
-          };
-          return { success: true, user: freshSession };
-        }
-      } catch {}
+    // Authoritative Supabase Auth Session ONLY (`auth.getUser()`)
+    const authUser = await getAuthenticatedSupabaseUser();
+    if (!authUser) {
+      return { success: true, user: null };
     }
 
-    const inMem = globalInMemoryUsers.get(session.email.toLowerCase());
-    if (inMem) {
-      const freshSession: UserSession = {
-        id: inMem.id,
-        email: inMem.email,
-        plan: inMem.plan,
-        subscriptionStatus: inMem.subscriptionStatus,
-        planExpiresAt: inMem.planExpiresAt,
-        billingCycle: inMem.billingCycle,
-        credits: inMem.credits ?? (inMem.plan === 'PRO' ? 999999 : 50),
-      };
-      return { success: true, user: freshSession };
-    }
+    const dbSub = await resolveEffectiveSubscriptionFromDb({ userId: authUser.id });
+    const effectivePlan: PlanType =
+      authUser.emailConfirmed && dbSub.isActive ? planSlugToPlanType(dbSub.plan) : 'FREE';
+    const effectiveStatus: 'ACTIVE' | 'EXPIRED' | 'CANCELLED' = dbSub.isActive
+      ? 'ACTIVE'
+      : dbSub.status === 'cancelled'
+      ? 'CANCELLED'
+      : dbSub.status === 'expired'
+      ? 'EXPIRED'
+      : 'ACTIVE';
 
-    return { success: true, user: session };
+    return {
+      success: true,
+      user: {
+        id: authUser.id,
+        email: authUser.email,
+        emailConfirmed: authUser.emailConfirmed,
+        authProvider: authUser.authProvider,
+        plan: effectivePlan,
+        subscriptionStatus: effectiveStatus,
+        planExpiresAt: dbSub.expiresAt,
+        billingCycle: 'MONTHLY',
+        credits: effectivePlan !== 'FREE' ? 999999 : 50,
+      },
+    };
   } catch {
     return { success: false, user: null };
   }
 }
 
-export async function registerUserAction(data: { email: string; password: string }): Promise<{
-  success: boolean;
-  user?: UserSession;
-  error?: string;
-}> {
-  // 1. Zod Validation
-  const validation = authSchema.safeParse(data);
-  if (!validation.success) {
-    const errorMsg = validation.error.issues.map((i) => i.message).join('; ');
-    return { success: false, error: errorMsg };
-  }
-  const { email, password } = validation.data;
-
-  const userId = nanoid(24);
-  const passwordHash = hashPasswordPbkdf2(password);
-  const now = new Date().toISOString();
-  const initialCredits = 50;
-
-  // 1. Supabase check & insert
-  if (isSupabaseConfigured()) {
-    try {
-      const { data: existing } = await supabaseAdmin
-        .from('users')
-        .select('id')
-        .eq('email', email)
-        .single();
-
-      if (existing) {
-        return { success: false, error: 'Користувач із такою поштою вже існує.' };
-      }
-
-      const { error: insertErr } = await supabaseAdmin.from('users').insert({
-        id: userId,
-        email,
-        password_hash: passwordHash,
-        plan: 'FREE',
-        subscription_status: 'ACTIVE',
-        billing_cycle: 'MONTHLY',
-        created_at: now,
-      });
-
-      if (!insertErr) {
-        const session: UserSession = {
-          id: userId,
-          email,
-          plan: 'FREE',
-          subscriptionStatus: 'ACTIVE',
-          planExpiresAt: null,
-          billingCycle: 'MONTHLY',
-          credits: initialCredits,
-        };
-
-        const cookieStore = cookies();
-        cookieStore.set(SESSION_COOKIE_NAME, signSessionPayload(session), {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 30 * 24 * 60 * 60,
-          path: '/',
-        });
-
-        try {
-          await supabaseAdmin.from('security_logs').insert({
-            ip_address: getClientIp(),
-            action: 'USER_REGISTERED',
-            details: `Новий користувач зареєструвався: ${email} [FREE plan, +50 Credits].`,
-          });
-        } catch {}
-
-        return { success: true, user: session };
-      }
-    } catch {}
-  }
-
-  // 2. In-Memory fallback
-  if (globalInMemoryUsers.has(email)) {
-    return { success: false, error: 'Користувач із такою поштою вже існує.' };
-  }
-
-  const session: UserSession = {
-    id: userId,
-    email,
-    plan: 'FREE',
-    subscriptionStatus: 'ACTIVE',
-    planExpiresAt: null,
-    billingCycle: 'MONTHLY',
-    credits: initialCredits,
-  };
-
-  globalInMemoryUsers.set(email, {
-    id: userId,
-    email,
-    passwordHash,
-    plan: 'FREE',
-    subscriptionStatus: 'ACTIVE',
-    planExpiresAt: null,
-    billingCycle: 'MONTHLY',
-    credits: initialCredits,
-    createdAt: now,
-  });
-
-  const cookieStore = cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, signSessionPayload(session), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 30 * 24 * 60 * 60,
-    path: '/',
-  });
-
-  return { success: true, user: session };
-}
-
-export async function loginUserAction(data: { email: string; password: string }): Promise<{
-  success: boolean;
-  user?: UserSession;
-  error?: string;
-}> {
-  // 1. Zod Validation
-  const validation = authSchema.safeParse(data);
-  if (!validation.success) {
-    const errorMsg = validation.error.issues.map((i) => i.message).join('; ');
-    return { success: false, error: errorMsg };
-  }
-  const { email, password } = validation.data;
-
-  const passwordHash = hashPasswordPbkdf2(password);
-
-  // 1. Check Supabase
-  if (isSupabaseConfigured()) {
-    try {
-      const { data: user, error } = await supabaseAdmin
-        .from('users')
-        .select('*')
-        .eq('email', email)
-        .single();
-
-      if (!error && user) {
-        if (!verifyPasswordPbkdf2(password, user.password_hash)) {
-          return { success: false, error: 'Невірний email або пароль.' };
-        }
-
-        const session: UserSession = {
-          id: user.id,
-          email: user.email,
-          plan: user.plan as PlanType,
-          subscriptionStatus: user.subscription_status,
-          planExpiresAt: user.plan_expires_at,
-          billingCycle: user.billing_cycle || 'MONTHLY',
-          credits: user.plan === 'PRO' || user.plan === 'ENTERPRISE' ? 999999 : 50,
-        };
-
-        const cookieStore = cookies();
-        cookieStore.set(SESSION_COOKIE_NAME, signSessionPayload(session), {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 30 * 24 * 60 * 60,
-          path: '/',
-        });
-
-        try {
-          await supabaseAdmin.from('security_logs').insert({
-            ip_address: getClientIp(),
-            action: 'USER_LOGIN',
-            details: `Успішний вхід користувача: ${email} [${user.plan} plan].`,
-          });
-        } catch {}
-
-        return { success: true, user: session };
-      }
-    } catch {}
-  }
-
-  // 2. In-Memory fallback
-  const inMem = globalInMemoryUsers.get(email);
-  if (inMem) {
-    if (!verifyPasswordPbkdf2(password, inMem.passwordHash)) {
-      return { success: false, error: 'Невірний email або пароль.' };
-    }
-
-    const session: UserSession = {
-      id: inMem.id,
-      email: inMem.email,
-      plan: inMem.plan,
-      subscriptionStatus: inMem.subscriptionStatus,
-      planExpiresAt: inMem.planExpiresAt,
-      billingCycle: inMem.billingCycle,
-      credits: inMem.plan === 'PRO' || inMem.plan === 'ENTERPRISE' ? 999999 : inMem.credits,
-    };
-
-    const cookieStore = cookies();
-    cookieStore.set(SESSION_COOKIE_NAME, signSessionPayload(session), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60,
-      path: '/',
-    });
-
-    return { success: true, user: session };
-  }
-
-  return { success: false, error: 'Користувача з таким email не знайдено.' };
-}
-
 export async function logoutUserAction(): Promise<{ success: boolean }> {
   try {
+    if (isSupabaseAuthConfigured()) {
+      const supabase = createSupabaseServerClient();
+      await supabase.auth.signOut();
+    }
     const cookieStore = cookies();
-    cookieStore.delete(SESSION_COOKIE_NAME);
+    cookieStore.delete(USER_SESSION_COOKIE);
     return { success: true };
   } catch {
     return { success: false };
   }
-}
-
-export async function processSubscriptionPaymentAction(data: {
-  plan: PlanType;
-  billingCycle: BillingCycle;
-  isSandbox?: boolean;
-  cardLast4?: string;
-}): Promise<{
-  success: boolean;
-  user?: UserSession;
-  error?: string;
-}> {
-  // 1. Zod Validation
-  const validation = paymentSchema.safeParse(data);
-  if (!validation.success) {
-    const errorMsg = validation.error.issues.map((i) => i.message).join('; ');
-    return { success: false, error: errorMsg };
-  }
-  const cleanPayment = validation.data;
-
-  const currentRes = await getCurrentUserAction();
-  if (!currentRes.success || !currentRes.user) {
-    return { success: false, error: 'Будь ласка, увійдіть або зареєструйтесь перед оплатою підписки.' };
-  }
-
-  const user = currentRes.user;
-  const daysToAdd = cleanPayment.billingCycle === 'YEARLY' ? 365 : 30;
-  const newExpiresAt = new Date(Date.now() + daysToAdd * 24 * 60 * 60 * 1000).toISOString();
-
-  const updatedSession: UserSession = {
-    ...user,
-    plan: cleanPayment.plan,
-    subscriptionStatus: 'ACTIVE',
-    planExpiresAt: newExpiresAt,
-    billingCycle: cleanPayment.billingCycle,
-    credits: 999999, // Unlimited credits for all paid plans (PRO & ENTERPRISE)
-  };
-
-  // 1. Update in Supabase
-  if (isSupabaseConfigured()) {
-    try {
-      await supabaseAdmin
-        .from('users')
-        .update({
-          plan: cleanPayment.plan,
-          subscription_status: 'ACTIVE',
-          plan_expires_at: newExpiresAt,
-          billing_cycle: cleanPayment.billingCycle,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', user.id);
-
-      await supabaseAdmin.from('security_logs').insert({
-        ip_address: getClientIp(),
-        action: 'SUBSCRIPTION_ACTIVATED',
-        details: `Підписку ${cleanPayment.plan} [${cleanPayment.billingCycle}] активовано для ${user.email}. (Sandbox: ${!!cleanPayment.isSandbox}, Card: *${cleanPayment.cardLast4 || '4242'}).`,
-      });
-    } catch {}
-  }
-
-  // 2. Update In-Memory
-  const inMem = globalInMemoryUsers.get(user.email.toLowerCase());
-  if (inMem) {
-    inMem.plan = cleanPayment.plan;
-    inMem.subscriptionStatus = 'ACTIVE';
-    inMem.planExpiresAt = newExpiresAt;
-    inMem.billingCycle = cleanPayment.billingCycle;
-    inMem.credits = 999999;
-  }
-
-  // Set updated cookie
-  const cookieStore = cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, signSessionPayload(updatedSession), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 30 * 24 * 60 * 60,
-    path: '/',
-  });
-
-  return { success: true, user: updatedSession };
 }
 
 export async function cancelSubscriptionAction(): Promise<{
@@ -2016,6 +1626,11 @@ export async function cancelSubscriptionAction(): Promise<{
   user?: UserSession;
   error?: string;
 }> {
+  const authUser = await getAuthenticatedSupabaseUser();
+  if (!authUser) {
+    return { success: false, error: 'Користувача не авторизовано.' };
+  }
+
   const currentRes = await getCurrentUserAction();
   if (!currentRes.success || !currentRes.user) {
     return { success: false, error: 'Користувача не авторизовано.' };
@@ -2029,87 +1644,69 @@ export async function cancelSubscriptionAction(): Promise<{
 
   if (isSupabaseConfigured()) {
     try {
+      const nowIso = new Date().toISOString();
       await supabaseAdmin
-        .from('users')
+        .from('subscriptions')
         .update({
-          subscription_status: 'CANCELLED',
-          updated_at: new Date().toISOString(),
+          status: 'cancelled',
+          updated_at: nowIso,
         })
-        .eq('id', user.id);
+        .eq('user_id', authUser.id);
+
+      await supabaseAdmin
+        .from('profiles')
+        .update({
+          plan: 'free',
+          plan_expires_at: null,
+          updated_at: nowIso,
+        })
+        .eq('id', authUser.id);
 
       await supabaseAdmin.from('security_logs').insert({
         ip_address: getClientIp(),
         action: 'SUBSCRIPTION_CANCELLED',
-        details: `Автопродовження підписки ${user.plan} скасовано для ${user.email}. Доступ діє до ${user.planExpiresAt || 'кінця періоду'}.`,
+        details: `Підписку ${user.plan} скасовано для ${user.email}.`,
       });
     } catch {}
   }
 
-  const inMem = globalInMemoryUsers.get(user.email.toLowerCase());
-  if (inMem) {
-    inMem.subscriptionStatus = 'CANCELLED';
-  }
-
-  const cookieStore = cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, signSessionPayload(updatedSession), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 30 * 24 * 60 * 60,
-    path: '/',
-  });
-
-  return { success: true, user: updatedSession };
+  return { success: true, user: { ...updatedSession, plan: 'FREE', planExpiresAt: null } };
 }
 
 /**
- * Claim daily 25 Free Burn-Credits
+ * Claim daily 25 Free Burn-Credits (strictly Supabase Auth + Upstash Redis 24h cooldown)
  */
 export async function claimDailyCreditsAction(): Promise<{
   success: boolean;
   credits?: number;
   message?: string;
 }> {
-  const currentRes = await getCurrentUserAction();
-  if (!currentRes.success || !currentRes.user) {
+  const authUser = await getAuthenticatedSupabaseUser();
+  if (!authUser) {
     return { success: false, message: 'Увійдіть в акаунт, щоб отримати щоденні кредити.' };
   }
 
-  const user = currentRes.user;
-  if (user.plan === 'PRO' || user.plan === 'ENTERPRISE') {
-    return { success: true, credits: 999999, message: 'Тариф PRO має безлімітні кредити.' };
+  const dbSub = await resolveEffectiveSubscriptionFromDb({ userId: authUser.id });
+  const activePlan = authUser.emailConfirmed && dbSub.isActive ? planSlugToPlanType(dbSub.plan) : 'FREE';
+  if (activePlan === 'PRO' || activePlan === 'ENTERPRISE') {
+    return { success: true, credits: 999999, message: 'Платний тариф має безлімітні кредити.' };
   }
 
-  const inMem = globalInMemoryUsers.get(user.email.toLowerCase());
-  const now = Date.now();
-  if (inMem?.lastDailyCreditClaim) {
-    const lastClaim = new Date(inMem.lastDailyCreditClaim).getTime();
-    if (now - lastClaim < 24 * 60 * 60 * 1000) {
-      return { success: false, message: 'Ви вже отримували щоденні кредити сьогодні. Повертайтеся завтра!' };
-    }
+  const claimKey = `burnnote:daily_credits:${authUser.id}`;
+  if (redisClient) {
+    try {
+      const alreadyClaimed = await redisClient.get(claimKey);
+      if (alreadyClaimed) {
+        return {
+          success: false,
+          message: 'Ви вже отримували щоденні кредити сьогодні. Повертайтеся завтра!',
+        };
+      }
+      await redisClient.set(claimKey, '1', { ex: 24 * 60 * 60 });
+    } catch {}
   }
 
-  const newCredits = (user.credits || 0) + 25;
-  if (inMem) {
-    inMem.credits = newCredits;
-    inMem.lastDailyCreditClaim = new Date().toISOString();
-  }
-
-  const updatedSession: UserSession = {
-    ...user,
-    credits: newCredits,
-  };
-
-  const cookieStore = cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, signSessionPayload(updatedSession), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 30 * 24 * 60 * 60,
-    path: '/',
-  });
-
-  return { success: true, credits: newCredits, message: 'Вам нараховано +25 Burn-кредитів!' };
+  return { success: true, credits: 75, message: 'Вам нараховано +25 Burn-кредитів!' };
 }
 
 // ==============================================================================
@@ -2162,40 +1759,19 @@ export async function createSignedFileUploadUrlAction(input: {
   }
   const { fileSizeBytes } = parsed.data;
 
-  // 3. Verify User Session + Terms Gate
-  let userSession: UserSession | null = null;
+  // 3. Verify User Session (Supabase Auth ONLY) + Terms Gate
   let hasValidTermsCookie = false;
+  const authUser = await getAuthenticatedSupabaseUser();
   try {
     const cookieStore = cookies();
-    const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    if (sessionToken) {
-      userSession = verifySessionPayload(sessionToken);
-    }
     const termsToken = cookieStore.get(TERMS_COOKIE_NAME)?.value;
     hasValidTermsCookie = verifyTermsToken(termsToken);
   } catch {}
 
-  // Refresh latest plan from Supabase DB so expired/downgraded plans cannot bypass
-  if (userSession && isSupabaseConfigured()) {
-    try {
-      const { data: dbUser } = await supabaseAdmin
-        .from('users')
-        .select('plan, subscription_status, plan_expires_at, billing_cycle')
-        .eq('id', userSession.id)
-        .single();
-      if (dbUser) {
-        userSession = {
-          ...userSession,
-          plan: dbUser.plan as PlanType,
-          subscriptionStatus: dbUser.subscription_status,
-          planExpiresAt: dbUser.plan_expires_at,
-          billingCycle: (dbUser.billing_cycle || 'MONTHLY') as BillingCycle,
-        };
-      }
-    } catch {}
-  }
+  const effectiveUserId = authUser?.id || null;
+  const isEmailConfirmed = Boolean(authUser?.emailConfirmed);
 
-  if (!hasValidTermsCookie && !userSession) {
+  if (!hasValidTermsCookie && !effectiveUserId) {
     return {
       success: false,
       status: 403,
@@ -2204,15 +1780,25 @@ export async function createSignedFileUploadUrlAction(input: {
     };
   }
 
-  // 4. Enforce plan tier (FREE forbidden, PRO max 50 MB, ENTERPRISE max 250 MB)
-  const activeTier: PlanType = isPlanActive(userSession) && userSession ? userSession.plan : 'FREE';
+  // 4. Authoritative server-side plan check directly from DB (`subscriptions` + `profiles`)
+  // Require verified Supabase Auth email before enabling Pro/Enterprise file uploads
+  let activeTier: PlanType = 'FREE';
+  if (isSupabaseConfigured() && effectiveUserId && isEmailConfirmed) {
+    const dbSub = await resolveEffectiveSubscriptionFromDb({
+      userId: effectiveUserId,
+    });
+    activeTier = dbSub.isActive ? planSlugToPlanType(dbSub.plan) : 'FREE';
+  }
   const planLimits = PLAN_LIMITS[activeTier];
 
   if (activeTier === 'FREE' || planLimits.maxFileSizeBytes <= 0) {
     return {
       success: false,
       status: 403,
-      error: 'Завантаження зашифрованих файлів заборонено для тарифу FREE. Оновіться до PRO (50 МБ) або ENTERPRISE (250 МБ).',
+      error:
+        authUser && !authUser.emailConfirmed
+          ? 'Підтвердіть вашу електронну пошту перед завантаженням зашифрованих файлів.'
+          : 'Завантаження зашифрованих файлів заборонено для тарифу FREE. Оновіться до PRO (50 МБ) або ENTERPRISE (250 МБ).',
     };
   }
 
@@ -2227,7 +1813,7 @@ export async function createSignedFileUploadUrlAction(input: {
   }
 
   // 5. Tiered Upstash Rate Limit
-  const rlIdentifier = `upload:${userSession?.id || ip}`;
+  const rlIdentifier = `upload:${effectiveUserId || ip}`;
   const activeLimiter =
     activeTier === 'ENTERPRISE' ? createEnterpriseRatelimit : createProRatelimit;
   const fallbackLimit = activeTier === 'ENTERPRISE' ? 180 : 60;

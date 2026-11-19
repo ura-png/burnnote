@@ -1,18 +1,55 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { Ratelimit } from '@upstash/ratelimit';
+import { Redis } from '@upstash/redis';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_TTL_SECONDS,
   safeTimingCompare,
   signAdminSession,
+  verifyAdminSession,
   verifyTotpCode,
 } from '@/lib/crypto-server';
 
-// Strict anti-bruteforce in-memory guard for admin login (5 attempts / 15 min per IP)
+// Strict anti-bruteforce guard for admin login (5 attempts / 15 min per IP)
+// Primary: Upstash Redis (persists across Vercel Serverless cold starts & instances)
+// Fallback: In-memory Map only when Upstash is not configured
+let adminAuthRatelimit: Ratelimit | null = null;
 const adminLoginAttempts = new Map<string, { count: number; resetAt: number }>();
 
-function checkAdminLoginLimit(ip: string): boolean {
+function getAdminAuthRatelimit(): Ratelimit | null {
+  if (adminAuthRatelimit) return adminAuthRatelimit;
+  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (!url || !token || url.includes('your-redis') || url.includes('placeholder')) {
+    return null;
+  }
+  try {
+    const redis = new Redis({ url, token });
+    adminAuthRatelimit = new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(5, '15 m'),
+      prefix: 'burnnote:rl:admin:auth',
+      analytics: true,
+    });
+    return adminAuthRatelimit;
+  } catch {
+    return null;
+  }
+}
+
+async function checkAdminLoginLimit(ip: string): Promise<boolean> {
+  const limiter = getAdminAuthRatelimit();
+  if (limiter) {
+    try {
+      const { success } = await limiter.limit(`ip:${ip}`);
+      return success;
+    } catch {
+      // Fall through to in-memory fallback on transient Redis failure
+    }
+  }
+
   const now = Date.now();
   const rec = adminLoginAttempts.get(ip);
   if (!rec || now > rec.resetAt) {
@@ -76,8 +113,8 @@ export async function POST(req: NextRequest) {
 
   const ip = getRequestIp(req);
 
-  // 1. Strict login rate limit (5 attempts / 15m)
-  if (!checkAdminLoginLimit(ip)) {
+  // 1. Strict login rate limit (5 attempts / 15m via Upstash Redis)
+  if (!(await checkAdminLoginLimit(ip))) {
     await writeAdminAudit('anonymous', 'ADMIN_LOGIN_LOCKOUT', ip, `Admin login locked out for IP ${ip}`);
     return NextResponse.json(
       { success: false, error: 'Забагато спроб входу. Зачекайте 15 хвилин (429).' },
@@ -135,24 +172,11 @@ export async function POST(req: NextRequest) {
       });
 
       if (!authError && authData?.user) {
-        const userRole =
-          authData.user.app_metadata?.role ||
-          authData.user.user_metadata?.role ||
-          null;
+        // Security: ONLY trust server-controlled app_metadata.role (never user_metadata, which is user-editable)
+        const appRole = authData.user.app_metadata?.role ?? null;
         const isEmailAllowlisted = allowedEmails.includes(email.toLowerCase());
 
-        // Also check users table role if present
-        let dbRole: string | null = null;
-        try {
-          const { data: dbUser } = await supabaseAdmin
-            .from('users')
-            .select('role')
-            .eq('email', email.toLowerCase())
-            .single();
-          dbRole = (dbUser as any)?.role || null;
-        } catch {}
-
-        if (userRole === 'admin' || dbRole === 'admin' || isEmailAllowlisted) {
+        if (appRole === 'admin' || isEmailAllowlisted) {
           authenticatedAdminId = authData.user.id;
           authenticatedEmail = authData.user.email || email.toLowerCase();
         }
@@ -222,4 +246,23 @@ export async function POST(req: NextRequest) {
   response.cookies.delete('burnnote_admin_token');
 
   return response;
+}
+
+/**
+ * Lightweight session check for admin-only UI toggle (verifies HttpOnly signed cookie).
+ * Returns `{ authenticated: false }` for non-admins; leaks no secrets or metadata.
+ */
+export async function GET(req: NextRequest) {
+  const token = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
+  const session = verifyAdminSession(token);
+  const authenticated = Boolean(session && session.role === 'admin');
+  return NextResponse.json(
+    { authenticated },
+    {
+      status: 200,
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+      },
+    }
+  );
 }

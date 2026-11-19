@@ -4,18 +4,18 @@
 -- https://supabase.com/dashboard/project/uisshrdvkcgywdeeajdi/sql/new
 -- ============================================================
 
--- 1. Create private bucket `burnnote-files` (max 250 MB binary blobs, strictly private)
+-- 1. Create private bucket `burnnote-files` (max 250 MB + BNF3 encryption overhead, strictly private)
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
     'burnnote-files',
     'burnnote-files',
     false,
-    262144000, -- 250 MB (Enterprise max + AES-GCM overhead)
+    262200000, -- 250 MB (262,144,000 B) + BNF3 magic/IV/GCM tag overhead (matches fileUploadUrlSchema)
     ARRAY['application/octet-stream']
 )
 ON CONFLICT (id) DO UPDATE SET
     public = false,
-    file_size_limit = 262144000,
+    file_size_limit = 262200000,
     allowed_mime_types = ARRAY['application/octet-stream'];
 
 -- 2. Strict RLS policies on storage.objects for `burnnote-files`

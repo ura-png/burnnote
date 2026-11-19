@@ -9,30 +9,29 @@ export default function NotFound() {
   const { t } = useLanguage();
 
   return (
-    <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 space-y-6">
-      <div className="w-16 h-16 rounded-2xl bg-[#0D0E15] border border-[#FF2E54]/35 flex items-center justify-center shadow-[0_0_25px_rgba(255,46,84,0.18)]">
-        <AlertCircle className="w-8 h-8 text-[#FF2E54]" />
-      </div>
+    <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6">
+      <div className="astryx-surface p-8 sm:p-12 max-w-md w-full space-y-6">
+        <div className="w-12 h-12 rounded-2xl bg-[var(--color-error-bg)] border border-[var(--color-error-border)] flex items-center justify-center mx-auto text-[var(--color-error)]">
+          <AlertCircle className="w-6 h-6" />
+        </div>
 
-      <div className="space-y-2">
-        <p className="text-xs font-mono font-bold tracking-widest text-[#FF2E54] uppercase">
-          {t.notFound.badge}
-        </p>
-        <h1 className="text-3xl sm:text-4xl font-extrabold font-mono text-white tracking-tight">
-          {t.notFound.title}
-        </h1>
-        <p className="text-xs text-zinc-400 max-w-sm mx-auto">
-          {t.notFound.desc}
-        </p>
-      </div>
+        <div className="space-y-2">
+          <p className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--color-error-text)]">
+            {t.notFound.badge}
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-[var(--color-text-primary)]">
+            {t.notFound.title}
+          </h1>
+          <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
+            {t.notFound.desc}
+          </p>
+        </div>
 
-      <Link
-        href="/"
-        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl astrix-btn-primary text-xs font-mono transition-all active:scale-95"
-      >
-        <Home className="w-4 h-4" />
-        <span>{t.notFound.backHome}</span>
-      </Link>
+        <Link href="/" className="astryx-btn-primary h-10 px-5 text-sm">
+          <Home className="w-4 h-4" />
+          <span>{t.notFound.backHome}</span>
+        </Link>
+      </div>
     </div>
   );
 }

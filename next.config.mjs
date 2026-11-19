@@ -14,7 +14,7 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: "60mb",
     },
-    serverComponentsExternalPackages: ["@supabase/supabase-js"],
+    serverComponentsExternalPackages: ["@supabase/supabase-js", "@supabase/ssr"],
   },
   headers: async () => [
     {

@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { Figtree, Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import Navbar from '@/components/Navbar';
 import CyberBackground from '@/components/CyberBackground';
 import Footer from '@/components/Footer';
+import { ThemeProvider } from '@/context/ThemeContext';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { ModalProvider } from '@/context/ModalContext';
@@ -14,10 +16,31 @@ import CommandPalette from '@/components/CommandPalette';
 import TermsModal from '@/components/TermsModal';
 import SecurityArchitectureModal from '@/components/SecurityArchitectureModal';
 
+const figtree = Figtree({
+  subsets: ['latin', 'latin-ext'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-figtree',
+  display: 'swap',
+});
+
+const inter = Inter({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-inter',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600'],
+  variable: '--font-jetbrains-mono',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
   title: 'BurnNote — Ephemeral Zero-Knowledge Secrets & .env Sharing for Developers',
   description:
-    'Military-grade client-side encrypted self-destructing notes, .env files, and API tokens. AES-256-GCM browser encryption, zero server knowledge, instant obliteration upon read.',
+    'Client-side encrypted self-destructing notes, .env files, and API tokens. AES-256-GCM browser encryption, zero server knowledge, instant obliteration upon read.',
   keywords: [
     'burn note',
     'self-destructing notes',
@@ -44,42 +67,54 @@ export const metadata: Metadata = {
   },
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('burnnote_astryx_theme');var m=(s==='dark'||s==='light')?s:'light';var r=document.documentElement;r.dataset.theme=m;r.dataset.astryxTheme='astryx';r.style.colorScheme=m;if(m==='dark'){r.classList.add('dark');}else{r.classList.remove('dark');}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#090A0F] text-zinc-100 antialiased flex flex-col selection:bg-[#00FF87]/25 selection:text-[#00FF87]">
-        <LanguageProvider>
-          <AuthProvider>
-            <ModalProvider>
-              {/* Dynamic Developer Micro-Grid & Spotlights */}
-              <CyberBackground />
+    <html
+      lang="en"
+      data-theme="light"
+      data-astryx-theme="astryx"
+      className={`${figtree.variable} ${inter.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-[var(--color-background-body)] text-[var(--color-text-primary)] font-sans antialiased flex flex-col">
+        <ThemeProvider>
+          <LanguageProvider>
+            <AuthProvider>
+              <ModalProvider>
+                <CyberBackground />
 
-              {/* Global Navigation */}
-              <Navbar />
+                {/* Global Navigation */}
+                <Navbar />
 
-              {/* Main Application Container */}
-              <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-                {children}
-              </main>
+                {/* Main Application Container */}
+                <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14">
+                  {children}
+                </main>
 
-              {/* Modals & Command Palette */}
-              <AuthModal />
-              <AccountModal />
-              <CheckoutModal />
-              <ProGateModal />
-              <CommandPalette />
-              <TermsModal />
-              <SecurityArchitectureModal />
+                {/* Modals & Command Palette */}
+                <AuthModal />
+                <AccountModal />
+                <CheckoutModal />
+                <ProGateModal />
+                <CommandPalette />
+                <TermsModal />
+                <SecurityArchitectureModal />
 
-              {/* Modern Production Footer */}
-              <Footer />
-            </ModalProvider>
-          </AuthProvider>
-        </LanguageProvider>
+                {/* Editorial Footer */}
+                <Footer />
+              </ModalProvider>
+            </AuthProvider>
+          </LanguageProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

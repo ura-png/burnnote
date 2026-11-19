@@ -1,0 +1,94 @@
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+
+export interface AuthenticatedSupabaseUser {
+  id: string;
+  email: string;
+  emailConfirmed: boolean;
+  authProvider: string;
+  createdAt: string | null;
+}
+
+function getSupabasePublicEnv(): { url: string; anonKey: string; configured: boolean } {
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+  const configured =
+    Boolean(url) &&
+    Boolean(anonKey) &&
+    !url.includes('placeholder') &&
+    !anonKey.includes('placeholder');
+
+  return {
+    url: configured ? url : 'https://placeholder-url.supabase.co',
+    anonKey: configured ? anonKey : 'placeholder-anon-key',
+    configured,
+  };
+}
+
+export function isSupabaseAuthConfigured(): boolean {
+  return getSupabasePublicEnv().configured;
+}
+
+/**
+ * Create a cookie-bound Supabase SSR client for Next.js Route Handlers and Server Actions.
+ */
+export function createSupabaseServerClient() {
+  const { url, anonKey } = getSupabasePublicEnv();
+  const cookieStore = cookies();
+
+  return createServerClient(url, anonKey, {
+    cookies: {
+      getAll() {
+        return cookieStore.getAll();
+      },
+      setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
+        try {
+          cookiesToSet.forEach(({ name, value, options }) => {
+            cookieStore.set(name, value, options);
+          });
+        } catch {
+          // Called from a Server Component where setting cookies is not permitted; safe to ignore.
+        }
+      },
+    },
+  });
+}
+
+/**
+ * Authoritatively verifies the active Supabase Auth user against the Supabase Auth server
+ * via `supabase.auth.getUser()` (never trusts unverified client claims).
+ */
+export async function getAuthenticatedSupabaseUser(): Promise<AuthenticatedSupabaseUser | null> {
+  if (!isSupabaseAuthConfigured()) return null;
+
+  try {
+    const supabase = createSupabaseServerClient();
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data?.user || !data.user.email) {
+      return null;
+    }
+
+    const user = data.user;
+    const provider =
+      typeof user.app_metadata?.provider === 'string'
+        ? user.app_metadata.provider
+        : 'email';
+
+    // OAuth providers (Google / Apple) verify email ownership; email/password requires email_confirmed_at
+    const emailConfirmed =
+      Boolean(user.email_confirmed_at) ||
+      Boolean((user as any).confirmed_at) ||
+      provider === 'google' ||
+      provider === 'apple';
+
+    return {
+      id: user.id,
+      email: user.email || '',
+      emailConfirmed,
+      authProvider: provider,
+      createdAt: user.created_at || null,
+    };
+  } catch {
+    return null;
+  }
+}

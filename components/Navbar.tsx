@@ -1,106 +1,187 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Flame, Zap, User, LogIn, Crown, ShieldCheck, Terminal } from 'lucide-react';
+import {
+  Flame,
+  User,
+  Crown,
+  Shield,
+  ArrowLeft,
+  Search,
+  Sun,
+  Moon,
+} from 'lucide-react';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useModals } from '@/context/ModalContext';
+import { useTheme } from '@/context/ThemeContext';
 
 export default function Navbar() {
   const pathname = usePathname();
   const { t } = useLanguage();
   const { user, isPro, isEnterprise, openAuthModal, openAccountModal } = useAuth();
   const { toggleCommandPalette, openSecurityArch } = useModals();
+  const { theme, toggleTheme } = useTheme();
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/auth', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : { authenticated: false }))
+      .then((data) => {
+        if (active) setIsAdmin(Boolean(data?.authenticated));
+      })
+      .catch(() => {
+        if (active) setIsAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+
+  const isOnAdminPage = pathname?.startsWith('/security');
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-white/10 bg-[#090A0F]/80 backdrop-blur-md transition-all">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
-        {/* Brand Logo - Astrix Cyber-Security */}
-        <Link
-          href="/"
-          className="flex items-center gap-2.5 group transition-transform duration-150 active:scale-95 shrink-0"
-        >
-          <div className="w-7 h-7 rounded-lg bg-[#0D0E15] border border-white/10 group-hover:border-[#00FF87]/50 flex items-center justify-center transition-all shadow-[0_0_12px_rgba(0,255,135,0.08)] group-hover:shadow-[0_0_16px_rgba(0,255,135,0.25)]">
-            <Flame className="w-4 h-4 text-[#FF2E54] group-hover:text-[#00FF87] transition-colors" />
-          </div>
-          <div className="flex items-center gap-1.5 font-mono">
-            <span className="font-bold text-sm tracking-tight text-white">
+    <header className="sticky top-0 z-40 w-full border-b border-[var(--color-border)] bg-[var(--color-background-body)]/95 backdrop-blur-sm transition-colors">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+        {/* Left: Brand Wordmark + Primary Nav */}
+        <div className="flex items-center gap-6 min-w-0">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 group shrink-0"
+          >
+            <div className="w-8 h-8 rounded-[10px] bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center transition-transform duration-150 group-hover:scale-[1.03]">
+              <Flame className="w-4 h-4" />
+            </div>
+            <span className="font-semibold text-[15px] tracking-[-0.02em] text-[var(--color-text-primary)]">
               BurnNote
             </span>
-            <span className="text-[10px] text-[#00F0FF]/80 font-mono hidden sm:inline px-1.5 py-0.5 rounded bg-[#00F0FF]/10 border border-[#00F0FF]/20">
-              zk-v3
-            </span>
-          </div>
-        </Link>
-
-        {/* Center: Command Palette Pill */}
-        <button
-          type="button"
-          onClick={toggleCommandPalette}
-          className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0D0E15]/80 hover:bg-[#0D0E15] border border-white/10 hover:border-[#00F0FF]/40 text-xs font-mono text-zinc-400 hover:text-zinc-100 transition-all group"
-          title="Command Palette (Cmd+K / Ctrl+K)"
-        >
-          <Terminal className="w-3.5 h-3.5 text-zinc-500 group-hover:text-[#00FF87] transition-colors" />
-          <span className="text-zinc-400 group-hover:text-zinc-200">{t.nav.commandPaletteBtn}</span>
-          <kbd className="px-1.5 py-0.5 rounded bg-[#090A0F] border border-white/10 text-[10px] text-[#00F0FF]/80 font-sans">
-            ⌘K
-          </kbd>
-        </button>
-
-        {/* Right Navigation */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          {/* Architecture / Zero-Knowledge Pill */}
-          <button
-            type="button"
-            onClick={openSecurityArch}
-            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0D0E15] hover:bg-[#0D0E15]/90 border border-[#00FF87]/25 hover:border-[#00FF87]/50 text-[11px] font-mono text-[#00FF87] transition-colors"
-            title="View Security Architecture"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-[#00FF87]" />
-            <span>{t.nav.cipherBadge}</span>
-          </button>
-
-          {/* Pricing Link */}
-          <Link
-            href="/pricing"
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-mono transition-all ${
-              pathname === '/pricing'
-                ? 'bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/40 font-semibold'
-                : 'text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent'
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5 text-[#00F0FF]" />
-            <span className="hidden sm:inline">{t.nav.pricing}</span>
           </Link>
 
-          {/* User Auth / Account Badge */}
+          <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
+            <Link
+              href="/pricing"
+              className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
+                pathname === '/pricing'
+                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+              }`}
+            >
+              {t.nav.pricing}
+            </Link>
+
+            <button
+              type="button"
+              onClick={openSecurityArch}
+              className="px-3 py-1.5 rounded-full text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+            >
+              {t.nav.cipherBadge}
+            </button>
+          </nav>
+        </div>
+
+        {/* Center/Right Utilities */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Command Palette Trigger (Astryx Search Pill) */}
+          <button
+            type="button"
+            onClick={toggleCommandPalette}
+            className="hidden lg:flex items-center gap-2.5 h-9 pl-3.5 pr-2.5 rounded-full bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] hover:bg-[var(--color-overlay-hover)] text-xs text-[var(--color-text-secondary)] transition-colors"
+            title="Command Palette (Cmd+K / Ctrl+K)"
+          >
+            <Search className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+            <span>{t.nav.commandPaletteBtn}</span>
+            <kbd className="px-1.5 py-0.5 rounded-full bg-[var(--color-background-muted)] text-[10px] font-mono text-[var(--color-text-secondary)]">
+              ⌘K
+            </kbd>
+          </button>
+
+          {/* Admin-only quick switcher (invisible to non-admin visitors) */}
+          {isAdmin && (
+            <Link
+              href={isOnAdminPage ? '/' : '/security'}
+              className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-xs font-semibold transition-colors ${
+                isOnAdminPage
+                  ? 'astryx-badge-success'
+                  : 'astryx-badge-danger'
+              }`}
+              title={isOnAdminPage ? 'Повернутися на головний екран' : 'Перейти в адмін-панель'}
+            >
+              {isOnAdminPage ? (
+                <>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Головна</span>
+                </>
+              ) : (
+                <>
+                  <Shield className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Admin</span>
+                </>
+              )}
+            </Link>
+          )}
+
+          {/* Mobile Pricing Link */}
+          <Link
+            href="/pricing"
+            className={`md:hidden px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+              pathname === '/pricing'
+                ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+            }`}
+          >
+            {t.nav.pricing}
+          </Link>
+
+          {/* Theme Toggle (Astryx Light / Dark) */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+            title={theme === 'light' ? 'Dark mode' : 'Light mode'}
+            className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+          >
+            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+          </button>
+
+          {/* Language Switcher */}
+          <div className="hidden sm:block">
+            <LanguageSwitcher />
+          </div>
+
+          {/* Mobile Command Palette Trigger */}
+          <button
+            type="button"
+            onClick={toggleCommandPalette}
+            className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+            title="Command Palette"
+            aria-label="Open Command Palette"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
+          {/* User Auth / Account Pill */}
           {user ? (
             <button
               onClick={openAccountModal}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all ${
-                isEnterprise
-                  ? 'bg-[#00F0FF]/10 border border-[#00F0FF]/35 text-[#00F0FF] hover:bg-[#00F0FF]/15'
-                  : isPro
-                  ? 'bg-[#00FF87]/10 border border-[#00FF87]/35 text-[#00FF87] hover:bg-[#00FF87]/15'
-                  : 'bg-[#0D0E15] border border-white/10 text-zinc-300 hover:border-white/20'
-              }`}
+              className="astryx-btn-secondary h-9 px-3 text-xs shrink-0 max-w-[190px]"
             >
               {isPro ? (
-                <Crown className="w-3.5 h-3.5" />
+                <Crown className="w-3.5 h-3.5 text-[var(--color-brand)] shrink-0" />
               ) : (
-                <User className="w-3.5 h-3.5 text-zinc-400" />
+                <User className="w-3.5 h-3.5 text-[var(--color-text-secondary)] shrink-0" />
               )}
-              <span className="hidden md:inline max-w-[100px] truncate">{user.email}</span>
+              <span className="hidden md:inline max-w-[96px] truncate">{user.email}</span>
               <span
-                className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase shrink-0 ${
                   isEnterprise
-                    ? 'bg-[#00F0FF]/20 text-[#00F0FF]'
+                    ? 'astryx-badge-brand'
                     : isPro
-                    ? 'bg-[#00FF87]/20 text-[#00FF87]'
-                    : 'bg-white/10 text-zinc-300'
+                    ? 'astryx-badge-success'
+                    : 'bg-[var(--color-background-muted)] text-[var(--color-text-secondary)]'
                 }`}
               >
                 {user.plan}
@@ -109,25 +190,11 @@ export default function Navbar() {
           ) : (
             <button
               onClick={() => openAuthModal('login')}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#0D0E15] hover:bg-white/5 border border-white/10 hover:border-[#00FF87]/40 text-xs font-mono text-zinc-200 transition-colors"
+              className="astryx-btn-primary h-9 px-4 text-xs"
             >
-              <LogIn className="w-3.5 h-3.5 text-[#00FF87]" />
-              <span className="hidden sm:inline">{t.nav.signIn}</span>
+              <span>{t.nav.signIn}</span>
             </button>
           )}
-
-          {/* Mobile Command Palette trigger */}
-          <button
-            type="button"
-            onClick={toggleCommandPalette}
-            className="md:hidden p-1.5 rounded-lg bg-[#0D0E15] border border-white/10 text-zinc-400 hover:text-[#00FF87]"
-            title="Command Palette"
-          >
-            <Terminal className="w-4 h-4" />
-          </button>
-
-          {/* Language Switcher */}
-          <LanguageSwitcher />
         </div>
       </div>
     </header>

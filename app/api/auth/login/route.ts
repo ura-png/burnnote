@@ -1,0 +1,156 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
+import { checkAuthRateLimit } from '@/lib/auth-server';
+import { resolveEffectiveSubscriptionFromDb, planSlugToPlanType } from '@/lib/billing-server';
+import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
+import { UserSession } from '@/lib/auth-and-subscription';
+
+export const runtime = 'nodejs';
+
+const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Введіть коректну електронну пошту.').max(254),
+  password: z.string().min(1, 'Введіть пароль.').max(128),
+});
+
+function extractClientIp(req: NextRequest): string {
+  return (
+    req.headers.get('cf-connecting-ip')?.trim() ||
+    req.headers.get('x-real-ip')?.trim() ||
+    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    '127.0.0.1'
+  );
+}
+
+export async function POST(req: NextRequest) {
+  const noStoreHeaders: Record<string, string> = {
+    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+  };
+
+  if (!(req.headers.get('content-type') || '').includes('application/json')) {
+    return NextResponse.json(
+      { success: false, error: 'Content-Type must be application/json' },
+      { status: 415, headers: noStoreHeaders }
+    );
+  }
+
+  if (!isSupabaseAuthConfigured()) {
+    return NextResponse.json(
+      { success: false, error: 'Сервіс авторизації Supabase не налаштовано.' },
+      { status: 503, headers: noStoreHeaders }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Невалідний JSON.' },
+      { status: 400, headers: noStoreHeaders }
+    );
+  }
+
+  const parsed = loginSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { success: false, error: parsed.error.issues[0]?.message || 'Некоректні дані.' },
+      { status: 400, headers: noStoreHeaders }
+    );
+  }
+
+  const { email, password } = parsed.data;
+  const clientIp = extractClientIp(req);
+
+  // 1. Upstash Rate Limit (anti-bruteforce: 10 req / 15 min per IP + per email hash)
+  const allowed = await checkAuthRateLimit('login', clientIp, email);
+  if (!allowed) {
+    if (isSupabaseConfigured()) {
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: clientIp,
+          action: 'BRUTEFORCE_ATTEMPT',
+          details: 'Перевищено ліміт спроб входу в акаунт (Auth 429).',
+        })
+        .then(() => {}, () => {});
+    }
+
+    return NextResponse.json(
+      {
+        success: false,
+        rateLimited: true,
+        error: 'Забагато невдалих спроб входу. Зачекайте 15 хвилин.',
+      },
+      { status: 429, headers: { ...noStoreHeaders, 'Retry-After': '900' } }
+    );
+  }
+
+  // 2. Authenticate with Supabase Auth
+  const supabase = createSupabaseServerClient();
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+
+  if (error || !data?.user) {
+    const msg = (error?.message || '').toLowerCase();
+    if (msg.includes('email not confirmed')) {
+      return NextResponse.json(
+        {
+          success: false,
+          emailNotConfirmed: true,
+          error: 'Електронну пошту ще не підтверджено. Перевірте лист або надішліть його повторно.',
+        },
+        { status: 403, headers: noStoreHeaders }
+      );
+    }
+
+    // Neutral message to avoid leaking whether the email exists
+    return NextResponse.json(
+      { success: false, error: 'Невірний email або пароль.' },
+      { status: 401, headers: noStoreHeaders }
+    );
+  }
+
+  const authUser = data.user;
+  const emailConfirmed = Boolean(authUser.email_confirmed_at);
+  const dbSub = await resolveEffectiveSubscriptionFromDb({ userId: authUser.id });
+  const effectivePlan = emailConfirmed && dbSub.isActive ? planSlugToPlanType(dbSub.plan) : 'FREE';
+
+  const effectiveStatus: 'ACTIVE' | 'EXPIRED' | 'CANCELLED' = dbSub.isActive
+    ? 'ACTIVE'
+    : dbSub.status === 'cancelled'
+    ? 'CANCELLED'
+    : dbSub.status === 'expired'
+    ? 'EXPIRED'
+    : 'ACTIVE';
+
+  const session: UserSession = {
+    id: authUser.id,
+    email: authUser.email || email,
+    emailConfirmed,
+    authProvider:
+      typeof authUser.app_metadata?.provider === 'string'
+        ? authUser.app_metadata.provider
+        : 'email',
+    plan: effectivePlan,
+    subscriptionStatus: effectiveStatus,
+    planExpiresAt: dbSub.expiresAt,
+    billingCycle: 'MONTHLY',
+    credits: effectivePlan !== 'FREE' ? 999999 : 50,
+  };
+
+  if (isSupabaseConfigured()) {
+    supabaseAdmin
+      .from('security_logs')
+      .insert({
+        ip_address: clientIp,
+        action: 'USER_LOGIN',
+        details: `Успішний вхід користувача через Supabase Auth [${effectivePlan}].`,
+      })
+      .then(() => {}, () => {});
+  }
+
+  return NextResponse.json(
+    { success: true, user: session },
+    { status: 200, headers: noStoreHeaders }
+  );
+}

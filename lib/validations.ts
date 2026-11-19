@@ -107,18 +107,15 @@ export const authSchema = z.object({
     .max(100, 'Password is too long.'),
 });
 
-// Subscription / Payment Validation
-export const paymentSchema = z.object({
-  plan: z.enum(['FREE', 'PRO', 'ENTERPRISE']),
-  billingCycle: z.enum(['MONTHLY', 'YEARLY']),
-  isSandbox: z.boolean().optional(),
-  cardLast4: z
+// Crypto Billing Checkout Validation (NOWPayments)
+export const billingCheckoutSchema = z.object({
+  plan: z
     .string()
-    .regex(/^\d{4}$/, 'Last 4 digits must contain exactly 4 numbers.')
-    .optional(),
+    .transform((val) => val.trim().toLowerCase())
+    .pipe(z.enum(['pro', 'enterprise'])),
 });
 
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;
 export type ConsumeNoteInput = z.infer<typeof consumeNoteSchema>;
 export type AuthInput = z.infer<typeof authSchema>;
-export type PaymentInput = z.infer<typeof paymentSchema>;
+export type BillingCheckoutInput = z.infer<typeof billingCheckoutSchema>;

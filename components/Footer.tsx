@@ -2,86 +2,79 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Flame, ShieldCheck, EyeOff, Lock, Terminal } from 'lucide-react';
+import { Flame, Command } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useModals } from '@/context/ModalContext';
+import LanguageSwitcher from './LanguageSwitcher';
 
 export default function Footer() {
   const { t } = useLanguage();
   const { openSecurityArch, openTerms, openCommandPalette } = useModals();
 
   return (
-    <footer className="border-t border-white/10 bg-[#090A0F]/90 backdrop-blur-md py-8 sm:py-10 text-xs font-mono text-zinc-400 mt-auto">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        {/* Top Section */}
-        <div className="flex flex-col md:flex-row items-center justify-between gap-6 pb-6 border-b border-white/10">
-          {/* Brand & Badges */}
-          <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4 text-center sm:text-left">
-            <Link href="/" className="flex items-center gap-2 group">
-              <div className="w-6 h-6 rounded-md bg-[#0D0E15] border border-white/10 flex items-center justify-center group-hover:border-[#00FF87]/40 transition-colors">
-                <Flame className="w-3.5 h-3.5 text-[#FF2E54]" />
+    <footer className="border-t border-[var(--color-border)] bg-[var(--color-background-surface)] mt-auto transition-colors">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 pb-8 border-b border-[var(--color-border)]">
+          {/* Brand & Protocol Summary */}
+          <div className="space-y-2.5">
+            <Link href="/" className="inline-flex items-center gap-2.5 group">
+              <div className="w-7 h-7 rounded-lg bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center">
+                <Flame className="w-3.5 h-3.5" />
               </div>
-              <span className="font-bold text-white tracking-wider text-sm">
-                BURNNOTE
+              <span className="font-semibold text-sm tracking-[-0.015em] text-[var(--color-text-primary)]">
+                BurnNote
               </span>
             </Link>
-
-            <span className="hidden sm:inline text-white/20">•</span>
-
-            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#00FF87]/10 border border-[#00FF87]/25 text-[#00FF87]">
-                <ShieldCheck className="w-3 h-3" />
-                {t.footer.architectureBadge}
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0D0E15] border border-white/10 text-zinc-300">
-                <EyeOff className="w-3 h-3 text-zinc-400" />
-                {t.footer.noLogs}
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#00F0FF]/10 border border-[#00F0FF]/25 text-[#00F0FF]">
-                <Lock className="w-3 h-3" />
-                {t.footer.e2e}
-              </span>
-            </div>
+            <p className="text-xs text-[var(--color-text-secondary)] flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span>{t.footer.architectureBadge}</span>
+              <span className="text-[var(--color-text-tertiary)]">·</span>
+              <span>{t.footer.noLogs}</span>
+              <span className="text-[var(--color-text-tertiary)]">·</span>
+              <span>{t.footer.e2e}</span>
+            </p>
           </div>
 
-          {/* Quick Hotkey Hint */}
-          <button
-            onClick={openCommandPalette}
-            type="button"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0D0E15] hover:bg-white/5 border border-white/10 hover:border-[#00F0FF]/35 text-zinc-300 transition-all text-[11px] group"
-          >
-            <Terminal className="w-3.5 h-3.5 text-zinc-400 group-hover:text-[#00FF87] transition-colors" />
-            <span>Command Palette</span>
-            <kbd className="px-1.5 py-0.5 rounded bg-[#090A0F] border border-white/10 text-[10px] text-[#00F0FF]/80 font-sans">
-              ⌘K
-            </kbd>
-          </button>
+          {/* Right Utilities */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="sm:hidden">
+              <LanguageSwitcher />
+            </div>
+            <button
+              onClick={openCommandPalette}
+              type="button"
+              className="astryx-btn-secondary h-9 px-3.5 text-xs"
+            >
+              <Command className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
+              <span>Command Palette</span>
+              <kbd className="px-1.5 py-0.5 rounded-full bg-[var(--color-background-muted)] text-[10px] font-mono text-[var(--color-text-secondary)]">
+                ⌘K
+              </kbd>
+            </button>
+          </div>
         </div>
 
-        {/* Bottom Section */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-zinc-500 text-[11px]">
-          <div>
-            <span>{t.footer.rights}</span>
-          </div>
+        {/* Bottom Legal & Navigation Row */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[var(--color-text-tertiary)]">
+          <span>{t.footer.rights}</span>
 
-          <div className="flex flex-wrap items-center justify-center gap-5 sm:gap-6">
+          <div className="flex flex-wrap items-center gap-6 text-[var(--color-text-secondary)]">
             <button
               type="button"
               onClick={openSecurityArch}
-              className="hover:text-[#00FF87] transition-colors underline-offset-4 hover:underline"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
             >
               {t.footer.howItWorksLink}
             </button>
             <button
               type="button"
               onClick={openTerms}
-              className="hover:text-[#00F0FF] transition-colors underline-offset-4 hover:underline"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
             >
               {t.footer.termsLink}
             </button>
             <Link
               href="/pricing"
-              className="hover:text-white transition-colors underline-offset-4 hover:underline"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
             >
               {t.footer.pricingLink}
             </Link>

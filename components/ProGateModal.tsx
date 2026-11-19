@@ -25,67 +25,78 @@ export default function ProGateModal() {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-[2px]">
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 10 }}
+          initial={{ opacity: 0, scale: 0.98, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="relative w-full max-w-md cyber-card cyber-card-glow rounded-2xl p-6 sm:p-8 border border-amber-500/40 shadow-[0_0_35px_rgba(245,158,11,0.2)] space-y-6"
+          exit={{ opacity: 0, scale: 0.98, y: 8 }}
+          transition={{ duration: 0.16 }}
+          className="relative w-full max-w-md astryx-popover p-6 sm:p-8 space-y-6"
         >
-          {/* Close Button */}
           <button
             onClick={closeProGateModal}
-            className="absolute top-4 right-4 p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+            aria-label="Close"
+            className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
 
           {/* Header */}
-          <div className="space-y-2 text-center sm:text-left">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center shadow-[0_0_20px_rgba(245,158,11,0.3)]">
-              <Crown className="w-6 h-6" />
+          <div className="space-y-3">
+            <div className="w-11 h-11 rounded-[12px] bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] text-[var(--color-brand)] flex items-center justify-center">
+              <Crown className="w-5 h-5" />
             </div>
 
             <div className="space-y-1">
-              <span className="text-[10px] font-mono font-bold tracking-widest uppercase text-amber-400">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-brand-text)]">
                 {t.proGate.title}
               </span>
-              <h3 className="text-xl font-bold font-mono text-white">
+              <h3 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
                 {t.proGate.unlockModalTitle}
               </h3>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
                 {t.proGate.desc}
               </p>
             </div>
           </div>
 
           {/* Reason Box */}
-          <div className="p-4 rounded-xl bg-amber-950/20 border border-amber-500/30 text-xs font-mono text-amber-300 flex items-start gap-2.5">
-            <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="p-3.5 rounded-[12px] astryx-badge-warning text-xs flex items-start gap-2.5">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{proGateReason || t.proGate.reasonPassword}</span>
           </div>
 
           {/* Feature Highlights */}
-          <div className="p-3.5 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-2 text-xs font-mono text-zinc-300">
+          <div className="astryx-panel p-4 space-y-2.5 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-zinc-400">{t.proGate.labelDestruction}</span>
-              <span className="text-orange-400 font-bold">{t.proGate.highlightBurn}</span>
+              <span className="text-[var(--color-text-secondary)]">{t.proGate.labelDestruction}</span>
+              <span className="font-semibold text-[var(--color-text-primary)]">
+                {t.proGate.highlightBurn}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-zinc-400">{t.proGate.labelPassword}</span>
-              <span className="text-amber-400 font-bold">{t.proGate.highlightPassword}</span>
+              <span className="text-[var(--color-text-secondary)]">{t.proGate.labelPassword}</span>
+              <span className="font-semibold text-[var(--color-text-primary)]">
+                {t.proGate.highlightPassword}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-zinc-400">{t.proGate.labelTtl}</span>
-              <span className="text-white font-bold">{t.proGate.highlightTtl}</span>
+              <span className="text-[var(--color-text-secondary)]">{t.proGate.labelTtl}</span>
+              <span className="font-semibold text-[var(--color-text-primary)]">
+                {t.proGate.highlightTtl}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-zinc-400">{t.proGate.labelChars}</span>
-              <span className="text-white font-bold">{t.proGate.highlightChars}</span>
+              <span className="text-[var(--color-text-secondary)]">{t.proGate.labelChars}</span>
+              <span className="font-semibold text-[var(--color-text-primary)]">
+                {t.proGate.highlightChars}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-zinc-400">{t.proGate.labelFile}</span>
-              <span className="text-white font-bold">{t.proGate.highlightFile}</span>
+              <span className="text-[var(--color-text-secondary)]">{t.proGate.labelFile}</span>
+              <span className="font-semibold text-[var(--color-text-primary)]">
+                {t.proGate.highlightFile}
+              </span>
             </div>
           </div>
 
@@ -93,7 +104,7 @@ export default function ProGateModal() {
           <div className="space-y-2">
             <button
               onClick={() => openCheckoutModal('PRO')}
-              className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-mono text-xs font-bold transition-all shadow-[0_0_20px_rgba(245,158,11,0.4)] flex items-center justify-center gap-2"
+              className="astryx-btn-primary w-full h-11 px-6 text-sm"
             >
               <Zap className="w-4 h-4" />
               <span>{t.proGate.upgradeBtn}</span>
@@ -102,7 +113,7 @@ export default function ProGateModal() {
 
             <button
               onClick={closeProGateModal}
-              className="w-full py-2.5 text-xs font-mono text-zinc-400 hover:text-white transition-colors"
+              className="astryx-btn-ghost w-full h-9 text-xs"
             >
               {t.proGate.cancelBtn}
             </button>

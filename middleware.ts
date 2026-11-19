@@ -60,7 +60,9 @@ export function middleware(request: NextRequest) {
     }
 
     // Strict Cross-Site Request Forgery / CORS defense for state-changing POST requests
-    if (request.method === 'POST' && origin) {
+    // Exempt server-to-server webhook endpoints authenticated via cryptographic HMAC signature
+    const isWebhookRoute = pathname.startsWith('/api/billing/webhook/');
+    if (request.method === 'POST' && origin && !isWebhookRoute) {
       try {
         const originHost = new URL(origin).host;
         if (host && originHost !== host) {
