@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
       type: 'signup',
       email: parsed.data.email,
       options: {
-        emailRedirectTo: `${getAppBaseUrl(req)}/auth/callback?next=/pricing`,
+        emailRedirectTo: `${getAppBaseUrl(req)}/auth/callback`,
       },
     });
   } catch {

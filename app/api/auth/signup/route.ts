@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
     email,
     password,
     options: {
-      emailRedirectTo: `${appBase}/auth/callback?next=/pricing`,
+      emailRedirectTo: `${appBase}/auth/callback`,
     },
   });
 

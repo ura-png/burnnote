@@ -90,6 +90,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // Safety net: if Supabase OAuth / email link falls back to Site URL root (`/?code=...`),
+    // forward it immediately to `/auth/callback?code=...` so PKCE exchange completes.
+    if (typeof window !== 'undefined' && window.location.pathname === '/') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('code')) {
+        window.location.replace(`/auth/callback${window.location.search}`);
+        return;
+      }
+    }
+
     refreshUser();
 
     let unsubscribe: (() => void) | null = null;
@@ -196,10 +206,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
       const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/';
+      const callbackUrl =
+        safeNext && safeNext !== '/'
+          ? `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
+          : `${origin}/auth/callback`;
       const { error } = await supabaseBrowser.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
+          redirectTo: callbackUrl,
         },
       });
       if (error) {

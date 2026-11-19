@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = createSupabaseServerClient();
     await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-      redirectTo: `${getAppBaseUrl(req)}/auth/callback?next=/auth/login`,
+      redirectTo: `${getAppBaseUrl(req)}/auth/callback`,
     });
   } catch {
     // Always return neutral response to prevent account enumeration
