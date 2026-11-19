@@ -265,10 +265,10 @@ export default function AccountModal() {
           <div className="pt-3 border-t border-[var(--color-border)] text-center text-[11px] text-[var(--color-text-tertiary)]">
             {lang === 'uk' ? 'Питання щодо оплати чи акаунту? Напишіть на ' : 'Need help with billing or your account? Email '}
             <a
-              href="mailto:burnnote7@gmail.com"
+              href="mailto:burnnote.support@proton.me"
               className="font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline underline-offset-2"
             >
-              burnnote7@gmail.com
+              burnnote.support@proton.me
             </a>
           </div>
         </motion.div>

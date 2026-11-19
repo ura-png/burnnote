@@ -588,11 +588,11 @@ function PricingContent() {
             {t.pricing.faqTitle}
           </h3>
           <a
-            href="mailto:burnnote7@gmail.com"
+            href="mailto:burnnote.support@proton.me"
             className="text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
           >
             Підтримка:{' '}
-            <span className="font-mono underline underline-offset-4">burnnote7@gmail.com</span>
+            <span className="font-mono underline underline-offset-4">burnnote.support@proton.me</span>
           </a>
         </div>
 

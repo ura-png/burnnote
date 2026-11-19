@@ -169,7 +169,7 @@ export default function CommandPalette() {
       },
       {
         id: 'contact-support',
-        title: lang === 'uk' ? 'Написати в підтримку (burnnote7@gmail.com)' : 'Contact Support (burnnote7@gmail.com)',
+        title: lang === 'uk' ? 'Написати в підтримку (burnnote.support@proton.me)' : 'Contact Support (burnnote.support@proton.me)',
         subtitle:
           lang === 'uk'
             ? 'Зворотний зв’язок, питання щодо тарифів або безпеки'
@@ -178,7 +178,7 @@ export default function CommandPalette() {
         icon: <FileText className="w-4 h-4" />,
         action: () => {
           closeCommandPalette();
-          window.location.href = 'mailto:burnnote7@gmail.com';
+          window.location.href = 'mailto:burnnote.support@proton.me';
         },
       },
       {

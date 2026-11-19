@@ -7,7 +7,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useModals } from '@/context/ModalContext';
 import LanguageSwitcher from './LanguageSwitcher';
 
-export const SUPPORT_EMAIL = 'burnnote7@gmail.com';
+export const SUPPORT_EMAIL = 'burnnote.support@proton.me';
 
 export default function Footer() {
   const { t, lang } = useLanguage();
