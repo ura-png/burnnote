@@ -46,10 +46,10 @@ export default function PricingPage() {
 
   return (
     <div className="space-y-12 max-w-6xl mx-auto py-4 sm:py-8 font-sans">
-      {/* Title & Cycle Switcher - Linear Aesthetic */}
+      {/* Title & Cycle Switcher - Astrix Cyber-Security Aesthetic */}
       <div className="text-center space-y-4 max-w-3xl mx-auto">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-xs">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0D0E15] border border-[#00FF87]/30 text-[#00FF87] font-mono text-xs">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#00FF87]" />
           <span>{t.pricing.devPlansBadge}</span>
         </div>
 
@@ -63,12 +63,12 @@ export default function PricingPage() {
 
         {/* Billing Switcher Toggle */}
         <div className="pt-2 flex items-center justify-center">
-          <div className="inline-flex items-center p-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-mono">
+          <div className="inline-flex items-center p-1 rounded-xl bg-[#0D0E15] border border-white/10 text-xs font-mono">
             <button
               onClick={() => setCycle('MONTHLY')}
               className={`px-4 py-1.5 rounded-lg font-medium transition-all ${
                 cycle === 'MONTHLY'
-                  ? 'bg-zinc-800 text-white shadow-sm border border-zinc-700/60'
+                  ? 'bg-white/10 text-white shadow-sm border border-white/15'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -79,12 +79,12 @@ export default function PricingPage() {
               onClick={() => setCycle('YEARLY')}
               className={`px-4 py-1.5 rounded-lg font-medium transition-all flex items-center gap-2 ${
                 cycle === 'YEARLY'
-                  ? 'bg-zinc-800 text-white shadow-sm border border-zinc-700/60'
+                  ? 'bg-[#00FF87]/15 text-[#00FF87] shadow-sm border border-[#00FF87]/35'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
               <span>{t.pricing.cycleYearly}</span>
-              <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+              <span className="px-1.5 py-0.2 rounded bg-[#00FF87]/20 text-[#00FF87] text-[10px] font-bold">
                 -20%
               </span>
             </button>

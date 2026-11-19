@@ -1,25 +1,24 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  ShieldAlert, 
-  Flame, 
-  Lock, 
-  Copy, 
-  Check, 
-  Download, 
-  Paperclip, 
+import { motion } from 'framer-motion';
+import {
+  ShieldAlert,
+  Flame,
+  Lock,
+  Copy,
+  Check,
+  Download,
+  Paperclip,
   AlertTriangle,
   Clock,
   FileCode,
   KeyRound,
-  Terminal,
   ShieldCheck,
-  Eye,
   ArrowLeft,
-  Code2
+  Code2,
+  Cpu,
 } from 'lucide-react';
 import { decryptNote, hashPassword, hashPasswordLegacy, decryptFile } from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
@@ -50,6 +49,7 @@ export default function ViewNotePage() {
   // User input & states
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [isVerifyingPbkdf2, setIsVerifyingPbkdf2] = useState(false);
   const [encryptionKey, setEncryptionKey] = useState<string | null>(null);
   const [keyMissingError, setKeyMissingError] = useState(false);
 
@@ -66,10 +66,41 @@ export default function ViewNotePage() {
   const [copied, setCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [postReadSeconds, setPostReadSeconds] = useState<number | null>(null);
+  const [initialPostReadSeconds, setInitialPostReadSeconds] = useState<number>(300);
   const [isBurningAnimation, setIsBurningAnimation] = useState(false);
 
   const hasCheckedRef = useRef(false);
   const activeKeyRef = useRef<string | null>(null);
+
+  const wipeEphemeralStorage = useCallback(() => {
+    try {
+      if (noteId) {
+        sessionStorage.removeItem(`burnnote_key_${noteId}`);
+      }
+    } catch {}
+    if (typeof window !== 'undefined' && window.location.hash) {
+      try {
+        history.replaceState(null, '', window.location.pathname);
+      } catch {}
+    }
+  }, [noteId]);
+
+  // Auto-clear sessionStorage when closing tab / hiding page
+  useEffect(() => {
+    if (!noteId) return;
+    const handleTabClose = () => {
+      try {
+        sessionStorage.removeItem(`burnnote_key_${noteId}`);
+      } catch {}
+    };
+    window.addEventListener('beforeunload', handleTabClose);
+    window.addEventListener('pagehide', handleTabClose);
+    return () => {
+      window.removeEventListener('beforeunload', handleTabClose);
+      window.removeEventListener('pagehide', handleTabClose);
+      handleTabClose();
+    };
+  }, [noteId]);
 
   useEffect(() => {
     if (!noteId) return;
@@ -81,7 +112,6 @@ export default function ViewNotePage() {
       keyFound = decodeURIComponent(hash.replace('#key=', ''));
     }
 
-    // Fallback to sessionStorage if URL fragment was stripped
     if (!keyFound && typeof window !== 'undefined') {
       try {
         const storedKey = sessionStorage.getItem(`burnnote_key_${noteId}`);
@@ -126,6 +156,22 @@ export default function ViewNotePage() {
     checkStatus();
   }, [noteId]);
 
+  // Astrix Ash Dissolution burn sequence -> /burned
+  const triggerBurnSequence = useCallback(() => {
+    if (isBurningAnimation) return;
+    setIsBurningAnimation(true);
+    setTimeout(() => {
+      setDecryptedContent('');
+      setAttachedFile(null);
+      setEncryptionKey(null);
+      activeKeyRef.current = null;
+      wipeEphemeralStorage();
+      setIsBurningAnimation(false);
+      setStage('BURNED');
+      router.replace('/burned');
+    }, 750);
+  }, [isBurningAnimation, router, wipeEphemeralStorage]);
+
   // Screen burn countdown timer after reading
   useEffect(() => {
     if (stage !== 'REVEALED' || postReadSeconds === null) return;
@@ -144,27 +190,7 @@ export default function ViewNotePage() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [stage, postReadSeconds]);
-
-  // Keyboard shortcut listener: Ctrl+Enter to decrypt, Esc to burn
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        if (stage === 'PREVIEW_PROTECTION') {
-          e.preventDefault();
-          handleDecryptAndRead();
-        }
-      }
-      if (e.key === 'Escape') {
-        if (stage === 'REVEALED') {
-          e.preventDefault();
-          triggerBurnSequence();
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [stage, encryptionKey, password, metadata]);
+  }, [stage, postReadSeconds, triggerBurnSequence]);
 
   const handleDecryptAndRead = async () => {
     setPasswordError(null);
@@ -195,9 +221,14 @@ export default function ViewNotePage() {
         setPasswordError(t.view.passwordPrompt);
         return;
       }
-      passwordHashAttempt = metadata.passwordSalt
-        ? await hashPassword(password, metadata.passwordSalt, metadata.passwordIterations)
-        : await hashPasswordLegacy(password);
+      setIsVerifyingPbkdf2(true);
+      try {
+        passwordHashAttempt = metadata.passwordSalt
+          ? await hashPassword(password, metadata.passwordSalt, metadata.passwordIterations)
+          : await hashPasswordLegacy(password);
+      } finally {
+        setIsVerifyingPbkdf2(false);
+      }
     }
 
     try {
@@ -234,6 +265,7 @@ export default function ViewNotePage() {
           }
           if (typeof parsed.burnAfterReadTimer === 'number' && parsed.burnAfterReadTimer > 0) {
             setPostReadSeconds(parsed.burnAfterReadTimer);
+            setInitialPostReadSeconds(parsed.burnAfterReadTimer);
           }
         } else {
           setDecryptedContent(rawDecrypted);
@@ -242,6 +274,8 @@ export default function ViewNotePage() {
         setDecryptedContent(rawDecrypted);
       }
 
+      // Immediately strip key from sessionStorage & URL hash once decrypted in RAM
+      wipeEphemeralStorage();
       setStage('REVEALED');
     } catch {
       setStage('ERROR');
@@ -249,11 +283,31 @@ export default function ViewNotePage() {
     }
   };
 
+  // Keyboard shortcut listener: Ctrl+Enter to decrypt, Esc to burn
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (stage === 'PREVIEW_PROTECTION') {
+          e.preventDefault();
+          handleDecryptAndRead();
+        }
+      }
+      if (e.key === 'Escape') {
+        if (stage === 'REVEALED') {
+          e.preventDefault();
+          triggerBurnSequence();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [stage, encryptionKey, password, metadata, triggerBurnSequence]);
+
   const handleCopyText = async () => {
     try {
       await navigator.clipboard.writeText(decryptedContent);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000); // exactly 2 seconds
+      setTimeout(() => setCopied(false), 2000);
     } catch {}
   };
 
@@ -299,80 +353,72 @@ export default function ViewNotePage() {
     }
   };
 
-  // Sleek Terminal Dissolution burn sequence
-  const triggerBurnSequence = () => {
-    setIsBurningAnimation(true);
-    setTimeout(() => {
-      // Zero out memory and state
-      setDecryptedContent('');
-      setAttachedFile(null);
-      setEncryptionKey(null);
-      activeKeyRef.current = null;
-      try {
-        sessionStorage.removeItem(`burnnote_key_${noteId}`);
-      } catch {}
-      if (typeof window !== 'undefined' && window.location.hash) {
-        history.replaceState(null, '', window.location.pathname);
-      }
-      setIsBurningAnimation(false);
-      setStage('BURNED');
-    }, 700);
-  };
+  const countdownPercent =
+    postReadSeconds !== null && initialPostReadSeconds > 0
+      ? Math.max(0, Math.min(100, (postReadSeconds / initialPostReadSeconds) * 100))
+      : 0;
 
   return (
     <div className="max-w-3xl mx-auto py-4">
       {/* 1. CHECKING STAGE */}
       {stage === 'CHECKING' && (
-        <div className="linear-card rounded-2xl border border-zinc-800 p-12 text-center space-y-4">
-          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto" />
+        <div className="astrix-card rounded-2xl p-12 text-center space-y-4">
+          <div className="w-8 h-8 border-2 border-[#00F0FF] border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-mono text-zinc-400">
             {t.view.queryingStatus}
           </p>
         </div>
       )}
 
-      {/* 2. BOT PREVIEW PROTECTION INTERMEDIARY SCREEN */}
+      {/* 2. ASTRIX SHIELD GATE (BOT PREVIEW PROTECTION) */}
       {stage === 'PREVIEW_PROTECTION' && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="linear-card rounded-2xl border border-zinc-800/80 bg-[#0f0f12]/95 backdrop-blur-xl p-6 sm:p-8 space-y-6 shadow-2xl"
+          className="astrix-card cyber-card-glow rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl relative overflow-hidden"
         >
+          {/* Subtle animated radar scanline */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#00FF87]/70 to-transparent" />
+
           {/* Header */}
           <div className="flex flex-col items-center text-center space-y-3 pb-2">
-            <div className="w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shadow-lg">
-              <ShieldAlert className="w-7 h-7 text-indigo-400" />
+            <div className="w-16 h-16 rounded-2xl bg-[#090A0F] border border-[#00F0FF]/35 flex items-center justify-center shadow-[0_0_28px_rgba(0,240,255,0.18)] relative">
+              <div className="absolute inset-0 rounded-2xl bg-[#00F0FF]/10 blur-lg animate-pulse" />
+              <ShieldAlert className="w-8 h-8 text-[#00F0FF] relative z-10" />
             </div>
 
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 font-mono text-[11px]">
-                <span>{t.view.antiCrawlerShield}</span>
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#00F0FF]/10 border border-[#00F0FF]/30 text-[#00F0FF] font-mono text-[11px] font-semibold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>ASTRIX SHIELD GATE • {t.view.antiCrawlerShield}</span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-bold font-mono text-white tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-bold font-sans text-white tracking-tight">
                 {t.view.sealedTitle}
               </h1>
-              <p className="text-xs text-zinc-400 max-w-md font-mono">
+              <p className="text-xs text-zinc-400 max-w-md font-mono leading-relaxed">
                 {t.view.sealedDesc}
               </p>
             </div>
           </div>
 
           {/* Security Spec Box */}
-          <div className="rounded-xl bg-zinc-950/80 border border-zinc-800/80 p-4 space-y-2.5 text-xs font-mono">
+          <div className="rounded-xl bg-[#090A0F]/90 border border-white/10 p-4 space-y-2.5 text-xs font-mono">
             <div className="flex items-center justify-between text-zinc-400">
               <span className="flex items-center gap-1.5 text-zinc-300">
-                <Flame className="w-3.5 h-3.5 text-orange-400" />
+                <Flame className="w-3.5 h-3.5 text-[#FF2E54]" />
                 {t.view.destructionRuleLabel}
               </span>
-              <span className="text-orange-400 font-semibold">
-                {t.view.strictOneView}
+              <span className="text-[#FF2E54] font-semibold">
+                {metadata?.viewsRemaining && metadata.viewsRemaining > 1
+                  ? `${metadata.viewsRemaining} views remaining`
+                  : t.view.strictOneView}
               </span>
             </div>
 
             {metadata?.expiresAt && (
-              <div className="flex items-center justify-between text-zinc-400 border-t border-zinc-900 pt-2">
+              <div className="flex items-center justify-between text-zinc-400 border-t border-white/10 pt-2">
                 <span className="flex items-center gap-1.5 text-zinc-300">
-                  <Clock className="w-3.5 h-3.5 text-zinc-400" />
+                  <Clock className="w-3.5 h-3.5 text-[#00F0FF]" />
                   {t.view.ttlRemainingLabel}
                 </span>
                 <span className="text-zinc-200">
@@ -382,37 +428,60 @@ export default function ViewNotePage() {
             )}
 
             {metadata?.hasFile && (
-              <div className="flex items-center justify-between text-zinc-400 border-t border-zinc-900 pt-2">
+              <div className="flex items-center justify-between text-zinc-400 border-t border-white/10 pt-2">
                 <span className="flex items-center gap-1.5 text-zinc-300">
-                  <Paperclip className="w-3.5 h-3.5 text-indigo-400" />
+                  <Paperclip className="w-3.5 h-3.5 text-[#00FF87]" />
                   {t.view.fileAttachmentLabel}
                 </span>
-                <span className="text-indigo-400 font-semibold">{t.view.fileAttachedStatus}</span>
+                <span className="text-[#00FF87] font-semibold">{t.view.fileAttachedStatus}</span>
+              </div>
+            )}
+
+            {metadata?.hasPassword && (
+              <div className="flex items-center justify-between text-zinc-400 border-t border-white/10 pt-2">
+                <span className="flex items-center gap-1.5 text-zinc-300">
+                  <Cpu className="w-3.5 h-3.5 text-[#00F0FF]" />
+                  Key Derivation
+                </span>
+                <span className="text-[#00F0FF] font-semibold">
+                  PBKDF2-SHA256 • {(metadata.passwordIterations || 600000).toLocaleString()} iters
+                </span>
               </div>
             )}
           </div>
 
-          {/* Password Prompt */}
+          {/* Password Prompt with PBKDF2 Auto-Verification */}
           {metadata?.hasPassword && (
-            <div className="space-y-1.5 font-mono">
-              <label className="text-xs text-zinc-300 flex items-center gap-1.5 font-medium">
-                <Lock className="w-3.5 h-3.5 text-amber-400" />
-                {t.view.enterPassphraseLabel}
-              </label>
+            <div className="space-y-2 font-mono">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-zinc-200 flex items-center gap-1.5 font-medium">
+                  <Lock className="w-3.5 h-3.5 text-[#00FF87]" />
+                  {t.view.enterPassphraseLabel}
+                </label>
+                {isVerifyingPbkdf2 && (
+                  <span className="text-[11px] text-[#00F0FF] flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 border-2 border-[#00F0FF] border-t-transparent rounded-full animate-spin" />
+                    Deriving PBKDF2-SHA256...
+                  </span>
+                )}
+              </div>
               <input
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (passwordError) setPasswordError(null);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleDecryptAndRead();
                 }}
                 placeholder={t.view.passphraseInputPlaceholder}
-                className="w-full bg-[#0a0a0d] border border-zinc-800 rounded-xl px-4 py-3 text-xs font-mono text-zinc-200 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#090A0F] border border-white/15 rounded-xl px-4 py-3 text-xs font-mono text-zinc-100 focus:outline-none focus:border-[#00FF87] transition-colors"
                 autoFocus
               />
               {passwordError && (
-                <p className="text-[11px] text-red-400 flex items-center gap-1 pt-1">
-                  <AlertTriangle className="w-3 h-3" />
+                <p className="text-[11px] text-[#FF2E54] flex items-center gap-1.5 pt-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   {passwordError}
                 </p>
               )}
@@ -421,9 +490,9 @@ export default function ViewNotePage() {
 
           {/* Key Missing Alert */}
           {keyMissingError && !encryptionKey && (
-            <div className="p-3.5 rounded-xl bg-red-950/20 border border-red-500/30 text-xs font-mono text-red-300 space-y-1">
-              <p className="font-semibold flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-red-400" />
+            <div className="p-3.5 rounded-xl bg-[#FF2E54]/10 border border-[#FF2E54]/35 text-xs font-mono text-rose-200 space-y-1">
+              <p className="font-semibold text-[#FF2E54] flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4" />
                 {t.view.keyMissingHeading}
               </p>
               <p className="text-zinc-400 text-[11px]">
@@ -432,19 +501,20 @@ export default function ViewNotePage() {
             </div>
           )}
 
-          {/* Decrypt CTA */}
+          {/* Decrypt & Read Note CTA */}
           <div className="pt-2">
             <button
               onClick={handleDecryptAndRead}
-              className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-mono text-xs font-semibold shadow-md active:scale-[0.99] transition-all"
+              disabled={isVerifyingPbkdf2}
+              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl astrix-btn-primary font-mono text-xs sm:text-sm disabled:opacity-60 active:scale-[0.99] transition-all"
             >
-              <KeyRound className="w-4 h-4 text-zinc-950" />
-              <span>{t.view.decryptReadBtn}</span>
-              <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 text-[10px] bg-zinc-300/80 text-zinc-800 rounded">
+              <KeyRound className="w-4 h-4" />
+              <span>{isVerifyingPbkdf2 ? 'Verifying PBKDF2-SHA256...' : 'Decrypt & Read Note'}</span>
+              <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 text-[10px] bg-[#090A0F]/20 text-[#090A0F] rounded font-bold">
                 ⌘↵
               </kbd>
             </button>
-            <p className="text-[11px] text-zinc-500 text-center font-mono mt-2">
+            <p className="text-[11px] text-zinc-500 text-center font-mono mt-2.5">
               {t.view.permanentDeleteWarning}
             </p>
           </div>
@@ -453,11 +523,11 @@ export default function ViewNotePage() {
 
       {/* 3. DECRYPTING LOADER */}
       {stage === 'DECRYPTING' && (
-        <div className="linear-card rounded-2xl border border-zinc-800 p-12 text-center space-y-4">
-          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto" />
+        <div className="astrix-card rounded-2xl p-12 text-center space-y-4">
+          <div className="w-9 h-9 border-2 border-[#00FF87] border-t-transparent rounded-full animate-spin mx-auto" />
           <div className="space-y-1 font-mono">
-            <p className="text-xs font-bold text-white">{t.view.consumingTitle}</p>
-            <p className="text-[11px] text-zinc-500">{t.view.consumingSubtitle}</p>
+            <p className="text-xs font-bold text-[#00FF87]">{t.view.consumingTitle}</p>
+            <p className="text-[11px] text-zinc-400">{t.view.consumingSubtitle}</p>
           </div>
         </div>
       )}
@@ -467,76 +537,85 @@ export default function ViewNotePage() {
         <motion.div
           initial={{ opacity: 0, scale: 0.99 }}
           animate={{ opacity: 1, scale: 1 }}
-          className={`linear-card rounded-2xl border border-zinc-800/80 bg-[#0f0f12]/95 backdrop-blur-xl p-6 sm:p-8 space-y-6 shadow-2xl transition-all ${
+          className={`astrix-card rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl transition-all ${
             isBurningAnimation ? 'burn-erasure' : ''
           }`}
         >
           {/* Header Status Ribbon */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
             <div className="flex items-center gap-2 font-mono">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.7)]" />
-              <span className="text-xs font-bold text-emerald-400 uppercase tracking-wide">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#00FF87] shadow-[0_0_10px_#00FF87]" />
+              <span className="text-xs font-bold text-[#00FF87] uppercase tracking-wide">
                 {t.view.decryptedRecordPurged}
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 font-mono">
               {postReadSeconds !== null && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 font-semibold">
-                  <Clock className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FF2E54]/10 border border-[#FF2E54]/35 text-[11px] text-[#FF2E54] font-semibold">
+                  <Clock className="w-3.5 h-3.5 animate-pulse" />
                   <span>
-                    {t.view.autoDestructionScreen} {Math.floor(postReadSeconds / 60)}:{String(postReadSeconds % 60).padStart(2, '0')}
+                    {t.view.autoDestructionScreen}{' '}
+                    {Math.floor(postReadSeconds / 60)}:{String(postReadSeconds % 60).padStart(2, '0')}
                   </span>
                 </div>
               )}
 
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400">
-                <Flame className="w-3 h-3 text-orange-400" />
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#090A0F] border border-white/10 text-[11px] text-zinc-400">
+                <Flame className="w-3 h-3 text-[#FF2E54]" />
                 <span>{t.view.zeroDbFootprint}</span>
               </div>
             </div>
           </div>
+
+          {/* Live Auto-Wipe Progress Bar */}
+          {postReadSeconds !== null && (
+            <div className="w-full h-1.5 bg-[#090A0F] rounded-full overflow-hidden border border-white/5">
+              <div
+                className="h-full bg-gradient-to-r from-[#FF2E54] via-amber-400 to-[#00FF87] transition-all duration-1000 ease-linear"
+                style={{ width: `${countdownPercent}%` }}
+              />
+            </div>
+          )}
 
           {/* Decrypted Note Content */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
               <div className="flex items-center gap-2">
                 {isCodeMode ? (
-                  <span className="flex items-center gap-1.5 text-indigo-300 font-semibold">
-                    <Code2 className="w-3.5 h-3.5 text-indigo-400" />
+                  <span className="flex items-center gap-1.5 text-[#00F0FF] font-semibold">
+                    <Code2 className="w-3.5 h-3.5" />
                     {t.view.codeSnippetLabel}
                   </span>
                 ) : (
                   <span className="flex items-center gap-1.5 text-zinc-300">
-                    <FileCode className="w-3.5 h-3.5 text-indigo-400" />
+                    <FileCode className="w-3.5 h-3.5 text-[#00F0FF]" />
                     {t.view.decryptedPlaintextLabel}
                   </span>
                 )}
               </div>
 
               <div className="flex items-center gap-2">
-                {/* Mode toggle */}
                 <button
                   type="button"
                   onClick={() => setIsCodeMode(!isCodeMode)}
-                  className="px-2 py-1 rounded text-[11px] font-mono text-zinc-400 hover:text-zinc-200 bg-zinc-900 border border-zinc-800 transition-colors"
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-mono text-zinc-300 hover:text-white bg-[#090A0F] border border-white/10 hover:border-[#00F0FF]/40 transition-colors"
                 >
                   {isCodeMode ? 'Text Mode' : 'Code Mode'}
                 </button>
 
-                {/* 1-Click Copy with 2-second mint glow */}
                 <button
                   onClick={handleCopyText}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono font-medium transition-all ${
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
                     copied
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.3)]'
-                      : 'text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800'
+                      ? 'bg-[#00FF87]/20 text-[#00FF87] border border-[#00FF87]/40 shadow-[0_0_12px_rgba(0,255,135,0.3)]'
+                      : 'text-zinc-200 hover:text-white bg-[#090A0F] hover:bg-white/5 border border-white/10'
                   }`}
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[3]" />
-                      <span className="font-semibold">{isCodeMode ? t.view.copiedCodeBtn : t.view.copiedBtn}</span>
+                      <Check className="w-3.5 h-3.5 text-[#00FF87] stroke-[3]" />
+                      <span>{isCodeMode ? t.view.copiedCodeBtn : t.view.copiedBtn}</span>
                     </>
                   ) : (
                     <>
@@ -550,29 +629,27 @@ export default function ViewNotePage() {
 
             {/* Display Box: Code Mode vs Plain Text */}
             {isCodeMode ? (
-              <div className="rounded-xl border border-zinc-800 bg-[#07070a] shadow-inner overflow-hidden font-mono text-xs">
-                <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-800/80 bg-zinc-950/60 text-[11px] text-zinc-500">
-                  <span className="flex items-center gap-1 text-zinc-400">
-                    <Code2 className="w-3 h-3 text-indigo-400" />
-                    code_snippet.env
+              <div className="rounded-xl border border-white/10 bg-[#090A0F] shadow-inner overflow-hidden font-mono text-xs">
+                <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 bg-[#0D0E15]/80 text-[11px] text-zinc-500">
+                  <span className="flex items-center gap-1 text-[#00F0FF]">
+                    <Code2 className="w-3 h-3" />
+                    decrypted_secret.env
                   </span>
                   <span>{decryptedContent ? decryptedContent.split('\n').length : 0} lines</span>
                 </div>
                 <div className="flex overflow-x-auto p-4 leading-relaxed font-mono">
-                  {/* Line Numbers Gutter */}
-                  <div className="pr-4 select-none text-right text-zinc-600 border-r border-zinc-800/80 min-w-[2.2rem]">
+                  <div className="pr-4 select-none text-right text-zinc-600 border-r border-white/10 min-w-[2.2rem]">
                     {(decryptedContent || '').split('\n').map((_, i) => (
                       <div key={i}>{i + 1}</div>
                     ))}
                   </div>
-                  {/* Code Content */}
                   <pre className="pl-4 font-mono text-zinc-100 text-xs whitespace-pre select-text overflow-x-auto flex-1 font-normal">
                     {decryptedContent || t.view.noTextContent}
                   </pre>
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-zinc-800 bg-[#0a0a0d] p-5 shadow-inner">
+              <div className="rounded-xl border border-white/10 bg-[#090A0F] p-5 shadow-inner">
                 <pre className="font-mono text-sm text-zinc-100 whitespace-pre-wrap break-words leading-relaxed select-text font-normal">
                   {decryptedContent || t.view.noTextContent}
                 </pre>
@@ -582,9 +659,9 @@ export default function ViewNotePage() {
 
           {/* Attached File */}
           {attachedFile && (
-            <div className="p-3.5 rounded-xl bg-zinc-900/60 border border-zinc-800 flex items-center justify-between gap-4 font-mono">
+            <div className="p-3.5 rounded-xl bg-[#090A0F] border border-[#00F0FF]/30 flex items-center justify-between gap-4 font-mono">
               <div className="flex items-center gap-3 overflow-hidden">
-                <Paperclip className="w-4 h-4 text-indigo-400 shrink-0" />
+                <Paperclip className="w-4 h-4 text-[#00F0FF] shrink-0" />
                 <div className="overflow-hidden">
                   <p className="text-xs font-medium text-white truncate max-w-[200px] sm:max-w-xs">
                     {attachedFile.name}
@@ -597,7 +674,7 @@ export default function ViewNotePage() {
 
               <button
                 onClick={handleDownloadFile}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-mono text-xs font-semibold transition-colors"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg astrix-btn-primary font-mono text-xs transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{t.view.saveFileBtn}</span>
@@ -606,28 +683,28 @@ export default function ViewNotePage() {
           )}
 
           {/* Destruction Toolbar */}
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-zinc-800/80">
+          <div className="pt-3 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-white/10">
             <p className="text-[11px] text-zinc-500 font-mono text-center sm:text-left">
-              {t.view.burnHint}
+              {t.view.burnHint} • Auto-wipe on tab close active
             </p>
 
             <button
               onClick={triggerBurnSequence}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-600/90 hover:bg-red-500 text-white font-mono text-xs font-semibold transition-all shadow-md active:scale-95"
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl astrix-btn-burn font-mono text-xs tracking-wider uppercase active:scale-95"
             >
-              <Flame className="w-3.5 h-3.5" />
-              <span>{t.view.burnNowWipeBtn}</span>
+              <Flame className="w-4 h-4" />
+              <span>BURN &amp; WIPE NOW</span>
             </button>
           </div>
         </motion.div>
       )}
 
-      {/* 5. BURNED STAGE */}
+      {/* 5. BURNED STAGE (Fallback before /burned route transition) */}
       {stage === 'BURNED' && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          className="linear-card rounded-2xl border border-zinc-800/80 bg-[#0f0f12]/95 backdrop-blur-xl overflow-hidden shadow-2xl"
+          className="astrix-card rounded-2xl border border-[#FF2E54]/25 overflow-hidden shadow-2xl"
         >
           <BurnAnimation noteId={noteId} />
         </motion.div>
@@ -638,10 +715,10 @@ export default function ViewNotePage() {
         <motion.div
           initial={{ opacity: 0, scale: 0.99 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="linear-card rounded-2xl border border-zinc-800/80 bg-[#0f0f12]/95 backdrop-blur-xl p-8 sm:p-12 text-center space-y-5 shadow-2xl font-mono"
+          className="astrix-card rounded-2xl p-8 sm:p-12 text-center space-y-5 shadow-2xl font-mono"
         >
-          <div className="w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto text-zinc-400 shadow-lg">
-            <Flame className="w-7 h-7 text-orange-400" />
+          <div className="w-14 h-14 rounded-2xl bg-[#090A0F] border border-[#FF2E54]/30 flex items-center justify-center mx-auto shadow-lg">
+            <Flame className="w-7 h-7 text-[#FF2E54]" />
           </div>
 
           <div className="space-y-1.5">
@@ -656,7 +733,7 @@ export default function ViewNotePage() {
           <div className="pt-2">
             <button
               onClick={() => router.push('/')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-mono text-xs font-semibold transition-colors shadow-md active:scale-95"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl astrix-btn-primary font-mono text-xs transition-colors active:scale-95"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{t.view.createNewNoteBtn}</span>

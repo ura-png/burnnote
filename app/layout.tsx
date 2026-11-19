@@ -51,7 +51,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#09090b] text-zinc-100 antialiased flex flex-col selection:bg-orange-500/30 selection:text-white">
+      <body className="min-h-screen bg-[#090A0F] text-zinc-100 antialiased flex flex-col selection:bg-[#00FF87]/25 selection:text-[#00FF87]">
         <LanguageProvider>
           <AuthProvider>
             <ModalProvider>

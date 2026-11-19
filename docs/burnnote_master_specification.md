@@ -182,7 +182,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 | Етап | Задача | Статус |
 |------|--------|--------|
-| 1 | Контекст: docs/PROJECT_STATE.md + білінг-аудит | 🔄 |
-| 2 | БД міграція + PBKDF2 (600k + per-note salt) | ⏳ |
-| 3 | Захист адмінки + Upstash rate limit | ⏳ |
-| 4 | Astrix UI/UX Redesign | ⏳ |
+| 1 | Контекст: docs/PROJECT_STATE.md + білінг-аудит | ✅ |
+| 2 | БД міграція + PBKDF2 (600k + per-note salt) | ✅ |
+| 3 | Захист адмінки + Upstash rate limit | ✅ |
+| 4 | Astrix UI/UX Redesign | ✅ |

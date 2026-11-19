@@ -10,12 +10,12 @@ export default function NotFound() {
 
   return (
     <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 space-y-6">
-      <div className="w-16 h-16 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-center text-zinc-500 shadow-lg">
-        <AlertCircle className="w-8 h-8 text-orange-500" />
+      <div className="w-16 h-16 rounded-2xl bg-[#0D0E15] border border-[#FF2E54]/35 flex items-center justify-center shadow-[0_0_25px_rgba(255,46,84,0.18)]">
+        <AlertCircle className="w-8 h-8 text-[#FF2E54]" />
       </div>
 
       <div className="space-y-2">
-        <p className="text-xs font-mono font-bold tracking-widest text-orange-500 uppercase">
+        <p className="text-xs font-mono font-bold tracking-widest text-[#FF2E54] uppercase">
           {t.notFound.badge}
         </p>
         <h1 className="text-3xl sm:text-4xl font-extrabold font-mono text-white tracking-tight">
@@ -28,9 +28,9 @@ export default function NotFound() {
 
       <Link
         href="/"
-        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 text-xs font-mono transition-colors"
+        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl astrix-btn-primary text-xs font-mono transition-all active:scale-95"
       >
-        <Home className="w-4 h-4 text-orange-400" />
+        <Home className="w-4 h-4" />
         <span>{t.notFound.backHome}</span>
       </Link>
     </div>

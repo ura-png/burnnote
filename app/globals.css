@@ -5,9 +5,13 @@
 @tailwind utilities;
 
 :root {
-  --background: #09090b;
+  --background: #090A0F;
+  --surface: #0D0E15;
   --foreground: #f4f4f5;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --astrix-green: #00FF87;
+  --astrix-cyan: #00F0FF;
+  --astrix-burn: #FF2E54;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -16,29 +20,29 @@ body {
   background: var(--background);
   font-family: var(--font-sans);
   overflow-x: hidden;
-  selection-background-color: #5e6ad2;
-  selection-color: #ffffff;
 }
 
 ::selection {
-  background-color: rgba(94, 106, 210, 0.35);
-  color: #ffffff;
+  background-color: rgba(0, 255, 135, 0.22);
+  color: #00FF87;
 }
 
-/* Linear / Vercel Developer Aesthetic Cards */
+/* Astrix Cyber-Security Glassmorphic Cards */
+.astrix-card,
 .cyber-card,
 .linear-card {
-  background: rgba(15, 15, 18, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.02);
+  background: rgba(13, 14, 21, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
+.astrix-card:hover,
 .cyber-card:hover,
 .linear-card:hover {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(0, 240, 255, 0.22);
 }
 
 .cyber-card-glow {
@@ -51,45 +55,70 @@ body {
   inset: -1px;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(135deg, rgba(94, 106, 210, 0.35), rgba(16, 185, 129, 0.15), transparent 70%);
+  background: linear-gradient(135deg, rgba(0, 255, 135, 0.35), rgba(0, 240, 255, 0.25), transparent 70%);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
 }
 
-/* Buttons */
+/* Astrix Primary & Burn Buttons */
+.astrix-btn-primary {
+  background: linear-gradient(135deg, #00FF87 0%, #00F0FF 100%);
+  color: #090A0F;
+  font-weight: 700;
+  transition: all 0.2s ease;
+}
+
+.astrix-btn-primary:hover {
+  box-shadow: 0 0 24px rgba(0, 255, 135, 0.4), 0 0 12px rgba(0, 240, 255, 0.3);
+  filter: brightness(1.06);
+}
+
+.astrix-btn-burn {
+  background: #FF2E54;
+  color: #ffffff;
+  font-weight: 700;
+  transition: all 0.2s ease;
+}
+
+.astrix-btn-burn:hover {
+  background: #ff4265;
+  box-shadow: 0 0 24px rgba(255, 46, 84, 0.5);
+}
+
+/* Legacy button helpers mapped to Astrix */
 .linear-button-primary {
-  background: #f4f4f5;
-  color: #09090b;
-  font-weight: 500;
+  background: linear-gradient(135deg, #00FF87 0%, #00F0FF 100%);
+  color: #090A0F;
+  font-weight: 600;
   transition: all 0.15s ease;
 }
 
 .linear-button-primary:hover {
-  background: #ffffff;
-  box-shadow: 0 0 20px rgba(255, 255, 255, 0.25);
+  box-shadow: 0 0 22px rgba(0, 255, 135, 0.35);
 }
 
 .linear-button-accent {
-  background: #5e6ad2;
-  color: #ffffff;
+  background: rgba(0, 240, 255, 0.14);
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  color: #00F0FF;
   font-weight: 500;
   transition: all 0.15s ease;
 }
 
 .linear-button-accent:hover {
-  background: #6875e8;
-  box-shadow: 0 0 20px rgba(94, 106, 210, 0.4);
+  background: rgba(0, 240, 255, 0.22);
+  box-shadow: 0 0 20px rgba(0, 240, 255, 0.3);
 }
 
 .cyber-button-glow {
-  box-shadow: 0 0 15px rgba(94, 106, 210, 0.25);
+  box-shadow: 0 0 15px rgba(0, 255, 135, 0.2);
   transition: all 0.2s ease;
 }
 
 .cyber-button-glow:hover {
-  box-shadow: 0 0 25px rgba(94, 106, 210, 0.45);
+  box-shadow: 0 0 25px rgba(0, 255, 135, 0.45);
 }
 
 /* Developer Monospace Helpers */
@@ -98,34 +127,37 @@ body {
   font-feature-settings: "liga" on, "calt" on;
 }
 
-/* Terminal Redaction & Burn Effect */
+/* Astrix Ash & Burn Dissolution Effect */
 @keyframes terminalWipe {
   0% {
-    filter: blur(0px);
+    filter: blur(0px) saturate(1);
     opacity: 1;
+    transform: scale(1);
   }
-  50% {
-    filter: blur(1px);
-    opacity: 0.6;
-    background-color: rgba(244, 63, 94, 0.1);
+  45% {
+    filter: blur(2px) saturate(1.8);
+    opacity: 0.7;
+    background-color: rgba(255, 46, 84, 0.14);
+    border-color: rgba(255, 46, 84, 0.6);
   }
   100% {
-    filter: blur(4px);
+    filter: blur(10px) grayscale(1);
     opacity: 0;
-    transform: scale(0.99);
+    transform: scale(0.97) translateY(-10px);
   }
 }
 
 .burn-erasure {
-  animation: terminalWipe 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: terminalWipe 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Subtle Grid Background */
-.bg-developer-grid {
-  background-image: 
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 32px 32px;
+/* Subtle Astrix Cyber Grid Background */
+.bg-developer-grid,
+.bg-astrix-grid {
+  background-image:
+    linear-gradient(to right, rgba(0, 240, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 255, 135, 0.035) 1px, transparent 1px);
+  background-size: 36px 36px;
 }
 
 /* Custom Scrollbar */
@@ -135,14 +167,14 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: #090A0F;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: rgba(0, 255, 135, 0.4);
 }

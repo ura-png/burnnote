@@ -63,15 +63,31 @@
 
 ---
 
+## [2026-11-19 16:33] — Task: Stage 4 — Astrix Cyber-Security UI/UX Redesign
+
+- **Змінені файли:** `tailwind.config.ts`, `app/globals.css`, `app/layout.tsx`, `components/CyberBackground.tsx`, `components/Navbar.tsx`, `components/Footer.tsx`, `app/page.tsx`, `components/CreateNoteForm.tsx`, `components/CreatedNoteModal.tsx`, `app/created/page.tsx` (створено), `app/n/[id]/page.tsx`, `components/BurnAnimation.tsx`, `app/burned/page.tsx` (створено), `app/pricing/page.tsx`, `app/not-found.tsx`, `docs/burnnote_master_specification.md`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Впроваджено дизайн-систему **Astrix Cyber-Security**: палітра `#090A0F` / `#0D0E15` + subtle cyber grid, акценти `#00FF87` / `#00F0FF` (cyber green/cyan) та `#FF2E54` (burn/destroy), glassmorphic поверхні (`backdrop-blur-md`, `border-white/10`), Inter / JetBrains Mono
+  - **Головна (`/`):** додано панель статусу системи (`SYSTEM OPERATIONAL`) + перемикач тарифів (`FREE` / `PRO` / `ENTERPRISE`), індикатор ліміту символів із прогрес-баром, Drag-and-Drop зону файлів, оновлену панель TTL/maxViews/PBKDF2
+  - **Сторінка секрету (`/created` + `CreatedNoteModal.tsx`):** посилання розділено на публічну частину (`.../n/<id>`) та прихований фрагмент `#key=...`, додано анімовану кнопку **«Reveal Secret Key»**, кнопку **«Copy Encrypted Link»** + **«Auto-clear clipboard in 30s»** із живим зворотним відліком та автоматичним затиранням буфера обміну, а також попередження **Zero-Knowledge Lock**
+  - **Екран читання (`/n/[id]`):** реалізовано **Astrix Shield Gate** із кнопкою **«Decrypt & Read Note»**, індикацію **PBKDF2-SHA256 (600,000 iters)** перевірки пароля, прогрес-бар таймера авто-видалення + кнопку **«BURN & WIPE NOW»** (`#FF2E54`), автоматичне очищення `sessionStorage` та URL `#key` при закритті вкладки (`beforeunload` / `pagehide`) і плавний перехід на `/burned`
+  - **Сторінка знищення (`/burned` + `BurnAnimation.tsx`):** додано окремий маршрут `/burned`, анімацію згоряння/попілу (`framer-motion` ash/ember particles) та статус **«Data Purged. Секрет повністю видалено.»**
+- **Поточний статус:** ✅ Build Success (`npx next build` — 11/11 маршрутів зібрано без помилок) — Усі 4 етапи Master Specification завершено
+- **Наступні кроки:**
+  1. Застосувати `docs/migration_stage2.sql` у Supabase SQL Editor (якщо ще не застосовано)
+  2. Налаштувати env змінні (`ADMIN_SECRET_KEY`, `ADMIN_TOTP_SECRET`, `ADMIN_ALLOWED_IPS`) та виконати production deploy на Vercel
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |
 |-----------|--------|---------------|
-| Next.js | ✅ | 14.2.35 (`next build` PASS) |
+| Next.js | ✅ | 14.2.35 (`next build` PASS — 11 routes) |
 | Supabase | ✅ | Підключено (SQL міграція готова в `docs/migration_stage2.sql`) |
 | Upstash Redis | ✅ | Tiered Rate Limits (15/60/180 create, 20 consume, 10 serial probe) + IP Blocklist |
 | Terms Gate | ✅ | Серверна перевірка через підписаний HttpOnly cookie `burnnote_terms_accepted` |
 | Crypto Format | ✅ | AES-256-GCM `v3:<iv>:<cipher>` + PBKDF2-SHA256 `600,000` iter + per-note salt |
 | Plan Limits | ✅ | FREE (2k / 0MB / 24h / 1v), PRO (100k / 50MB / 24h / 1-5v), ENT (500k / 250MB / 72h / 1-20v) |
 | Admin Security | ✅ | `/admin` видалено; `/security/gate` + `/api/admin/auth` (2h HttpOnly Strict, Role, TOTP MFA, IP Allowlist, Audit Logs) |
-| UI Astrix Redesign | ⏳ | Очікує Етап 4 |
+| UI Astrix Redesign | ✅ | Завершено: `#090A0F`/`#0D0E15`, `#00FF87`/`#00F0FF`/`#FF2E54`, `/created`, `/burned`, Astrix Shield Gate, auto-clear clipboard 30s |
