@@ -726,7 +726,7 @@ export async function createBurnNoteAction(data: {
           await supabaseAdmin.from('security_logs').insert({
             ip_address: ip,
             action: 'NOTE_CREATED',
-            details: `Нотатка [${noteId.slice(0, 8)}...] створена [${activeTier} TIER]. Ліміт: ${effectiveViews} перегляд(ів), термін: ${effectiveHours} год.`,
+            details: `Створено зашифровану нотатку [${activeTier} TIER]. Ліміт: ${effectiveViews} перегляд(ів), термін: ${effectiveHours} год.`,
           });
         } catch {}
         return { success: true, noteId };
@@ -766,7 +766,7 @@ export async function createBurnNoteAction(data: {
     id: Date.now(),
     ip_address: ip,
     action: 'NOTE_CREATED',
-    details: `Нотатка [${noteId.slice(0, 8)}...] створена [${isPro ? 'PRO TIER' : 'FREE TIER'}] (Локальний буфер). Ліміт: ${effectiveViews} перегляд(ів).`,
+    details: `Створено зашифровану нотатку [${isPro ? 'PRO TIER' : 'FREE TIER'}] (Локальний буфер). Ліміт: ${effectiveViews} перегляд(ів).`,
     created_at: new Date().toISOString(),
   });
 
@@ -931,7 +931,7 @@ export async function consumeNoteAction(
           ip_address: ip,
           action: 'RATE_LIMIT_EXCEEDED',
           details: !consumeNoteAllowed
-            ? `Заблоковано серійні спроби звернення до нотатки [${noteId.slice(0, 8)}...] з IP ${ip}.`
+            ? `Заблоковано серійні спроби звернення до нотатки з IP ${ip}.`
             : `Перевищено ліміт читання (20/min) для IP ${ip}.`,
         })
         .then(() => {}, () => {});
@@ -964,8 +964,8 @@ export async function consumeNoteAction(
         ip_address: ip,
         action: bruteResult.locked ? 'BRUTEFORCE_LOCKOUT' : 'BRUTEFORCE_ATTEMPT',
         details: bruteResult.locked
-          ? `IP ${ip} заблоковано на 15 хв для нотатки [${noteId.slice(0, 8)}...] після 3 помилок введення пароля.`
-          : `Невірний пароль для нотатки [${noteId.slice(0, 8)}...]. Залишилося спроб: ${bruteResult.remainingAttempts}.`,
+          ? `IP ${ip} заблоковано на 15 хв після 3 помилок введення пароля.`
+          : `Невірний пароль до захищеної нотатки. Залишилося спроб: ${bruteResult.remainingAttempts}.`,
         created_at: new Date().toISOString(),
       });
 
@@ -1011,7 +1011,7 @@ export async function consumeNoteAction(
       id: Date.now(),
       ip_address: ip,
       action: 'NOTE_CONSUMED',
-      details: `Нотатка [${noteId.slice(0, 8)}...] успішно прочитана та знищена з пам’яті.`,
+      details: `Зашифрована нотатка успішно прочитана та безповоротно знищена з пам’яті.`,
       created_at: new Date().toISOString(),
     });
 
@@ -1451,17 +1451,6 @@ export interface AdminAuditLogEntry {
   created_at: string;
 }
 
-export interface AdminActiveNoteInfo {
-  id: string;
-  viewsCount: number;
-  maxViews: number;
-  expiresAt: string;
-  createdAt: string;
-  hasPassword: boolean;
-  hasFile: boolean;
-  fileSizeBytes: number | null;
-}
-
 export interface AdminInvoiceInfo {
   id: string;
   orderId: string | null;
@@ -1487,7 +1476,6 @@ export interface AdminTelemetry {
   blockedIps?: string[];
   topAbuseIps?: Array<{ ip: string; hits: number }>;
   recentAuditLogs?: AdminAuditLogEntry[];
-  activeNotesList?: AdminActiveNoteInfo[];
   recentInvoices?: AdminInvoiceInfo[];
   defenseShield?: DefenseShieldState;
   securityPosture?: {
@@ -1720,11 +1708,11 @@ export async function getAdminTelemetryAction(): Promise<{
 
   const estimatedMrrUsd = Math.round((proUsers * 4.99 + enterpriseUsers * 24.99) * 100) / 100;
 
-  // 4. Storage usage, Abuse IPs (429 hits), Blocked IPs, Active Notes Metadata, Recent Invoices, and Admin Audit Logs (Spec 5.2)
+  // 4. Storage usage, Abuse IPs (429 hits), Blocked IPs, Recent Invoices, and Admin Audit Logs (Spec 5.2)
+  // Zero-Knowledge: Individual active notes are NEVER listed or inspected in the admin console.
   let totalFileBytes = 0;
   let topAbuseIps: Array<{ ip: string; hits: number }> = [];
   let recentAuditLogs: AdminAuditLogEntry[] = [...inMemoryAdminAuditLogs].slice(0, 20);
-  let activeNotesList: AdminActiveNoteInfo[] = [];
   let recentInvoices: AdminInvoiceInfo[] = [];
   const blockedIpsSet = new Set<string>(inMemoryBlockedIps);
 
@@ -1745,7 +1733,6 @@ export async function getAdminTelemetryAction(): Promise<{
         { data: fileRows },
         { data: abuseRows },
         { data: auditRows },
-        { data: activeNoteRows },
         { data: invoiceRows },
       ] = await Promise.all([
         supabaseAdmin.from('notes').select('file_size_bytes').not('file_size_bytes', 'is', null),
@@ -1760,11 +1747,6 @@ export async function getAdminTelemetryAction(): Promise<{
           .select('id, admin_id, action, target_id, ip_address, created_at')
           .order('created_at', { ascending: false })
           .limit(25),
-        supabaseAdmin
-          .from('notes')
-          .select('id, views_count, max_views, expires_at, created_at, password_hash, file_path, file_size_bytes')
-          .order('created_at', { ascending: false })
-          .limit(20),
         supabaseAdmin
           .from('payment_invoices')
           .select('id, order_id, provider_payment_id, user_id, plan, amount_usd, status, created_at, updated_at')
@@ -1787,18 +1769,6 @@ export async function getAdminTelemetryAction(): Promise<{
       }
       if (auditRows && auditRows.length > 0) {
         recentAuditLogs = auditRows as AdminAuditLogEntry[];
-      }
-      if (activeNoteRows && activeNoteRows.length > 0) {
-        activeNotesList = (activeNoteRows as any[]).map((n) => ({
-          id: String(n.id),
-          viewsCount: Number(n.views_count || 0),
-          maxViews: Number(n.max_views || 1),
-          expiresAt: String(n.expires_at),
-          createdAt: String(n.created_at || new Date().toISOString()),
-          hasPassword: Boolean(n.password_hash),
-          hasFile: Boolean(n.file_path),
-          fileSizeBytes: n.file_size_bytes ? Number(n.file_size_bytes) : null,
-        }));
       }
       if (invoiceRows && invoiceRows.length > 0) {
         recentInvoices = (invoiceRows as any[]).map((inv) => ({
@@ -1849,7 +1819,6 @@ export async function getAdminTelemetryAction(): Promise<{
       blockedIps: Array.from(blockedIpsSet),
       topAbuseIps,
       recentAuditLogs,
-      activeNotesList,
       recentInvoices,
       defenseShield,
       securityPosture,
@@ -2282,60 +2251,12 @@ export async function burnStorageFileAction(
       .insert({
         ip_address: getClientIp(),
         action: 'STORAGE_FILE_BURNED',
-        details: `Зашифрований файл [${verified.noteId.slice(0, 8)}...] остаточно видалено з bucket ${STORAGE_BUCKET}.`,
+        details: `Зашифрований файл остаточно видалено з bucket ${STORAGE_BUCKET}.`,
       })
       .then(() => {}, () => {});
   }
 
   return { success: true, deleted };
-}
-
-/**
- * Admin Action: Force-burn a specific active note by ID (deletes DB row + attached Storage blob)
- * Zero-Knowledge compliant: never reads or exposes ciphertext.
- */
-export async function adminForceBurnNoteAction(targetNoteId: string): Promise<{
-  success: boolean;
-  error?: string;
-}> {
-  const adminSession = await getAdminSession();
-  if (!adminSession) {
-    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
-  }
-
-  const cleanId = (targetNoteId || '').trim();
-  if (!cleanId || cleanId.length < 8 || cleanId.length > 64 || !/^[A-Za-z0-9_-]+$/.test(cleanId)) {
-    return { success: false, error: 'Невалідний ідентифікатор нотатки.' };
-  }
-
-  globalInMemoryNotes.delete(cleanId);
-
-  if (isSupabaseConfigured()) {
-    try {
-      const { data: note } = await supabaseAdmin
-        .from('notes')
-        .select('id, file_path')
-        .eq('id', cleanId)
-        .maybeSingle();
-
-      await supabaseAdmin.from('notes').delete().eq('id', cleanId);
-
-      if (note?.file_path && isValidStorageFilePath(note.file_path)) {
-        await deleteStorageFile(note.file_path);
-      }
-
-      await supabaseAdmin.from('security_logs').insert({
-        ip_address: getClientIp(),
-        action: 'ADMIN_FORCE_BURN',
-        details: `Адміністратор примусово знищив нотатку [${cleanId.slice(0, 8)}...] та її зашифроване вкладення.`,
-      });
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  }
-
-  await recordAdminAuditLog(adminSession, 'ADMIN_FORCE_BURN_NOTE', cleanId);
-  return { success: true };
 }
 
 /**

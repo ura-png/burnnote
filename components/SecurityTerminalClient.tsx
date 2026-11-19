@@ -38,7 +38,6 @@ import {
   adminBlockIpAction,
   adminUnblockIpAction,
   adminCleanupExpiredAction,
-  adminForceBurnNoteAction,
   adminGrantPlanByEmailAction,
   adminClearSecurityLogsAction,
   adminSetDefenseShieldModeAction,
@@ -46,7 +45,7 @@ import {
   type AdminTelemetry,
 } from '@/app/actions';
 import { type PlanType, type BillingCycle } from '@/lib/auth-and-subscription';
-import { formatBytes, formatTimeRemaining } from '@/lib/utils';
+import { formatBytes } from '@/lib/utils';
 import TerminalLogViewer, { type SecurityLog } from '@/components/TerminalLogViewer';
 import { useLanguage } from '@/context/LanguageContext';
 
@@ -66,7 +65,6 @@ export default function SecurityTerminalClient() {
   const [grantPlan, setGrantPlan] = useState<PlanType>('PRO');
   const [grantCycle, setGrantCycle] = useState<BillingCycle>('MONTHLY');
   const [isGrantingByEmail, setIsGrantingByEmail] = useState<boolean>(false);
-  const [burningNoteId, setBurningNoteId] = useState<string | null>(null);
   const [isUpdatingShield, setIsUpdatingShield] = useState<boolean>(false);
   const [approvingInvoiceId, setApprovingInvoiceId] = useState<string | null>(null);
 
@@ -169,22 +167,6 @@ export default function SecurityTerminalClient() {
       await fetchTelemetry();
     } else {
       setAdminActionNotice(res.error || 'Storage cleanup failed.');
-    }
-  };
-
-  const handleForceBurnNote = async (noteId: string) => {
-    setBurningNoteId(noteId);
-    setAdminActionNotice(null);
-    try {
-      const res = await adminForceBurnNoteAction(noteId);
-      if (res.success) {
-        setAdminActionNotice(`Нотатку ${noteId.slice(0, 10)}... примусово знищено разом із зашифрованим файлом.`);
-        await fetchTelemetry();
-      } else {
-        setAdminActionNotice(res.error || 'Не вдалося знищити нотатку.');
-      }
-    } finally {
-      setBurningNoteId(null);
     }
   };
 
@@ -711,94 +693,6 @@ export default function SecurityTerminalClient() {
                 {telemetry.adminBreaches}
               </p>
             </div>
-          </div>
-
-          {/* Active Notes Metadata Inspector & Emergency Force-Burn (Zero-Knowledge Compliant) */}
-          <div className="astryx-surface p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
-                <Flame className="w-4 h-4 text-[var(--color-error)]" />
-                <span>Активні зашифровані нотатки (Zero-Knowledge Метадані)</span>
-              </h3>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCleanupStorage}
-                  className="astryx-btn-secondary h-8 px-3 text-xs"
-                >
-                  Очистити прострочені
-                </button>
-              </div>
-            </div>
-
-            {adminActionNotice && (
-              <div className="p-3 rounded-[10px] astryx-badge-success text-xs font-medium">
-                {adminActionNotice}
-              </div>
-            )}
-
-            {!telemetry.activeNotesList || telemetry.activeNotesList.length === 0 ? (
-              <div className="astryx-panel p-5 text-center text-xs text-[var(--color-text-tertiary)]">
-                Наразі в базі немає активних непрочитаних нотаток.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {telemetry.activeNotesList.map((note) => {
-                  const msRemaining = new Date(note.expiresAt).getTime() - Date.now();
-                  return (
-                    <div
-                      key={note.id}
-                      className="astryx-panel p-3.5 flex flex-col justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <code className="font-mono font-semibold text-[var(--color-text-primary)]">
-                            {note.id.slice(0, 12)}...
-                          </code>
-                          <span className="px-2 py-0.5 rounded-full astryx-badge text-[10px] font-mono">
-                            {note.viewsCount}/{note.maxViews} views
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          {note.hasPassword && (
-                            <span className="px-2 py-0.5 rounded-full astryx-badge-success text-[10px] font-medium">
-                              Dual-Key Password
-                            </span>
-                          )}
-                          {note.hasFile && (
-                            <span className="px-2 py-0.5 rounded-full astryx-badge-brand text-[10px] font-medium">
-                              File {note.fileSizeBytes ? `(${formatBytes(note.fileSizeBytes)})` : ''}
-                            </span>
-                          )}
-                          <span className="text-[11px] font-mono text-[var(--color-text-tertiary)] ml-auto">
-                            TTL: {msRemaining > 0 ? formatTimeRemaining(msRemaining) : 'Expired'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border)]">
-                        <span className="text-[10px] text-[var(--color-text-tertiary)] font-mono">
-                          {new Date(note.createdAt).toLocaleTimeString('uk-UA', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={burningNoteId === note.id}
-                          onClick={() => handleForceBurnNote(note.id)}
-                          className="astryx-btn-danger h-7 px-3 text-[11px] disabled:opacity-50"
-                        >
-                          <Flame className="w-3 h-3" />
-                          <span>{burningNoteId === note.id ? 'Спалення...' : 'Примусово спалити'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
       )}

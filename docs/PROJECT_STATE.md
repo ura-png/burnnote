@@ -323,35 +323,12 @@
 
 ---
 
-## [2026-11-19 22:07] — Task: Dual-Key Cryptographic Password Encryption & Admin Security Console Upgrade
+## [2026-11-19 22:24] — Task: Zero-Knowledge Admin Privacy Hardening (Remove Individual Active Notes Listing & Note IDs from Logs)
 
-- **Змінені файли:** `lib/security-and-crypto.ts`, `components/CreateNoteForm.tsx`, `app/n/[id]/page.tsx`, `app/actions.ts`, `components/SecurityTerminalClient.tsx`, `components/TerminalLogViewer.tsx`, `docs/PROJECT_STATE.md`
+- **Змінені файли:** `app/actions.ts`, `components/SecurityTerminalClient.tsx`, `docs/PROJECT_STATE.md`
 - **Що зроблено:**
-  - **Подвійне криптографічне шифрування паролем (Dual-Key AES-256-GCM):** додано `derivePasswordCombinedMasterKey` (`lib/security-and-crypto.ts`), яка при встановленні пароля на нотатку змішує 256-бітний ключ із посилання (`#key=...`) з 256-бітним ключем, виведеним із пароля через `PBKDF2-SHA256 (600,000 ітерацій)` із domain-separated сіллю (`burnnote_enc_v1:<salt>`). Тепер і текст нотатки, і прикріплений файл шифруються комбінованим ключем — розшифрувати їх без знання пароля математично неможливо навіть за наявності посилання та повного доступу до БД. Збережено зворотну сумісність для раніше створених нотаток.
-  - **Прокачано Адмін-панель (`/security`):**
-    1. **Інспектор активних нотаток + Екстрене знищення (`Force Burn`):** у вкладці `Overview` додано список активних непрочитаних нотаток (лише Zero-Knowledge метадані: ID, перегляди, TTL, наявність пароля/файлу) з кнопкою **«Примусово спалити»** (`adminForceBurnNoteAction`), яка миттєво видаляє запис із БД та зашифрований файл зі сховища `burnnote-files`.
-    2. **Швидка видача тарифу за Email (`adminGrantPlanByEmailAction`):** у вкладці `Users & Subscriptions` додано форму видачі `PRO` / `ENTERPRISE` / `FREE` на 30 або 365 днів просто за email-адресою користувача.
-    3. **Моніторинг крипто-інвойсів NOWPayments:** у вкладці `Users & Subscriptions` додано картки останніх 15 транзакцій із `payment_invoices` (статус `FINISHED` / `PENDING` / `EXPIRED`, сума USD, Order ID).
-    4. **Пошук по логах, очищення БД логів та Експорт аудиту (.JSON):** у вкладці `Security & Logs` додано живий пошук за IP/подією, кнопку експорту повного звіту безпеки у `.json` та очищення таблиці `security_logs` (`adminClearSecurityLogsAction`).
-    5. **Постійний реєстр заблокованих IP у Redis (`burnnote:blocked_ips_set`):** список заблокованих адміном IP тепер зберігається в Upstash Redis Set і не зникає після перезапуску Serverless-функцій.
-- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
-
----
-
-## [2026-11-19 22:18] — Task: Autonomous Self-Defense Shield (IPS), Anti-Screenshot Blur, Manual Invoice Approval & Vercel Cron
-
-- **Змінені файли:** `app/actions.ts`, `app/api/admin/auth/route.ts`, `app/n/[id]/page.tsx`, `components/SecurityTerminalClient.tsx`, `vercel.json`, `docs/PROJECT_STATE.md`
-- **Що зроблено:**
-  1. **Автономний самозахист сайту (`Autonomous Threat Shield / IPS` у `app/actions.ts` та `app/api/admin/auth/route.ts`):**
-     - **Авто-бан атакувальників на 24 години:** кожне перевищення Rate-Limit (`429`), блокування на підборі пароля до нотатки (`BRUTEFORCE_LOCKOUT`) або невдала спроба входу в адмінку нараховує IP-адресі штрафні бали (`burnnote:shield:strikes:<ip>`). При 3 порушеннях за 10 хвилин (або одразу при блокуванні на `/api/admin/auth`) IP автоматично відправляється в глобальний бан на 24 години (`burnnote:blocked_ip:<ip>` + `burnnote:blocked_ips_set`) та записується в `security_logs` (`AUTO_IP_BANNED`).
-     - **Автоматичний режим «Під атакою» (`Under-Attack Shield`):** система рахує глобальну інтенсивність атак по всьому сайту (`burnnote:shield:global_spikes`). Якщо за 5 хвилин стається $\ge 12$ спалахів атак (наприклад, розподілений ботнет із різних IP), сайт **сам автоматично вмикає захисний щит на 15 хвилин** (`burnnote:shield:auto_until`), обмежуючи анонімних гостей без акаунту до 3 нотаток/хв, тоді як авторизовані користувачі, PRO/Enterprise та читання нотаток працюють без жодних затримок.
-     - **Керування щитом в Адмінці (`adminSetDefenseShieldModeAction`):** у вкладці `Overview` додано панель керування режимами щита: `Авто (IPS)` / `Щит ON` / `Щит OFF`.
-  2. **Захист прочитаної нотатки від підглядання та скріншотів (`app/n/[id]/page.tsx`):**
-     - Щойно вікно браузера втрачає фокус (`blur`), вкладка згортається (`visibilitychange`) або натискається клавіша скріншоту (`PrintScreen` / `Cmd+Shift`), розшифрований текст нотатки автоматично маскується (`blur(9px)`), поки отримувач не клікне «Показати».
-  3. **Ручне підтвердження крипто-інвойсів з Адмінки (`adminApproveInvoiceAction`):**
-     - На картках незавершених інвойсів (`PENDING` / `CONFIRMING` / `EXPIRED`) у вкладці `Users & Subscriptions` додано кнопку **«Активувати вручну (+30д)»**, яка миттєво переводить інвойс у `finished` та активує тариф користувачу в `subscriptions` і `profiles`.
-  4. **Автоматичний щоденний Cron-очисник (`vercel.json`):**
-     - Додано розклад Vercel Cron (`0 3 * * *` → `/api/cron/cleanup`), який щоночі о 03:00 UTC автоматично очищує прострочені нотатки та залишкові зашифровані файли зі сховища `burnnote-files`.
+  - Повністю видалено список окремих активних нотаток (`activeNotesList`) та дію `adminForceBurnNoteAction` з адмін-панелі (`/security`) і серверної телеметрії (`getAdminTelemetryAction`). Адміністратор бачить виключно знеособлену агреговану статистику (загальну кількість створених/спалених нотаток) без жодного переліку чужих нотаток.
+  - Прибрано префікси ID нотаток (`[noteId.slice(0, 8)...]`) із записів у `security_logs` (`NOTE_CREATED`, `NOTE_CONSUMED`, `STORAGE_FILE_BURNED`, `BRUTEFORCE_ATTEMPT`), щоб у терміналі логів навіть часткові ідентифікатори чужих нотаток ніколи не світилися.
 - **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
 
 ---
