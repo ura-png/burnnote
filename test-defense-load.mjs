@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 
 const BASE_URL = 'http://127.0.0.1:3000';
-const SESSION_SECRET = 'burnnote_admin_secret_9f82a17c4b6e8201';
+const SESSION_SECRET = process.env.ADMIN_SECRET_KEY || 'test_placeholder_secret';
 
 function signSession(payload) {
   const jsonStr = JSON.stringify(payload);

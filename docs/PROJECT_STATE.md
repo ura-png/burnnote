@@ -79,6 +79,22 @@
 
 ---
 
+## [2026-11-19 16:43] — Task: Pre-Deploy Security & Release Audit (Variant 1)
+
+- **Змінені файли:** `test-advanced-exploits.mjs`, `test-defense-load.mjs`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Підтверджено застосування та LIVE-перевірку міграції `docs/migration_stage2.sql` у Supabase (4/4 PASS: `admin_audit_logs`, нові колонки `notes`, атомарна RPC `consume_note` із `FOR UPDATE` та `SMALLINT` cast)
+  - Проведено аудит `git status`, `git remote -v` (без вшитих токенів) та повне сканування на секрети у всіх нових комітах та тестових скриптах
+  - Видалено захардкоджений тестовий ключ із `test-advanced-exploits.mjs` та `test-defense-load.mjs` (замінено на `process.env.ADMIN_SECRET_KEY || 'test_placeholder_secret'`)
+  - Підготовлено автоматизований Post-Deploy Smoke & Security скрипт (`post-deploy-smoke.mjs`) та безпечні команди локального push через Git Credential Manager
+- **Поточний статус:** ✅ Pre-Deploy Ready — очікує локальний `git push origin main` від користувача та автодеплой Vercel
+- **Наступні кроки:**
+  1. Користувач виконує `git push origin main` локально (без передачі PAT у чат)
+  2. Перевірити ENV змінні у Vercel та дочекатися завершення деплою
+  3. Запустити Post-Deploy Smoke & Security Check на `https://burnnote-eta.vercel.app`
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |
