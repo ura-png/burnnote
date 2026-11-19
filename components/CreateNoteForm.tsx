@@ -902,21 +902,21 @@ export default function CreateNoteForm() {
                   </option>
                   <option value={48}>
                     {lang === 'uk'
-                      ? `48 годин${!isEnterprise ? ' (Бізнес)' : ''}`
+                      ? `48 годин${!isEnterprise ? ' (Enterprise)' : ''}`
                       : lang === 'pl'
-                      ? `48 godzin${!isEnterprise ? ' (Biznes)' : ''}`
+                      ? `48 godzin${!isEnterprise ? ' (Enterprise)' : ''}`
                       : lang === 'de'
-                      ? `48 Stunden${!isEnterprise ? ' (Business)' : ''}`
-                      : `48 hours${!isEnterprise ? ' (Business)' : ''}`}
+                      ? `48 Stunden${!isEnterprise ? ' (Enterprise)' : ''}`
+                      : `48 hours${!isEnterprise ? ' (Enterprise)' : ''}`}
                   </option>
                   <option value={72}>
                     {lang === 'uk'
-                      ? `72 години${!isEnterprise ? ' (Бізнес)' : ''}`
+                      ? `72 години${!isEnterprise ? ' (Enterprise)' : ''}`
                       : lang === 'pl'
-                      ? `72 godziny${!isEnterprise ? ' (Biznes)' : ''}`
+                      ? `72 godziny${!isEnterprise ? ' (Enterprise)' : ''}`
                       : lang === 'de'
-                      ? `72 Stunden${!isEnterprise ? ' (Business)' : ''}`
-                      : `72 hours${!isEnterprise ? ' (Business)' : ''}`}
+                      ? `72 Stunden${!isEnterprise ? ' (Enterprise)' : ''}`
+                      : `72 hours${!isEnterprise ? ' (Enterprise)' : ''}`}
                   </option>
                 </select>
               </div>
@@ -941,11 +941,7 @@ export default function CreateNoteForm() {
                   )}
                   {isPro && !isEnterprise && (
                     <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
-                      {lang === 'uk'
-                        ? 'Бізнес: 1–20'
-                        : lang === 'pl'
-                        ? 'Biznes: 1–20'
-                        : 'Business: 1–20'}
+                      Enterprise: 1–20
                     </span>
                   )}
                 </label>
@@ -966,26 +962,8 @@ export default function CreateNoteForm() {
                   <option value={2}>2 {!isPro ? t.form.proBadgeShort : ''}</option>
                   <option value={3}>3 {!isPro ? t.form.proBadgeShort : ''}</option>
                   <option value={5}>5 {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={10}>
-                    10{' '}
-                    {!isEnterprise
-                      ? lang === 'uk'
-                        ? '(Бізнес)'
-                        : lang === 'pl'
-                        ? '(Biznes)'
-                        : '(Business)'
-                      : ''}
-                  </option>
-                  <option value={20}>
-                    20{' '}
-                    {!isEnterprise
-                      ? lang === 'uk'
-                        ? '(Бізнес)'
-                        : lang === 'pl'
-                        ? '(Biznes)'
-                        : '(Business)'
-                      : ''}
-                  </option>
+                  <option value={10}>10 {!isEnterprise ? '(Enterprise)' : ''}</option>
+                  <option value={20}>20 {!isEnterprise ? '(Enterprise)' : ''}</option>
                 </select>
               </div>
 
