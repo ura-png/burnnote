@@ -58,35 +58,43 @@ export default function OAuthButtons({ nextPath = '/', onError }: OAuthButtonsPr
             />
           </svg>
         )}
-        <span>{lang === 'uk' ? 'Продовжити з Google' : 'Continue with Google'}</span>
+        <span>
+          {lang === 'uk'
+            ? 'Продовжити з Google'
+            : lang === 'pl'
+            ? 'Kontynuuj z Google'
+            : lang === 'de'
+            ? 'Mit Google fortfahren'
+            : 'Continue with Google'}
+        </span>
       </button>
 
-      {/* Apple OAuth (Wired to signInWithOAuth({ provider: 'apple' }), toggled by NEXT_PUBLIC_ENABLE_APPLE_AUTH) */}
-      <button
-        type="button"
-        disabled={!APPLE_AUTH_ENABLED || loadingProvider !== null}
-        onClick={() => APPLE_AUTH_ENABLED && handleOAuth('apple')}
-        title={
-          APPLE_AUTH_ENABLED
-            ? 'Continue with Apple'
-            : 'Enable NEXT_PUBLIC_ENABLE_APPLE_AUTH=true once Apple Developer ID is configured'
-        }
-        className="astryx-btn-secondary w-full h-10 px-4 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {loadingProvider === 'apple' ? (
-          <Loader2 className="w-4 h-4 animate-spin" />
-        ) : (
-          <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
-          </svg>
-        )}
-        <span>{lang === 'uk' ? 'Продовжити з Apple' : 'Continue with Apple'}</span>
-        {!APPLE_AUTH_ENABLED && (
-          <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--color-background-muted)] text-[var(--color-text-tertiary)]">
-            {lang === 'uk' ? 'Скоро' : 'Soon'}
+      {/* Apple OAuth (shown only when Apple Sign-In is enabled) */}
+      {APPLE_AUTH_ENABLED && (
+        <button
+          type="button"
+          disabled={loadingProvider !== null}
+          onClick={() => handleOAuth('apple')}
+          className="astryx-btn-secondary w-full h-10 px-4 text-sm disabled:opacity-60"
+        >
+          {loadingProvider === 'apple' ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+            </svg>
+          )}
+          <span>
+            {lang === 'uk'
+              ? 'Продовжити з Apple'
+              : lang === 'pl'
+              ? 'Kontynuuj z Apple'
+              : lang === 'de'
+              ? 'Mit Apple fortfahren'
+              : 'Continue with Apple'}
           </span>
-        )}
-      </button>
+        </button>
+      )}
     </div>
   );
 }

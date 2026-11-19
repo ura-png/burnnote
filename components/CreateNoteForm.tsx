@@ -869,7 +869,13 @@ export default function CreateNoteForm() {
                   </span>
                   {!isPro && (
                     <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
-                      PRO: 5m–24h
+                      {lang === 'uk'
+                        ? 'PRO: 5 хв – 24 год'
+                        : lang === 'pl'
+                        ? 'PRO: 5 min – 24 godz.'
+                        : lang === 'de'
+                        ? 'PRO: 5 Min. – 24 Std.'
+                        : 'PRO: 5m – 24h'}
                     </span>
                   )}
                 </label>
@@ -894,8 +900,24 @@ export default function CreateNoteForm() {
                   <option value={12}>
                     {t.form.ttl12h} {!isPro ? t.form.proBadgeShort : ''}
                   </option>
-                  <option value={48}>48h {!isEnterprise ? '(ENT)' : ''}</option>
-                  <option value={72}>72h {!isEnterprise ? '(ENT)' : ''}</option>
+                  <option value={48}>
+                    {lang === 'uk'
+                      ? `48 годин${!isEnterprise ? ' (Бізнес)' : ''}`
+                      : lang === 'pl'
+                      ? `48 godzin${!isEnterprise ? ' (Biznes)' : ''}`
+                      : lang === 'de'
+                      ? `48 Stunden${!isEnterprise ? ' (Business)' : ''}`
+                      : `48 hours${!isEnterprise ? ' (Business)' : ''}`}
+                  </option>
+                  <option value={72}>
+                    {lang === 'uk'
+                      ? `72 години${!isEnterprise ? ' (Бізнес)' : ''}`
+                      : lang === 'pl'
+                      ? `72 godziny${!isEnterprise ? ' (Biznes)' : ''}`
+                      : lang === 'de'
+                      ? `72 Stunden${!isEnterprise ? ' (Business)' : ''}`
+                      : `72 hours${!isEnterprise ? ' (Business)' : ''}`}
+                  </option>
                 </select>
               </div>
 
@@ -919,7 +941,11 @@ export default function CreateNoteForm() {
                   )}
                   {isPro && !isEnterprise && (
                     <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
-                      ENT: 1–20
+                      {lang === 'uk'
+                        ? 'Бізнес: 1–20'
+                        : lang === 'pl'
+                        ? 'Biznes: 1–20'
+                        : 'Business: 1–20'}
                     </span>
                   )}
                 </label>
@@ -935,13 +961,31 @@ export default function CreateNoteForm() {
                       ? '1 odczyt (samozniszczenie)'
                       : lang === 'de'
                       ? '1 Aufruf (sofort löschen)'
-                      : '1 view (burn on read)'}
+                      : '1 view (self-destruct)'}
                   </option>
                   <option value={2}>2 {!isPro ? t.form.proBadgeShort : ''}</option>
                   <option value={3}>3 {!isPro ? t.form.proBadgeShort : ''}</option>
                   <option value={5}>5 {!isPro ? t.form.proBadgeShort : ''}</option>
-                  <option value={10}>10 {!isEnterprise ? '(ENT)' : ''}</option>
-                  <option value={20}>20 {!isEnterprise ? '(ENT)' : ''}</option>
+                  <option value={10}>
+                    10{' '}
+                    {!isEnterprise
+                      ? lang === 'uk'
+                        ? '(Бізнес)'
+                        : lang === 'pl'
+                        ? '(Biznes)'
+                        : '(Business)'
+                      : ''}
+                  </option>
+                  <option value={20}>
+                    20{' '}
+                    {!isEnterprise
+                      ? lang === 'uk'
+                        ? '(Бізнес)'
+                        : lang === 'pl'
+                        ? '(Biznes)'
+                        : '(Business)'
+                      : ''}
+                  </option>
                 </select>
               </div>
 
@@ -954,7 +998,13 @@ export default function CreateNoteForm() {
                   </span>
                   {!isPro && (
                     <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
-                      PRO: 1m–1h
+                      {lang === 'uk'
+                        ? 'PRO: 1 хв – 1 год'
+                        : lang === 'pl'
+                        ? 'PRO: 1 min – 1 godz.'
+                        : lang === 'de'
+                        ? 'PRO: 1 Min. – 1 Std.'
+                        : 'PRO: 1m – 1h'}
                     </span>
                   )}
                 </label>
