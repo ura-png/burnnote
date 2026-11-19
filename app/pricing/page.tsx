@@ -361,7 +361,7 @@ function PricingContent() {
       )}
 
       {/* Pricing Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
         {/* 1. FREE PLAN */}
         <div className="astryx-surface p-6 sm:p-7 flex flex-col justify-between space-y-6">
           <div className="space-y-5">

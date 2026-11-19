@@ -556,10 +556,9 @@ export default function CreateNoteForm() {
             filter: isPrivacyMasked ? 'blur(7px)' : 'none',
             userSelect: isPrivacyMasked ? 'none' : 'auto',
           }}
-          className={`w-full bg-transparent px-5 sm:px-6 py-5 pb-11 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none resize-y leading-relaxed min-h-[230px] transition-all ${
+          className={`w-full bg-transparent px-4 sm:px-6 py-4 sm:py-5 pb-11 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none resize-y leading-relaxed min-h-[190px] sm:min-h-[230px] transition-all ${
             isCodeSnippet ? 'font-mono tracking-tight' : 'font-mono'
           }`}
-          autoFocus
         />
 
         {/* Privacy Mask Overlay */}
@@ -753,11 +752,11 @@ export default function CreateNoteForm() {
           </button>
         </div>
 
-        {/* Right: Signature Astryx Solid Pill CTA */}
+        {/* Right: Signature Astryx Solid Pill CTA (full-width on phones, right-aligned on tablet/desktop) */}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="ml-auto astryx-btn-primary h-10 px-5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full sm:w-auto sm:ml-auto astryx-btn-primary h-11 sm:h-10 px-5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isSubmitting ? (
             <>

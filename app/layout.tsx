@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Figtree, Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import Navbar from '@/components/Navbar';
@@ -36,6 +36,13 @@ const jetbrainsMono = JetBrains_Mono({
   variable: '--font-jetbrains-mono',
   display: 'swap',
 });
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: 'cover',
+};
 
 export const metadata: Metadata = {
   title: 'BurnNote — Ephemeral Zero-Knowledge Secrets & .env Sharing for Developers',
@@ -85,7 +92,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-[var(--color-background-body)] text-[var(--color-text-primary)] font-sans antialiased flex flex-col">
+      <body className="min-h-screen min-h-[100dvh] bg-[var(--color-background-body)] text-[var(--color-text-primary)] font-sans antialiased flex flex-col">
         <ThemeProvider>
           <LanguageProvider>
             <AuthProvider>
@@ -96,7 +103,7 @@ export default function RootLayout({
                 <Navbar />
 
                 {/* Main Application Container */}
-                <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14">
+                <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-10 lg:py-14">
                   {children}
                 </main>
 

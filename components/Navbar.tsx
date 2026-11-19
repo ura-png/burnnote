@@ -46,17 +46,17 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-[var(--color-border)] bg-[var(--color-background-body)]/95 backdrop-blur-sm transition-colors">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Brand Wordmark + Primary Nav */}
-        <div className="flex items-center gap-6 min-w-0">
+        <div className="flex items-center gap-4 sm:gap-6 min-w-0">
           <Link
             href="/"
-            className="flex items-center gap-2.5 group shrink-0"
+            className="flex items-center gap-2 sm:gap-2.5 group shrink-0"
           >
             <div className="w-8 h-8 rounded-[10px] bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center transition-transform duration-150 group-hover:scale-[1.03]">
               <Flame className="w-4 h-4" />
             </div>
-            <span className="font-semibold text-[15px] tracking-[-0.02em] text-[var(--color-text-primary)]">
+            <span className="hidden min-[360px]:inline font-semibold text-[15px] tracking-[-0.02em] text-[var(--color-text-primary)]">
               BurnNote
             </span>
           </Link>
@@ -84,7 +84,7 @@ export default function Navbar() {
         </div>
 
         {/* Center/Right Utilities */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Command Palette Trigger (Astryx Search Pill) */}
           <button
             type="button"

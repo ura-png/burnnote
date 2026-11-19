@@ -155,7 +155,20 @@ html[data-theme='dark'] {
     color: var(--color-text-primary);
     font-family: var(--font-family-body);
     overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  button, a, input, select, textarea, label {
+    touch-action: manipulation;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form focus while keeping desktop typography crisp */
+  @media (max-width: 639px) {
+    input, textarea, select {
+      font-size: 16px !important;
+    }
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -386,4 +399,13 @@ html[data-theme='dark'] {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-tertiary);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

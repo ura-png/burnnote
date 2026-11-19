@@ -70,11 +70,11 @@ export default function SecurityTerminalClient() {
     supabaseHealth: { status: 'ONLINE', latencyMs: 0 },
     redisHealth: { status: 'ARMORED', latencyMs: 0 },
     usersTelemetry: {
-      totalUsers: 148,
-      proUsers: 23,
-      enterpriseUsers: 5,
-      freeUsers: 120,
-      estimatedMrrUsd: 239.72,
+      totalUsers: 0,
+      proUsers: 0,
+      enterpriseUsers: 0,
+      freeUsers: 0,
+      estimatedMrrUsd: 0,
       recentSubscribers: [],
     },
     systemHealth: {
@@ -317,8 +317,8 @@ export default function SecurityTerminalClient() {
         </div>
       </div>
 
-      {/* Segmented Navigation Tabs */}
-      <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)]">
+      {/* Segmented Navigation Tabs (horizontally scrollable on phones) */}
+      <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] overflow-x-auto no-scrollbar max-w-full">
         {[
           { id: 'OVERVIEW' as const, label: t.admin.tabOverview, icon: BarChart3 },
           { id: 'LOGS' as const, label: `${t.admin.tabLogs} (${logs.length})`, icon: Layers },
@@ -331,7 +331,7 @@ export default function SecurityTerminalClient() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs transition-all ${
+              className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full text-xs transition-all ${
                 isActive
                   ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'

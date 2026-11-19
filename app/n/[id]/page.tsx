@@ -786,7 +786,7 @@ export default function ViewNotePage() {
               <button
                 onClick={handleDownloadFile}
                 disabled={isDownloadingFile || (attachedFile.storage === 'supabase' && fileBurnedInStorage)}
-                className="astryx-btn-primary h-9 px-4 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                className="astryx-btn-primary w-full sm:w-auto h-10 sm:h-9 px-4 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>
@@ -840,9 +840,9 @@ export default function ViewNotePage() {
           </div>
 
           <div className="space-y-1.5">
-            <h2 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
+            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
               {t.view.error404Title}
-            </h2>
+            </h1>
             <p className="text-sm text-[var(--color-text-secondary)] max-w-md mx-auto leading-relaxed">
               {errorMessage || t.view.error404Desc}
             </p>
