@@ -38,6 +38,66 @@ export default function Navbar() {
   }, [pathname]);
 
   useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
+
+  const mobileLabels = {
+    create:
+      lang === 'uk'
+        ? 'Створити'
+        : lang === 'pl'
+        ? 'Utwórz'
+        : lang === 'de'
+        ? 'Erstellen'
+        : 'Create',
+    requestShort:
+      lang === 'uk'
+        ? 'Запит'
+        : lang === 'pl'
+        ? 'Poproś'
+        : lang === 'de'
+        ? 'Anfragen'
+        : 'Request',
+    requestFull:
+      lang === 'uk'
+        ? 'Запросити секрет'
+        : lang === 'pl'
+        ? 'Poproś o sekret'
+        : lang === 'de'
+        ? 'Geheimnis anfragen'
+        : 'Request Secret',
+    securityShort:
+      lang === 'uk'
+        ? 'Безпека'
+        : lang === 'pl'
+        ? 'Bezpieczeństwo'
+        : lang === 'de'
+        ? 'Sicherheit'
+        : 'Security',
+    language:
+      lang === 'uk'
+        ? 'Мова'
+        : lang === 'pl'
+        ? 'Język'
+        : lang === 'de'
+        ? 'Sprache'
+        : 'Language',
+    menu:
+      lang === 'uk'
+        ? 'Меню'
+        : lang === 'pl'
+        ? 'Menu'
+        : lang === 'de'
+        ? 'Menü'
+        : 'Menu',
+  };
+
+  useEffect(() => {
     let active = true;
     fetch('/api/admin/auth', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { authenticated: false }))
@@ -66,7 +126,7 @@ export default function Navbar() {
             <div className="w-8 h-8 rounded-[10px] bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center transition-transform duration-150 group-hover:scale-[1.03]">
               <Flame className="w-4 h-4" />
             </div>
-            <span className="hidden min-[360px]:inline font-semibold text-[15px] tracking-[-0.02em] text-[var(--color-text-primary)]">
+            <span className="font-semibold text-[15px] tracking-[-0.02em] text-[var(--color-text-primary)]">
               BurnNote
             </span>
           </Link>
@@ -168,13 +228,18 @@ export default function Navbar() {
             <LanguageSwitcher />
           </div>
 
-          {/* Mobile Drawer Trigger (replaces cramped mobile links) */}
+          {/* Mobile Drawer Trigger (More options, Search & Language) */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="md:hidden w-9 h-9 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
-            title="Меню"
-            aria-label="Toggle mobile menu"
+            className={`md:hidden h-9 w-9 rounded-full border flex items-center justify-center transition-colors ${
+              mobileMenuOpen
+                ? 'border-[var(--color-border-emphasized)] bg-[var(--color-background-surface)] text-[var(--color-text-primary)]'
+                : 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
+            }`}
+            title={mobileLabels.menu}
+            aria-label={mobileLabels.menu}
+            aria-expanded={mobileMenuOpen}
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
@@ -214,59 +279,125 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Clean Mobile Dropdown Menu (< 768px) */}
+      {/* Compact Mobile Quick-Nav Strip (< 768px) — primary sections stay 1-tap visible */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="md:hidden border-t border-[var(--color-border)]/70 bg-[var(--color-background-body)]/95 px-3 py-1.5 flex items-center gap-1 overflow-x-auto"
+      >
+        <Link
+          href="/"
+          className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+            pathname === '/'
+              ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+          }`}
+        >
+          {mobileLabels.create}
+        </Link>
+        <Link
+          href="/request"
+          className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+            pathname === '/request'
+              ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+          }`}
+        >
+          {mobileLabels.requestShort}
+        </Link>
+        <Link
+          href="/pricing"
+          className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+            pathname === '/pricing'
+              ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+          }`}
+        >
+          {t.nav.pricing}
+        </Link>
+        <button
+          type="button"
+          onClick={openSecurityArch}
+          className="shrink-0 px-3 py-1 rounded-full text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+        >
+          {mobileLabels.securityShort}
+        </button>
+      </nav>
+
+      {/* Clean Mobile Dropdown Menu (< 768px) with click-outside backdrop */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-[var(--color-border)] bg-[var(--color-background-surface)] px-4 py-3 space-y-2 shadow-sm">
-          <Link
-            href="/request"
+        <>
+          <div
+            aria-hidden="true"
             onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]"
-          >
-            <Send className="w-4 h-4 text-[var(--color-text-secondary)]" />
-            <span>
-              {lang === 'uk'
-                ? 'Запросити секрет'
-                : lang === 'pl'
-                ? 'Poproś o sekret'
-                : lang === 'de'
-                ? 'Geheimnis anfragen'
-                : 'Request Secret'}
-            </span>
-          </Link>
-          <Link
-            href="/pricing"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]"
-          >
-            <CreditCard className="w-4 h-4 text-[var(--color-text-secondary)]" />
-            <span>{t.nav.pricing}</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              openSecurityArch();
-            }}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] text-left"
-          >
-            <ShieldCheck className="w-4 h-4 text-[var(--color-text-secondary)]" />
-            <span>{t.nav.cipherBadge}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              toggleCommandPalette();
-            }}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] text-left"
-          >
-            <Search className="w-4 h-4 text-[var(--color-text-secondary)]" />
-            <span>{t.nav.commandPaletteBtn}</span>
-          </button>
-          <div className="pt-2 border-t border-[var(--color-border)] sm:hidden">
-            <LanguageSwitcher />
+            className="md:hidden fixed inset-0 top-[96px] z-30 bg-black/25 backdrop-blur-[1px]"
+          />
+          <div className="md:hidden relative z-40 border-t border-[var(--color-border)] bg-[var(--color-background-surface)] px-4 py-3 space-y-1.5 shadow-lg">
+            <Link
+              href="/"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm transition-colors ${
+                pathname === '/'
+                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+                  : 'font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
+              }`}
+            >
+              <Flame className="w-4 h-4 text-[var(--color-text-secondary)]" />
+              <span>{mobileLabels.create}</span>
+            </Link>
+            <Link
+              href="/request"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm transition-colors ${
+                pathname === '/request'
+                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+                  : 'font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
+              }`}
+            >
+              <Send className="w-4 h-4 text-[var(--color-text-secondary)]" />
+              <span>{mobileLabels.requestFull}</span>
+            </Link>
+            <Link
+              href="/pricing"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm transition-colors ${
+                pathname === '/pricing'
+                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+                  : 'font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
+              }`}
+            >
+              <CreditCard className="w-4 h-4 text-[var(--color-text-secondary)]" />
+              <span>{t.nav.pricing}</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openSecurityArch();
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] text-left"
+            >
+              <ShieldCheck className="w-4 h-4 text-[var(--color-text-secondary)]" />
+              <span>{t.nav.cipherBadge}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                toggleCommandPalette();
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] text-left"
+            >
+              <Search className="w-4 h-4 text-[var(--color-text-secondary)]" />
+              <span>{t.nav.commandPaletteBtn}</span>
+            </button>
+            <div className="pt-2.5 mt-1 border-t border-[var(--color-border)] sm:hidden flex items-center justify-between gap-3 px-1">
+              <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+                {mobileLabels.language}
+              </span>
+              <LanguageSwitcher />
+            </div>
           </div>
-        </div>
+        </>
       )}
     </header>
   );
