@@ -52,7 +52,7 @@ export default function CreatedNoteModal({
   const { t, lang } = useLanguage();
   const [copied, setCopied] = useState(false);
   const [showQR, setShowQR] = useState(false);
-  const [isKeyRevealed, setIsKeyRevealed] = useState(false);
+  const [isKeyRevealed, setIsKeyRevealed] = useState(true);
 
   // Auto-clear clipboard in 30s state
   const [autoClearEnabled, setAutoClearEnabled] = useState(true);

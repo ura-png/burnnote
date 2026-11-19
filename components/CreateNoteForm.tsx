@@ -32,12 +32,12 @@ import {
   inspectFileSecurity,
   sanitizeAttachmentFilename,
 } from '@/lib/security-and-crypto';
-import { createBurnNoteAction } from '@/app/actions';
+import { createBurnNoteAction, acceptTermsAction } from '@/app/actions';
 import { formatBytes } from '@/lib/utils';
 import CreatedNoteModal from './CreatedNoteModal';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
-import { useModals } from '@/context/ModalContext';
+import { useModals, TERMS_STORAGE_KEY } from '@/context/ModalContext';
 
 export default function CreateNoteForm() {
   const router = useRouter();
@@ -410,7 +410,7 @@ export default function CreateNoteForm() {
 
       setEncryptionStatus(t.form.statusSending);
 
-      const response = await createBurnNoteAction({
+      let response = await createBurnNoteAction({
         ciphertext,
         maxViews: Number(maxViews),
         expiresInHours: Number(expiresInHours),
@@ -420,6 +420,29 @@ export default function CreateNoteForm() {
         preAllocatedNoteId: storageNoteId,
         uploadProofToken,
       });
+
+      // If user already accepted Terms in localStorage but the HttpOnly cookie wasn't synced yet,
+      // silently sync the server cookie and retry once without annoying them with the modal again.
+      if (!response.success && (response as any).termsRequired) {
+        let acceptedLocally = false;
+        try {
+          acceptedLocally = localStorage.getItem(TERMS_STORAGE_KEY) === 'true';
+        } catch {}
+
+        if (acceptedLocally) {
+          await acceptTermsAction().catch(() => {});
+          response = await createBurnNoteAction({
+            ciphertext,
+            maxViews: Number(maxViews),
+            expiresInHours: Number(expiresInHours),
+            passwordHash,
+            filePath: storageFilePath,
+            fileSizeBytes: storageFileSizeBytes,
+            preAllocatedNoteId: storageNoteId,
+            uploadProofToken,
+          });
+        }
+      }
 
       if (!response.success || !response.noteId) {
         if ((response as any).termsRequired) {

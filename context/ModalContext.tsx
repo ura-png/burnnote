@@ -53,12 +53,14 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     setIsTermsOpen(false);
   }, [isTermsGate]);
 
-  const acceptTermsGate = useCallback(() => {
+  const acceptTermsGate = useCallback(async () => {
     try {
       localStorage.setItem(TERMS_STORAGE_KEY, 'true');
     } catch {}
-    // Set HMAC-signed HttpOnly cookie on server (Terms Gate — Spec Section 7)
-    acceptTermsAction().catch(() => {});
+    // Wait for HMAC-signed HttpOnly cookie on server so immediate note creation never re-triggers the gate
+    try {
+      await acceptTermsAction();
+    } catch {}
     setIsTermsGate(false);
     setIsTermsOpen(false);
   }, []);

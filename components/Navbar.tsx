@@ -12,6 +12,11 @@ import {
   Search,
   Sun,
   Moon,
+  Menu,
+  X,
+  Send,
+  ShieldCheck,
+  CreditCard,
 } from 'lucide-react';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLanguage } from '@/context/LanguageContext';
@@ -26,6 +31,11 @@ export default function Navbar() {
   const { toggleCommandPalette, openSecurityArch } = useModals();
   const { theme, toggleTheme } = useTheme();
   const [isAdmin, setIsAdmin] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     let active = true;
@@ -141,18 +151,7 @@ export default function Navbar() {
             </Link>
           )}
 
-          {/* Mobile Pricing Link */}
-          <Link
-            href="/pricing"
-            className={`md:hidden px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-              pathname === '/pricing'
-                ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
-                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-            }`}
-          >
-            {t.nav.pricing}
-          </Link>
-
+          {/* Mobile Pricing Link — removed from cramped top bar and moved into clean Mobile Drawer */}
           {/* Theme Toggle (Astryx Light / Dark) */}
           <button
             type="button"
@@ -169,15 +168,15 @@ export default function Navbar() {
             <LanguageSwitcher />
           </div>
 
-          {/* Mobile Command Palette Trigger */}
+          {/* Mobile Drawer Trigger (replaces cramped mobile links) */}
           <button
             type="button"
-            onClick={toggleCommandPalette}
-            className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
-            title="Command Palette"
-            aria-label="Open Command Palette"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="md:hidden w-9 h-9 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+            title="Меню"
+            aria-label="Toggle mobile menu"
           >
-            <Search className="w-4 h-4" />
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
 
           {/* User Auth / Account Pill */}
@@ -207,13 +206,68 @@ export default function Navbar() {
           ) : (
             <button
               onClick={() => openAuthModal('login')}
-              className="astryx-btn-primary h-9 px-4 text-xs"
+              className="astryx-btn-primary h-9 px-3.5 sm:px-4 text-xs"
             >
               <span>{t.nav.signIn}</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* Clean Mobile Dropdown Menu (< 768px) */}
+      {mobileMenuOpen && (
+        <div className="md:hidden border-t border-[var(--color-border)] bg-[var(--color-background-surface)] px-4 py-3 space-y-2 shadow-sm">
+          <Link
+            href="/request"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]"
+          >
+            <Send className="w-4 h-4 text-[var(--color-text-secondary)]" />
+            <span>
+              {lang === 'uk'
+                ? 'Запросити секрет'
+                : lang === 'pl'
+                ? 'Poproś o sekret'
+                : lang === 'de'
+                ? 'Geheimnis anfragen'
+                : 'Request Secret'}
+            </span>
+          </Link>
+          <Link
+            href="/pricing"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]"
+          >
+            <CreditCard className="w-4 h-4 text-[var(--color-text-secondary)]" />
+            <span>{t.nav.pricing}</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              openSecurityArch();
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] text-left"
+          >
+            <ShieldCheck className="w-4 h-4 text-[var(--color-text-secondary)]" />
+            <span>{t.nav.cipherBadge}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              toggleCommandPalette();
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] text-left"
+          >
+            <Search className="w-4 h-4 text-[var(--color-text-secondary)]" />
+            <span>{t.nav.commandPaletteBtn}</span>
+          </button>
+          <div className="pt-2 border-t border-[var(--color-border)] sm:hidden">
+            <LanguageSwitcher />
+          </div>
+        </div>
+      )}
     </header>
   );
 }
