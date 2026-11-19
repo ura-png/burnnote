@@ -222,11 +222,9 @@
     - `docs/migration_stage5_storage.sql`: збільшено `file_size_limit` бакета `burnnote-files` з `262144000` до `262200000` для врахування `BNF3` оверхеду на рівно 250 MB файлах
     - `app/actions.ts`: `getAdminTelemetryAction` переведено на `public.profiles` + `public.subscriptions` без фейкових захардкоджених юзерів (`148`); `adminUpdateUserPlanAction` оновлено на першочерговий запис у `subscriptions` та `profiles` без залежності від legacy `public.users`
     - `app/api/billing/checkout/route.ts`: `getAppBaseUrl` тепер лишає `success_url` / `cancel_url` на `localhost` / `127.0.0.1` під час локальної розробки (зберігаючи `NEXT_PUBLIC_APP_URL` для `ipn_callback_url`)
-- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, live smoke checks на `http://localhost:3000` PASS; зміни ще НЕ запушені в GitHub/Vercel)
+- **Поточний статус:** ✅ Production Deployed & LIVE E2E Verified (`https://burnnote-eta.vercel.app`, commit `67ca58d` — 25/25 routes, E2E #1 Storage BNF3 Upload/Download/Burn PASS, E2E #2 NOWPayments Checkout/IPN/Idempotency PASS)
 - **Наступні кроки:**
-  1. Застосувати оновлений `file_size_limit = 262200000` у Supabase Storage (через SQL Editor з `docs/migration_stage5_storage.sql`)
-  2. Налаштувати Vercel ENV (`NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET`, `NEXT_PUBLIC_APP_URL`, `ADMIN_SECRET_KEY`, `ADMIN_TOTP_SECRET`, `ADMIN_ALLOWED_IPS`) та виконати `git push origin main` після окремої команди
-  3. Провести 2 живі E2E-тести на продакшні: завантаження/спалювання файлу у `burnnote-files` та повний цикл NOWPayments інвойс → IPN вебхук → активація тарифу
+  1. У Vercel → Environment Variables звірити значення `NOWPAYMENTS_IPN_SECRET`, щоб воно на 100% збігалося з 32-символьним IPN Secret у NOWPayments (`oCyE.../gC3` з `.env.local`, без зайвих пробілів/лапок) і за потреби натиснути Redeploy
 
 ---
 
