@@ -84,7 +84,7 @@
 | Компонент | Статус | Версія/Деталі |
 |-----------|--------|---------------|
 | Next.js | ✅ | 14.2.35 (`next build` PASS — 11 routes) |
-| Supabase | ✅ | Підключено (SQL міграція готова в `docs/migration_stage2.sql`) |
+| Supabase | ✅ | Міграція `migration_stage2.sql` застосована і перевірена LIVE (`admin_audit_logs` + `notes` + атомарна RPC `consume_note` `FOR UPDATE`) |
 | Upstash Redis | ✅ | Tiered Rate Limits (15/60/180 create, 20 consume, 10 serial probe) + IP Blocklist |
 | Terms Gate | ✅ | Серверна перевірка через підписаний HttpOnly cookie `burnnote_terms_accepted` |
 | Crypto Format | ✅ | AES-256-GCM `v3:<iv>:<cipher>` + PBKDF2-SHA256 `600,000` iter + per-note salt |

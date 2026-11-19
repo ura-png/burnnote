@@ -65,7 +65,7 @@ BEGIN
             note_rec.file_path,
             note_rec.password_hash,
             (note_rec.views_count + 1)::SMALLINT,
-            note_rec.max_views,
+            note_rec.max_views::SMALLINT,
             'BURNED'::TEXT;
     ELSE
         -- Increment view count (not last view — multi-view Enterprise notes)
@@ -78,7 +78,7 @@ BEGIN
             note_rec.file_path,
             note_rec.password_hash,
             (note_rec.views_count + 1)::SMALLINT,
-            note_rec.max_views,
+            note_rec.max_views::SMALLINT,
             'READ'::TEXT;
     END IF;
 END;
