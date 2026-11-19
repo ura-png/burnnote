@@ -23,9 +23,13 @@ function extractClientIp(req: NextRequest): string {
 }
 
 function getAppBaseUrl(req: NextRequest): string {
+  return req.nextUrl.origin.replace(/\/+$/, '');
+}
+
+function getIpnBaseUrl(req: NextRequest): string {
   const origin = req.nextUrl.origin.replace(/\/+$/, '');
   const hostname = req.nextUrl.hostname.toLowerCase();
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+  if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
     return origin;
   }
   const configured = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
@@ -33,14 +37,6 @@ function getAppBaseUrl(req: NextRequest): string {
     return configured;
   }
   return origin;
-}
-
-function getIpnBaseUrl(req: NextRequest): string {
-  const configured = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
-  if (configured && (configured.startsWith('https://') || configured.startsWith('http://'))) {
-    return configured;
-  }
-  return req.nextUrl.origin.replace(/\/+$/, '');
 }
 
 export async function POST(req: NextRequest) {

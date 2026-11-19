@@ -13,16 +13,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function getAppBaseUrl(req: NextRequest): string {
-  const origin = req.nextUrl.origin.replace(/\/+$/, '');
-  const hostname = req.nextUrl.hostname.toLowerCase();
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return origin;
-  }
-  const configured = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
-  if (configured && (configured.startsWith('https://') || configured.startsWith('http://'))) {
-    return configured;
-  }
-  return origin;
+  // Always redirect back to the exact origin the user authenticated on (supports burnnote-vault.vercel.app, burnnote-eta.vercel.app, localhost)
+  return req.nextUrl.origin.replace(/\/+$/, '');
 }
 
 /**
