@@ -38,10 +38,13 @@ import {
   adminBlockIpAction,
   adminUnblockIpAction,
   adminCleanupExpiredAction,
+  adminForceBurnNoteAction,
+  adminGrantPlanByEmailAction,
+  adminClearSecurityLogsAction,
   type AdminTelemetry,
 } from '@/app/actions';
-import { type PlanType } from '@/lib/auth-and-subscription';
-import { formatBytes } from '@/lib/utils';
+import { type PlanType, type BillingCycle } from '@/lib/auth-and-subscription';
+import { formatBytes, formatTimeRemaining } from '@/lib/utils';
 import TerminalLogViewer, { type SecurityLog } from '@/components/TerminalLogViewer';
 import { useLanguage } from '@/context/LanguageContext';
 
@@ -57,6 +60,11 @@ export default function SecurityTerminalClient() {
   const [manualBlockIp, setManualBlockIp] = useState<string>('');
   const [adminActionNotice, setAdminActionNotice] = useState<string | null>(null);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
+  const [grantEmail, setGrantEmail] = useState<string>('');
+  const [grantPlan, setGrantPlan] = useState<PlanType>('PRO');
+  const [grantCycle, setGrantCycle] = useState<BillingCycle>('MONTHLY');
+  const [isGrantingByEmail, setIsGrantingByEmail] = useState<boolean>(false);
+  const [burningNoteId, setBurningNoteId] = useState<string | null>(null);
 
   const [telemetry, setTelemetry] = useState<AdminTelemetry>({
     activeNotes: 0,
@@ -150,14 +158,83 @@ export default function SecurityTerminalClient() {
     const res = await adminCleanupExpiredAction();
     if (res.success) {
       setAdminActionNotice(
-        `Storage cleanup complete: ${res.purgedNotes || 0} expired notes, ${
+        `Очищення сховища завершено: ${res.purgedNotes || 0} прострочених нотаток, ${
           res.deletedExpiredFiles || 0
-        } expired blobs, ${res.deletedOrphanFiles || 0} orphaned blobs removed.`
+        } файлів, ${res.deletedOrphanFiles || 0} залишкових блобів видалено.`
       );
       await fetchTelemetry();
     } else {
       setAdminActionNotice(res.error || 'Storage cleanup failed.');
     }
+  };
+
+  const handleForceBurnNote = async (noteId: string) => {
+    setBurningNoteId(noteId);
+    setAdminActionNotice(null);
+    try {
+      const res = await adminForceBurnNoteAction(noteId);
+      if (res.success) {
+        setAdminActionNotice(`Нотатку ${noteId.slice(0, 10)}... примусово знищено разом із зашифрованим файлом.`);
+        await fetchTelemetry();
+      } else {
+        setAdminActionNotice(res.error || 'Не вдалося знищити нотатку.');
+      }
+    } finally {
+      setBurningNoteId(null);
+    }
+  };
+
+  const handleGrantByEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!grantEmail.trim()) return;
+    setIsGrantingByEmail(true);
+    setAdminActionNotice(null);
+    try {
+      const res = await adminGrantPlanByEmailAction({
+        email: grantEmail.trim(),
+        plan: grantPlan,
+        billingCycle: grantCycle,
+      });
+      if (res.success) {
+        setAdminActionNotice(
+          `Тариф ${grantPlan} (${grantCycle}) успішно видано для ${grantEmail.trim()}!`
+        );
+        setGrantEmail('');
+        await fetchTelemetry();
+      } else {
+        setAdminActionNotice(res.error || 'Помилка видачі тарифу.');
+      }
+    } finally {
+      setIsGrantingByEmail(false);
+    }
+  };
+
+  const handleExportLogsJson = () => {
+    const dataStr = JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        telemetrySummary: {
+          activeNotes: telemetry.activeNotes,
+          burnedNotes: telemetry.burnedNotes,
+          rateLimitHits: telemetry.rateLimitHits,
+          bruteforceHits: telemetry.bruteforceHits,
+          blockedIps: telemetry.blockedIps || [],
+        },
+        securityLogs: logs,
+        adminAuditLogs: telemetry.recentAuditLogs || [],
+      },
+      null,
+      2
+    );
+    const blob = new Blob([dataStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `burnnote-security-audit-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   useEffect(() => {
@@ -225,8 +302,10 @@ export default function SecurityTerminalClient() {
     };
   }, []);
 
-  const handleClearLogs = () => {
+  const handleClearLogs = async () => {
     setLogs([]);
+    await adminClearSecurityLogsAction();
+    await fetchTelemetry();
   };
 
   const handleLogout = async () => {
@@ -531,12 +610,114 @@ export default function SecurityTerminalClient() {
               </p>
             </div>
           </div>
+
+          {/* Active Notes Metadata Inspector & Emergency Force-Burn (Zero-Knowledge Compliant) */}
+          <div className="astryx-surface p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                <Flame className="w-4 h-4 text-[var(--color-error)]" />
+                <span>Активні зашифровані нотатки (Zero-Knowledge Метадані)</span>
+              </h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCleanupStorage}
+                  className="astryx-btn-secondary h-8 px-3 text-xs"
+                >
+                  Очистити прострочені
+                </button>
+              </div>
+            </div>
+
+            {adminActionNotice && (
+              <div className="p-3 rounded-[10px] astryx-badge-success text-xs font-medium">
+                {adminActionNotice}
+              </div>
+            )}
+
+            {!telemetry.activeNotesList || telemetry.activeNotesList.length === 0 ? (
+              <div className="astryx-panel p-5 text-center text-xs text-[var(--color-text-tertiary)]">
+                Наразі в базі немає активних непрочитаних нотаток.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {telemetry.activeNotesList.map((note) => {
+                  const msRemaining = new Date(note.expiresAt).getTime() - Date.now();
+                  return (
+                    <div
+                      key={note.id}
+                      className="astryx-panel p-3.5 flex flex-col justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <code className="font-mono font-semibold text-[var(--color-text-primary)]">
+                            {note.id.slice(0, 12)}...
+                          </code>
+                          <span className="px-2 py-0.5 rounded-full astryx-badge text-[10px] font-mono">
+                            {note.viewsCount}/{note.maxViews} views
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {note.hasPassword && (
+                            <span className="px-2 py-0.5 rounded-full astryx-badge-success text-[10px] font-medium">
+                              Dual-Key Password
+                            </span>
+                          )}
+                          {note.hasFile && (
+                            <span className="px-2 py-0.5 rounded-full astryx-badge-brand text-[10px] font-medium">
+                              File {note.fileSizeBytes ? `(${formatBytes(note.fileSizeBytes)})` : ''}
+                            </span>
+                          )}
+                          <span className="text-[11px] font-mono text-[var(--color-text-tertiary)] ml-auto">
+                            TTL: {msRemaining > 0 ? formatTimeRemaining(msRemaining) : 'Expired'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border)]">
+                        <span className="text-[10px] text-[var(--color-text-tertiary)] font-mono">
+                          {new Date(note.createdAt).toLocaleTimeString('uk-UA', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={burningNoteId === note.id}
+                          onClick={() => handleForceBurnNote(note.id)}
+                          className="astryx-btn-danger h-7 px-3 text-[11px] disabled:opacity-50"
+                        >
+                          <Flame className="w-3 h-3" />
+                          <span>{burningNoteId === note.id ? 'Спалення...' : 'Примусово спалити'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {/* TAB 2: LOGS */}
       {activeTab === 'LOGS' && (
-        <TerminalLogViewer logs={logs} isConnected={isConnected} onClear={handleClearLogs} />
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--color-text-secondary)]">
+              Події безпеки в реальному часі (Supabase Realtime + Upstash Rate-Limiter)
+            </span>
+            <button
+              type="button"
+              onClick={handleExportLogsJson}
+              className="astryx-btn-secondary h-8 px-3.5 text-xs"
+            >
+              Експортувати аудит (.JSON)
+            </button>
+          </div>
+          <TerminalLogViewer logs={logs} isConnected={isConnected} onClear={handleClearLogs} />
+        </div>
       )}
 
       {/* TAB 3: USERS & SUBSCRIPTIONS */}
@@ -549,6 +730,59 @@ export default function SecurityTerminalClient() {
                 'User identity and billing metadata are strictly segregated from encrypted payloads. The server cannot associate user accounts with note ciphertext or decryption keys.'}
             </p>
           </div>
+
+          {/* Direct Grant Plan by Email Card */}
+          <form
+            onSubmit={handleGrantByEmail}
+            className="astryx-surface p-4 sm:p-5 space-y-3.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-[var(--color-brand)]" />
+                <span>Швидка видача тарифу за Email користувача</span>
+              </h3>
+              <span className="text-[11px] text-[var(--color-text-tertiary)]">
+                Миттєва активація в profiles + subscriptions
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <input
+                type="email"
+                required
+                value={grantEmail}
+                onChange={(e) => setGrantEmail(e.target.value)}
+                placeholder="user@gmail.com"
+                className="astryx-input sm:col-span-2 px-3.5 py-2 text-xs font-mono"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={grantPlan}
+                  onChange={(e) => setGrantPlan(e.target.value as PlanType)}
+                  className="astryx-input px-2.5 py-2 text-xs font-mono"
+                >
+                  <option value="PRO">PRO</option>
+                  <option value="ENTERPRISE">ENTERPRISE</option>
+                  <option value="FREE">FREE</option>
+                </select>
+                <select
+                  value={grantCycle}
+                  onChange={(e) => setGrantCycle(e.target.value as BillingCycle)}
+                  className="astryx-input px-2.5 py-2 text-xs font-mono"
+                >
+                  <option value="MONTHLY">30 днів</option>
+                  <option value="YEARLY">365 днів</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={isGrantingByEmail}
+                className="astryx-btn-primary h-10 sm:h-9 px-4 text-xs disabled:opacity-50"
+              >
+                {isGrantingByEmail ? 'Оновлення...' : 'Видати тариф'}
+              </button>
+            </div>
+          </form>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="astryx-surface p-5 space-y-2.5">
@@ -743,6 +977,61 @@ export default function SecurityTerminalClient() {
             {adminActionNotice && (
               <div className="p-3 rounded-[12px] astryx-badge-success text-xs font-medium">
                 {adminActionNotice}
+              </div>
+            )}
+          </div>
+
+          {/* NOWPayments Crypto Billing Invoices Monitor */}
+          <div className="astryx-surface p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[var(--color-brand)]" />
+                <span>Крипто-інвойси NOWPayments (payment_invoices)</span>
+              </h3>
+              <span className="text-xs text-[var(--color-text-tertiary)]">
+                Останні 15 транзакцій
+              </span>
+            </div>
+
+            {!telemetry.recentInvoices || telemetry.recentInvoices.length === 0 ? (
+              <div className="astryx-panel p-5 text-center text-xs text-[var(--color-text-tertiary)]">
+                Інвойсів ще не створено.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {telemetry.recentInvoices.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="astryx-panel p-3.5 space-y-2 text-xs font-mono"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--color-text-primary)] truncate">
+                        {inv.orderId || inv.id.slice(0, 12)}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          inv.status === 'FINISHED'
+                            ? 'astryx-badge-success'
+                            : inv.status === 'CONFIRMING' || inv.status === 'PENDING'
+                            ? 'astryx-badge-brand'
+                            : 'astryx-badge-danger'
+                        }`}
+                      >
+                        {inv.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[var(--color-text-secondary)]">
+                      <span>{inv.plan}</span>
+                      <span className="font-semibold text-[var(--color-text-primary)]">
+                        ${inv.amountUsd.toFixed(2)} USD
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-[var(--color-text-tertiary)] pt-1 border-t border-[var(--color-border)]">
+                      <span>ID: {inv.providerPaymentId || '—'}</span>
+                      <span>{new Date(inv.createdAt).toLocaleDateString()}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>

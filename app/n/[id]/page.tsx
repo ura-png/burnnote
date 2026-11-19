@@ -26,6 +26,7 @@ import {
   hashPasswordLegacy,
   decryptFile,
   decryptFileFromArrayBuffer,
+  derivePasswordCombinedMasterKey,
 } from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
 import { formatBytes, formatTimeRemaining } from '@/lib/utils';
@@ -292,7 +293,30 @@ export default function ViewNotePage() {
         };
       }
 
-      const rawDecrypted = await decryptNote(result.ciphertext, activeKey);
+      // Resolve effective decryption key:
+      // 1. Try dual-key (URL key XOR PBKDF2-derived password key) when password is set
+      // 2. Fallback to URL key directly for backwards compatibility with pre-dual-key notes
+      let effectiveKey = activeKey;
+      let rawDecrypted: string;
+      if (metadata?.hasPassword && password && metadata.passwordSalt) {
+        try {
+          const combinedKey = await derivePasswordCombinedMasterKey(
+            activeKey,
+            password,
+            metadata.passwordSalt,
+            metadata.passwordIterations
+          );
+          rawDecrypted = await decryptNote(result.ciphertext, combinedKey);
+          effectiveKey = combinedKey;
+        } catch {
+          rawDecrypted = await decryptNote(result.ciphertext, activeKey);
+          effectiveKey = activeKey;
+        }
+      } else {
+        rawDecrypted = await decryptNote(result.ciphertext, activeKey);
+      }
+      activeKeyRef.current = effectiveKey;
+      setEncryptionKey(effectiveKey);
 
       try {
         const parsed = JSON.parse(rawDecrypted);

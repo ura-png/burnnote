@@ -1173,7 +1173,10 @@ export async function adminBlockIpAction(targetIp: string): Promise<{ success: b
   inMemoryBlockedIps.add(cleanIp);
   if (redisClient) {
     try {
-      await redisClient.set(`burnnote:blocked_ip:${cleanIp}`, '1', { ex: 24 * 60 * 60 });
+      await Promise.all([
+        redisClient.set(`burnnote:blocked_ip:${cleanIp}`, '1', { ex: 24 * 60 * 60 }),
+        redisClient.sadd('burnnote:blocked_ips_set', cleanIp),
+      ]);
     } catch {}
   }
 
@@ -1193,7 +1196,10 @@ export async function adminUnblockIpAction(targetIp: string): Promise<{ success:
   inMemoryBlockedIps.delete(cleanIp);
   if (redisClient) {
     try {
-      await redisClient.del(`burnnote:blocked_ip:${cleanIp}`);
+      await Promise.all([
+        redisClient.del(`burnnote:blocked_ip:${cleanIp}`),
+        redisClient.srem('burnnote:blocked_ips_set', cleanIp),
+      ]);
     } catch {}
   }
 
@@ -1280,6 +1286,29 @@ export interface AdminAuditLogEntry {
   created_at: string;
 }
 
+export interface AdminActiveNoteInfo {
+  id: string;
+  viewsCount: number;
+  maxViews: number;
+  expiresAt: string;
+  createdAt: string;
+  hasPassword: boolean;
+  hasFile: boolean;
+  fileSizeBytes: number | null;
+}
+
+export interface AdminInvoiceInfo {
+  id: string;
+  orderId: string | null;
+  providerPaymentId: string | null;
+  userId: string | null;
+  plan: string;
+  amountUsd: number;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AdminTelemetry {
   activeNotes: number;
   burnedNotes: number;
@@ -1293,6 +1322,8 @@ export interface AdminTelemetry {
   blockedIps?: string[];
   topAbuseIps?: Array<{ ip: string; hits: number }>;
   recentAuditLogs?: AdminAuditLogEntry[];
+  activeNotesList?: AdminActiveNoteInfo[];
+  recentInvoices?: AdminInvoiceInfo[];
   securityPosture?: {
     ipAllowlistEnabled: boolean;
     mfaTotpEnabled: boolean;
@@ -1523,27 +1554,56 @@ export async function getAdminTelemetryAction(): Promise<{
 
   const estimatedMrrUsd = Math.round((proUsers * 4.99 + enterpriseUsers * 24.99) * 100) / 100;
 
-  // 4. Storage usage, Abuse IPs (429 hits), Blocked IPs, and Admin Audit Logs (Spec 5.2)
+  // 4. Storage usage, Abuse IPs (429 hits), Blocked IPs, Active Notes Metadata, Recent Invoices, and Admin Audit Logs (Spec 5.2)
   let totalFileBytes = 0;
   let topAbuseIps: Array<{ ip: string; hits: number }> = [];
   let recentAuditLogs: AdminAuditLogEntry[] = [...inMemoryAdminAuditLogs].slice(0, 20);
+  let activeNotesList: AdminActiveNoteInfo[] = [];
+  let recentInvoices: AdminInvoiceInfo[] = [];
   const blockedIpsSet = new Set<string>(inMemoryBlockedIps);
+
+  if (redisClient) {
+    try {
+      const redisBlocked = await redisClient.smembers('burnnote:blocked_ips_set');
+      if (Array.isArray(redisBlocked)) {
+        redisBlocked.forEach((ipItem) => {
+          if (typeof ipItem === 'string' && ipItem) blockedIpsSet.add(ipItem);
+        });
+      }
+    } catch {}
+  }
 
   if (isSupabaseConfigured()) {
     try {
-      const [{ data: fileRows }, { data: abuseRows }, { data: auditRows }] = await Promise.all([
+      const [
+        { data: fileRows },
+        { data: abuseRows },
+        { data: auditRows },
+        { data: activeNoteRows },
+        { data: invoiceRows },
+      ] = await Promise.all([
         supabaseAdmin.from('notes').select('file_size_bytes').not('file_size_bytes', 'is', null),
         supabaseAdmin
           .from('security_logs')
           .select('ip_address')
-          .eq('action', 'RATE_LIMIT_EXCEEDED')
+          .in('action', ['RATE_LIMIT_EXCEEDED', 'BRUTEFORCE_ATTEMPT', 'BRUTEFORCE_LOCKOUT', 'UNAUTHORIZED_ADMIN_ATTEMPT'])
           .order('created_at', { ascending: false })
           .limit(200),
         supabaseAdmin
           .from('admin_audit_logs')
           .select('id, admin_id, action, target_id, ip_address, created_at')
           .order('created_at', { ascending: false })
+          .limit(25),
+        supabaseAdmin
+          .from('notes')
+          .select('id, views_count, max_views, expires_at, created_at, password_hash, file_path, file_size_bytes')
+          .order('created_at', { ascending: false })
           .limit(20),
+        supabaseAdmin
+          .from('payment_invoices')
+          .select('id, order_id, provider_payment_id, user_id, plan, amount_usd, status, created_at, updated_at')
+          .order('created_at', { ascending: false })
+          .limit(15),
       ]);
 
       if (fileRows) {
@@ -1561,6 +1621,31 @@ export async function getAdminTelemetryAction(): Promise<{
       }
       if (auditRows && auditRows.length > 0) {
         recentAuditLogs = auditRows as AdminAuditLogEntry[];
+      }
+      if (activeNoteRows && activeNoteRows.length > 0) {
+        activeNotesList = (activeNoteRows as any[]).map((n) => ({
+          id: String(n.id),
+          viewsCount: Number(n.views_count || 0),
+          maxViews: Number(n.max_views || 1),
+          expiresAt: String(n.expires_at),
+          createdAt: String(n.created_at || new Date().toISOString()),
+          hasPassword: Boolean(n.password_hash),
+          hasFile: Boolean(n.file_path),
+          fileSizeBytes: n.file_size_bytes ? Number(n.file_size_bytes) : null,
+        }));
+      }
+      if (invoiceRows && invoiceRows.length > 0) {
+        recentInvoices = (invoiceRows as any[]).map((inv) => ({
+          id: String(inv.id),
+          orderId: inv.order_id ? String(inv.order_id) : null,
+          providerPaymentId: inv.provider_payment_id ? String(inv.provider_payment_id) : null,
+          userId: inv.user_id ? String(inv.user_id) : null,
+          plan: String(inv.plan || 'pro').toUpperCase(),
+          amountUsd: Number(inv.amount_usd || 0),
+          status: String(inv.status || 'pending').toUpperCase(),
+          createdAt: String(inv.created_at),
+          updatedAt: String(inv.updated_at || inv.created_at),
+        }));
       }
     } catch {}
   }
@@ -1596,6 +1681,8 @@ export async function getAdminTelemetryAction(): Promise<{
       blockedIps: Array.from(blockedIpsSet),
       topAbuseIps,
       recentAuditLogs,
+      activeNotesList,
+      recentInvoices,
       securityPosture,
       supabaseHealth,
       redisHealth,
@@ -2032,6 +2119,150 @@ export async function burnStorageFileAction(
   }
 
   return { success: true, deleted };
+}
+
+/**
+ * Admin Action: Force-burn a specific active note by ID (deletes DB row + attached Storage blob)
+ * Zero-Knowledge compliant: never reads or exposes ciphertext.
+ */
+export async function adminForceBurnNoteAction(targetNoteId: string): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  const adminSession = await getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+
+  const cleanId = (targetNoteId || '').trim();
+  if (!cleanId || cleanId.length < 8 || cleanId.length > 64 || !/^[A-Za-z0-9_-]+$/.test(cleanId)) {
+    return { success: false, error: 'Невалідний ідентифікатор нотатки.' };
+  }
+
+  globalInMemoryNotes.delete(cleanId);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const { data: note } = await supabaseAdmin
+        .from('notes')
+        .select('id, file_path')
+        .eq('id', cleanId)
+        .maybeSingle();
+
+      await supabaseAdmin.from('notes').delete().eq('id', cleanId);
+
+      if (note?.file_path && isValidStorageFilePath(note.file_path)) {
+        await deleteStorageFile(note.file_path);
+      }
+
+      await supabaseAdmin.from('security_logs').insert({
+        ip_address: getClientIp(),
+        action: 'ADMIN_FORCE_BURN',
+        details: `Адміністратор примусово знищив нотатку [${cleanId.slice(0, 8)}...] та її зашифроване вкладення.`,
+      });
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  }
+
+  await recordAdminAuditLog(adminSession, 'ADMIN_FORCE_BURN_NOTE', cleanId);
+  return { success: true };
+}
+
+/**
+ * Admin Action: Grant PRO or ENTERPRISE subscription directly by user Email
+ */
+export async function adminGrantPlanByEmailAction(input: {
+  email: string;
+  plan: PlanType;
+  billingCycle?: BillingCycle;
+}): Promise<{ success: boolean; error?: string; userId?: string }> {
+  const adminSession = await getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+
+  const cleanEmail = (input.email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return { success: false, error: 'Введіть коректну email-адресу користувача.' };
+  }
+
+  if (!isSupabaseConfigured()) {
+    return { success: false, error: 'База даних Supabase не налаштована.' };
+  }
+
+  try {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('id, email')
+      .ilike('email', cleanEmail)
+      .maybeSingle();
+
+    let targetUserId: string | null = profile?.id || null;
+
+    if (!targetUserId) {
+      // Fallback lookup in Supabase Auth users list
+      const { data: usersList } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      const foundAuthUser = usersList?.users?.find(
+        (u) => (u.email || '').toLowerCase() === cleanEmail
+      );
+      if (foundAuthUser) {
+        targetUserId = foundAuthUser.id;
+      }
+    }
+
+    if (!targetUserId) {
+      return {
+        success: false,
+        error: `Користувача з поштою ${cleanEmail} не знайдено серед зареєстрованих акаунтів.`,
+      };
+    }
+
+    const res = await adminUpdateUserPlanAction({
+      userId: targetUserId,
+      plan: input.plan,
+      billingCycle: input.billingCycle || 'MONTHLY',
+    });
+
+    if (!res.success) {
+      return res;
+    }
+
+    await recordAdminAuditLog(
+      adminSession,
+      `ADMIN_GRANT_BY_EMAIL_${input.plan}`,
+      `${cleanEmail} (${targetUserId})`
+    );
+    return { success: true, userId: targetUserId };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Помилка оновлення тарифу за email.' };
+  }
+}
+
+/**
+ * Admin Action: Clear all security logs from `public.security_logs`
+ */
+export async function adminClearSecurityLogsAction(): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  const adminSession = await getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+
+  globalInMemoryLogs.length = 0;
+
+  if (isSupabaseConfigured()) {
+    try {
+      await supabaseAdmin.from('security_logs').delete().neq('id', 0);
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  }
+
+  await recordAdminAuditLog(adminSession, 'ADMIN_CLEAR_SECURITY_LOGS', 'all');
+  return { success: true };
 }
 
 /**

@@ -232,6 +232,75 @@ export async function decryptNote(
 }
 
 /**
+ * Derive a deterministic 256-bit effective AES-GCM key by mixing the 256-bit URL master key
+ * with a PBKDF2-SHA256 key derived from the user's password + unique per-note salt (XOR combiner).
+ * Guarantees that when a password is set, BOTH the URL key AND the password are mathematically
+ * required to decrypt the note and any attached files (server compromise + leaked link cannot decrypt without password).
+ */
+export async function derivePasswordCombinedMasterKey(
+  urlMasterKeyBase64: string,
+  password: string,
+  saltBase64: string,
+  iterations: number = PBKDF2_ITERATIONS
+): Promise<string> {
+  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
+    throw new Error("Web Crypto API is only available in browser environments.");
+  }
+
+  const safeIterations = Math.min(1_000_000, Math.max(100_000, Math.floor(Number(iterations) || PBKDF2_ITERATIONS)));
+  const urlKeyBytes = base64ToUint8Array(urlMasterKeyBase64);
+  if (urlKeyBytes.length !== 32) {
+    throw new Error("Invalid 256-bit URL master key length.");
+  }
+
+  const encoder = new TextEncoder();
+  // Domain-separated salt ("enc:" prefix) so the encryption key is cryptographically independent of the server verification hash
+  const domainSeparatedSalt = encoder.encode(`burnnote_enc_v1:${saltBase64}`);
+
+  const baseKey = await window.crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"]
+  );
+
+  const derivedBits = await window.crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: domainSeparatedSalt as any,
+      iterations: safeIterations,
+      hash: "SHA-256",
+    },
+    baseKey,
+    256
+  );
+
+  const pwKeyBytes = new Uint8Array(derivedBits);
+  const combined = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) {
+    combined[i] = urlKeyBytes[i] ^ pwKeyBytes[i];
+  }
+  return uint8ArrayToBase64(combined);
+}
+
+/**
+ * Extract the base64 salt from a formatted PBKDF2 password hash string (`pbkdf2_sha256$<iter>$<salt>$<hash>`)
+ */
+export function extractSaltFromPasswordHash(passwordHash: string): {
+  saltB64: string;
+  iterations: number;
+} | null {
+  if (!passwordHash || !passwordHash.startsWith("pbkdf2_sha256$")) return null;
+  const parts = passwordHash.split("$");
+  if (parts.length !== 4) return null;
+  const iterations = parseInt(parts[1], 10) || PBKDF2_ITERATIONS;
+  const saltB64 = parts[2];
+  if (!saltB64) return null;
+  return { saltB64, iterations };
+}
+
+/**
  * Hash password client-side using PBKDF2-SHA256 (600,000 iterations) with a unique 16-byte per-note salt.
  * Format: pbkdf2_sha256$600000$<salt_b64>$<hash_b64>
  * The server only receives this cryptographic hash and never sees the plain password.

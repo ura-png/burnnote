@@ -27,6 +27,8 @@ import {
   encryptFileToBlob,
   generateMasterKey,
   generateSecurePassword,
+  derivePasswordCombinedMasterKey,
+  extractSaltFromPasswordHash,
 } from '@/lib/security-and-crypto';
 import { createBurnNoteAction } from '@/app/actions';
 import { formatBytes } from '@/lib/utils';
@@ -293,8 +295,26 @@ export default function CreateNoteForm() {
       setIsSubmitting(true);
       setEncryptionStatus(t.form.statusGeneratingKey);
 
-      // 1. Generate a single master key for all note assets (stays only in #key= fragment)
+      // 1. Generate a single 256-bit URL master key for the shareable link (#key= fragment)
       const masterKey = await generateMasterKey();
+
+      // 1B. If password protection is enabled, derive the password verification hash + cryptographically
+      //     mix the password into the AES-256-GCM encryption key so decryption is mathematically impossible without the password
+      let passwordHash: string | undefined = undefined;
+      let effectiveEncryptionKey = masterKey;
+      if (enablePassword && password) {
+        setEncryptionStatus(t.form.statusHashingPassword);
+        passwordHash = await hashPassword(password);
+        const saltInfo = extractSaltFromPasswordHash(passwordHash);
+        if (saltInfo) {
+          effectiveEncryptionKey = await derivePasswordCombinedMasterKey(
+            masterKey,
+            password,
+            saltInfo.saltB64,
+            saltInfo.iterations
+          );
+        }
+      }
 
       let fileMetaPayload: {
         storage: 'supabase';
@@ -311,7 +331,7 @@ export default function CreateNoteForm() {
       if (selectedFile) {
         // 1A. Encrypt file locally as raw binary AES-256-GCM blob (zero Base64 bloat)
         setEncryptionStatus(t.form.statusEncryptingFile);
-        const encryptedFileResult = await encryptFileToBlob(selectedFile, masterKey);
+        const encryptedFileResult = await encryptFileToBlob(selectedFile, effectiveEncryptionKey);
 
         // 1B. Request short-lived Signed Upload URL from server (enforces plan, Terms Gate, Upstash RL)
         setEncryptionStatus('Authorizing encrypted Storage slot...');
@@ -364,14 +384,8 @@ export default function CreateNoteForm() {
         fileMeta: fileMetaPayload,
       };
 
-      // 3. Encrypt the note JSON with the unified master key (v3:<iv>:<cipher>)
-      const { ciphertext } = await encryptNote(JSON.stringify(payloadToEncrypt), masterKey);
-
-      let passwordHash: string | undefined = undefined;
-      if (enablePassword && password) {
-        setEncryptionStatus(t.form.statusHashingPassword);
-        passwordHash = await hashPassword(password);
-      }
+      // 3. Encrypt the note JSON with the effective AES-256-GCM key (dual-key when password is set)
+      const { ciphertext } = await encryptNote(JSON.stringify(payloadToEncrypt), effectiveEncryptionKey);
 
       setEncryptionStatus(t.form.statusSending);
 

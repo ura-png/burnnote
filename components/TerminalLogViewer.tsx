@@ -30,6 +30,7 @@ interface TerminalLogViewerProps {
 export default function TerminalLogViewer({ logs, isConnected, onClear }: TerminalLogViewerProps) {
   const { t } = useLanguage();
   const [filter, setFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [autoScroll, setAutoScroll] = useState<boolean>(true);
   const [isPinging, setIsPinging] = useState<boolean>(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
@@ -41,6 +42,13 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
   }, [logs, autoScroll]);
 
   const filteredLogs = logs.filter((log) => {
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const matchIp = (log.ip_address || '').toLowerCase().includes(q);
+      const matchAction = (log.action || '').toLowerCase().includes(q);
+      const matchDetails = (log.details || '').toLowerCase().includes(q);
+      if (!matchIp && !matchAction && !matchDetails) return false;
+    }
     if (filter === 'ALL') return true;
     if (filter === 'ALERTS') {
       return (
@@ -168,7 +176,15 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
           ))}
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-3 text-xs pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--color-border)]">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 text-xs pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--color-border)]">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Пошук за IP або подією..."
+            className="astryx-input px-2.5 py-1 text-xs font-mono w-44 sm:w-52"
+          />
+
           <button
             onClick={() => setAutoScroll(!autoScroll)}
             className="inline-flex items-center gap-1 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"

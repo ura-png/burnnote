@@ -240,6 +240,21 @@
 
 ---
 
+## [2026-11-19 22:07] — Task: Dual-Key Cryptographic Password Encryption & Admin Security Console Upgrade
+
+- **Змінені файли:** `lib/security-and-crypto.ts`, `components/CreateNoteForm.tsx`, `app/n/[id]/page.tsx`, `app/actions.ts`, `components/SecurityTerminalClient.tsx`, `components/TerminalLogViewer.tsx`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Подвійне криптографічне шифрування паролем (Dual-Key AES-256-GCM):** додано `derivePasswordCombinedMasterKey` (`lib/security-and-crypto.ts`), яка при встановленні пароля на нотатку змішує 256-бітний ключ із посилання (`#key=...`) з 256-бітним ключем, виведеним із пароля через `PBKDF2-SHA256 (600,000 ітерацій)` із domain-separated сіллю (`burnnote_enc_v1:<salt>`). Тепер і текст нотатки, і прикріплений файл шифруються комбінованим ключем — розшифрувати їх без знання пароля математично неможливо навіть за наявності посилання та повного доступу до БД. Збережено зворотну сумісність для раніше створених нотаток.
+  - **Прокачано Адмін-панель (`/security`):**
+    1. **Інспектор активних нотаток + Екстрене знищення (`Force Burn`):** у вкладці `Overview` додано список активних непрочитаних нотаток (лише Zero-Knowledge метадані: ID, перегляди, TTL, наявність пароля/файлу) з кнопкою **«Примусово спалити»** (`adminForceBurnNoteAction`), яка миттєво видаляє запис із БД та зашифрований файл зі сховища `burnnote-files`.
+    2. **Швидка видача тарифу за Email (`adminGrantPlanByEmailAction`):** у вкладці `Users & Subscriptions` додано форму видачі `PRO` / `ENTERPRISE` / `FREE` на 30 або 365 днів просто за email-адресою користувача.
+    3. **Моніторинг крипто-інвойсів NOWPayments:** у вкладці `Users & Subscriptions` додано картки останніх 15 транзакцій із `payment_invoices` (статус `FINISHED` / `PENDING` / `EXPIRED`, сума USD, Order ID).
+    4. **Пошук по логах, очищення БД логів та Експорт аудиту (.JSON):** у вкладці `Security & Logs` додано живий пошук за IP/подією, кнопку експорту повного звіту безпеки у `.json` та очищення таблиці `security_logs` (`adminClearSecurityLogsAction`).
+    5. **Постійний реєстр заблокованих IP у Redis (`burnnote:blocked_ips_set`):** список заблокованих адміном IP тепер зберігається в Upstash Redis Set і не зникає після перезапуску Serverless-функцій.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
 ## [2026-11-19 22:00] — Task: Full Offensive Security Penetration Audit & Exploit Surface Elimination
 
 - **Змінені файли:** `app/actions.ts`, `middleware.ts`, `lib/validations.ts`, `lib/crypto-server.ts`, `lib/security-and-crypto.ts`, `app/api/notes/create/route.ts`, `app/api/notes/[id]/consume/route.ts`, `app/api/files/upload-url/route.ts`, `app/api/files/download/route.ts`, `app/api/admin/auth/route.ts`, `app/api/auth/login/route.ts`, `app/api/auth/signup/route.ts`, `app/api/auth/resend-verification/route.ts`, `app/api/auth/reset-password/route.ts`, `app/api/billing/checkout/route.ts`, `app/api/billing/webhook/nowpayments/route.ts`, `docs/migration_stage2.sql`, `docs/migration_stage5_storage.sql`, `docs/PROJECT_STATE.md`
@@ -250,6 +265,21 @@
   4. **[MEDIUM] Client-Side PBKDF2 Iteration Count DoS (`lib/validations.ts`, `app/actions.ts`, `lib/security-and-crypto.ts`):** `PASSWORD_HASH_REGEX` дозволяв до `9,999,999` ітерацій (`\d{5,7}`), через що зловмисник міг створити нотатку з 9.9M ітерацій і викликати зависання браузера отримувача. Обмежено діапазон ітерацій до `[100,000 .. 1,000,000]` на рівні Zod-схеми, сервера та клієнта.
   5. **[MEDIUM] Metadata Probing Rate Limit & IP Blocklist (`getNoteMetadataAction`):** додано перевірку `isIpBlocked(ip)` та `consumeIpRatelimit` (`meta:${ip}`) перед перевіркою метаданих нотатки.
   6. **[LOW] Upload Proof Token User Binding & Arbitrary `filePath` Spoofing (`lib/crypto-server.ts`, `app/actions.ts`):** прив'язано `uploadProofToken` до `userId` (`proof.userId !== effectiveUserId`) та заборонено передавати будь-який `filePath` без валідного `uploadProofToken`.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
+## [2026-11-19 22:07] — Task: Dual-Key Cryptographic Password Encryption & Admin Security Console Upgrade
+
+- **Змінені файли:** `lib/security-and-crypto.ts`, `components/CreateNoteForm.tsx`, `app/n/[id]/page.tsx`, `app/actions.ts`, `components/SecurityTerminalClient.tsx`, `components/TerminalLogViewer.tsx`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Подвійне криптографічне шифрування паролем (Dual-Key AES-256-GCM):** додано `derivePasswordCombinedMasterKey` (`lib/security-and-crypto.ts`), яка при встановленні пароля на нотатку змішує 256-бітний ключ із посилання (`#key=...`) з 256-бітним ключем, виведеним із пароля через `PBKDF2-SHA256 (600,000 ітерацій)` із domain-separated сіллю (`burnnote_enc_v1:<salt>`). Тепер і текст нотатки, і прикріплений файл шифруються комбінованим ключем — розшифрувати їх без знання пароля математично неможливо навіть за наявності посилання та повного доступу до БД. Збережено зворотну сумісність для раніше створених нотаток.
+  - **Прокачано Адмін-панель (`/security`):**
+    1. **Інспектор активних нотаток + Екстрене знищення (`Force Burn`):** у вкладці `Overview` додано список активних непрочитаних нотаток (лише Zero-Knowledge метадані: ID, перегляди, TTL, наявність пароля/файлу) з кнопкою **«Примусово спалити»** (`adminForceBurnNoteAction`), яка миттєво видаляє запис із БД та зашифрований файл зі сховища `burnnote-files`.
+    2. **Швидка видача тарифу за Email (`adminGrantPlanByEmailAction`):** у вкладці `Users & Subscriptions` додано форму видачі `PRO` / `ENTERPRISE` / `FREE` на 30 або 365 днів просто за email-адресою користувача.
+    3. **Моніторинг крипто-інвойсів NOWPayments:** у вкладці `Users & Subscriptions` додано картки останніх 15 транзакцій із `payment_invoices` (статус `FINISHED` / `PENDING` / `EXPIRED`, сума USD, Order ID).
+    4. **Пошук по логах, очищення БД логів та Експорт аудиту (.JSON):** у вкладці `Security & Logs` додано живий пошук за IP/подією, кнопку експорту повного звіту безпеки у `.json` та очищення таблиці `security_logs` (`adminClearSecurityLogsAction`).
+    5. **Постійний реєстр заблокованих IP у Redis (`burnnote:blocked_ips_set`):** список заблокованих адміном IP тепер зберігається в Upstash Redis Set і не зникає після перезапуску Serverless-функцій.
 - **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
 
 ---
