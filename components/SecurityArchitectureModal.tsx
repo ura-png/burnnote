@@ -68,7 +68,13 @@ export default function SecurityArchitectureModal() {
                   {t.securityArch.diagramBrowser}
                 </div>
                 <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
-                  AES-256-GCM · Web Crypto
+                  {lang === 'uk'
+                    ? 'Шифрування на пристрої'
+                    : lang === 'pl'
+                    ? 'Szyfrowanie na urządzeniu'
+                    : lang === 'de'
+                    ? 'Lokale Verschlüsselung'
+                    : 'On-device encryption'}
                 </div>
               </div>
 
@@ -77,9 +83,23 @@ export default function SecurityArchitectureModal() {
                   <Lock className="w-4 h-4" />
                   <span className="text-[10px] font-mono text-[var(--color-text-tertiary)]">02</span>
                 </div>
-                <div className="font-semibold text-[var(--color-text-primary)]">#key=...</div>
+                <div className="font-semibold text-[var(--color-text-primary)]">
+                  {lang === 'uk'
+                    ? 'Ізоляція ключів'
+                    : lang === 'pl'
+                    ? 'Izolacja kluczy'
+                    : lang === 'de'
+                    ? 'Schlüssel-Isolation'
+                    : 'Key isolation'}
+                </div>
                 <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
-                  {lang === 'uk' ? 'Ключ лишається в посиланні' : 'Key stays in link fragment'}
+                  {lang === 'uk'
+                    ? 'Поза межами сервера'
+                    : lang === 'pl'
+                    ? 'Poza zasięgiem serwera'
+                    : lang === 'de'
+                    ? 'Kein Serverzugriff'
+                    : 'Never sent to server'}
                 </div>
               </div>
 
@@ -92,7 +112,13 @@ export default function SecurityArchitectureModal() {
                   {t.securityArch.diagramServer}
                 </div>
                 <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
-                  {lang === 'uk' ? 'Лише шифротекст' : 'Ciphertext only'}
+                  {lang === 'uk'
+                    ? 'Закритий контейнер'
+                    : lang === 'pl'
+                    ? 'Zaszyfrowany kontener'
+                    : lang === 'de'
+                    ? 'Verschlüsselter Tresor'
+                    : 'Sealed container only'}
                 </div>
               </div>
 
@@ -105,7 +131,13 @@ export default function SecurityArchitectureModal() {
                   {t.securityArch.diagramDestroy}
                 </div>
                 <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
-                  {lang === 'uk' ? 'Миттєво після читання' : 'Deleted on read'}
+                  {lang === 'uk'
+                    ? 'Миттєво після читання'
+                    : lang === 'pl'
+                    ? 'Natychmiast po odczycie'
+                    : lang === 'de'
+                    ? 'Sofort nach dem Lesen'
+                    : 'Deleted on read'}
                 </div>
               </div>
             </div>
@@ -133,20 +165,28 @@ export default function SecurityArchitectureModal() {
             ))}
           </div>
 
-          {/* Concise Hash Fragment Note */}
+          {/* Zero-Knowledge Guarantee Note */}
           <div className="astryx-panel p-4 text-xs space-y-1.5">
             <div className="font-semibold text-sm text-[var(--color-text-primary)] flex items-center gap-2">
               <ServerOff className="w-4 h-4 text-[var(--color-success)]" />
               <span>
                 {lang === 'uk'
-                  ? 'Чому сервер ніколи не бачить ключ (#key=...)'
-                  : 'Why the server never sees your key (#key=...)'}
+                  ? 'Гарантія повної приватності (Zero-Knowledge)'
+                  : lang === 'pl'
+                  ? 'Gwarancja pełnej prywatności (Zero-Knowledge)'
+                  : lang === 'de'
+                  ? 'Garantie vollständiger Privatsphäre (Zero-Knowledge)'
+                  : 'Complete Zero-Knowledge Privacy Guarantee'}
               </span>
             </div>
             <p className="text-[var(--color-text-secondary)] leading-relaxed">
               {lang === 'uk'
-                ? 'Усе, що стоїть після символу # у посиланні, обробляється виключно браузером і ніколи не передається в HTTP-запитах на сервер.'
-                : 'Everything after the # symbol in a URL is processed exclusively by your browser and is never sent to our servers in HTTP requests.'}
+                ? 'Ми не маємо технічної можливості прочитати, розшифрувати чи відновити ваші нотатки або файли. Доступ до вмісту має лише людина, якій ви особисто передали секретне посилання.'
+                : lang === 'pl'
+                ? 'Nie mamy technicznej możliwości odczytania, odszyfrowania ani przywrócenia Twoich notatek lub plików. Dostęp do treści ma wyłącznie osoba, której przekażesz tajny link.'
+                : lang === 'de'
+                ? 'Wir haben technisch keine Möglichkeit, Ihre Notizen oder Dateien zu lesen, zu entschlüsseln oder wiederherzustellen. Nur die Person, der Sie den geheimen Link senden, kann auf den Inhalt zugreifen.'
+                : 'We have no technical ability to read, decrypt, or recover your notes or files. Only the person with whom you share the secret link can access the contents.'}
             </p>
           </div>
 

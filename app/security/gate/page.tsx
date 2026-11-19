@@ -54,13 +54,13 @@ export default function AdminAuthGatePage() {
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div className="astryx-badge px-3 py-0.5 text-[11px]">
-            <span>Zero-Trust Admin Gate</span>
+            <span>Admin Access</span>
           </div>
           <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
-            Security Operations Console
+            Панель адміністрування
           </h1>
           <p className="text-xs text-[var(--color-text-secondary)]">
-            Strict 2h HttpOnly session · Role verification · TOTP MFA
+            Вхід для авторизованих адміністраторів
           </p>
         </div>
 
@@ -78,7 +78,7 @@ export default function AdminAuthGatePage() {
                 : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
             }`}
           >
-            Supabase Admin
+            Акаунт
           </button>
           <button
             type="button"
@@ -92,7 +92,7 @@ export default function AdminAuthGatePage() {
                 : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
             }`}
           >
-            Master Key
+            Ключ доступу
           </button>
         </div>
 
@@ -109,21 +109,21 @@ export default function AdminAuthGatePage() {
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
                   <Mail className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-                  <span>Admin Email (role === &apos;admin&apos;)</span>
+                  <span>Email адміністратора</span>
                 </label>
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@company.com"
+                  placeholder="name@example.com"
                   className="astryx-input w-full px-3.5 py-2.5 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-                  <span>Password</span>
+                  <span>Пароль</span>
                 </label>
                 <input
                   type="password"
@@ -139,14 +139,14 @@ export default function AdminAuthGatePage() {
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-                <span>Break-Glass Master Secret Key</span>
+                <span>Резервний ключ доступу</span>
               </label>
               <input
                 type="password"
                 required
                 value={masterKey}
                 onChange={(e) => setMasterKey(e.target.value)}
-                placeholder="Paste ADMIN_SECRET_KEY..."
+                placeholder="Введіть ключ доступу..."
                 className="astryx-input w-full px-3.5 py-2.5 text-sm font-mono"
               />
             </div>
@@ -157,10 +157,10 @@ export default function AdminAuthGatePage() {
             <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center justify-between">
               <span className="flex items-center gap-1.5">
                 <Smartphone className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-                <span>MFA / TOTP Code</span>
+                <span>Код двофакторної авторизації</span>
               </span>
               <span className="text-[11px] text-[var(--color-text-tertiary)]">
-                6 digits (if enabled)
+                6 цифр (якщо увімкнено)
               </span>
             </label>
             <input
@@ -179,14 +179,13 @@ export default function AdminAuthGatePage() {
             disabled={isSubmitting}
             className="astryx-btn-primary w-full h-11 px-5 text-sm disabled:opacity-50"
           >
-            <span>{isSubmitting ? 'Verifying credentials...' : 'Establish 2h strict session'}</span>
+            <span>{isSubmitting ? 'Перевірка доступу...' : 'Увійти в панель'}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
         <div className="pt-4 text-center text-[11px] text-[var(--color-text-tertiary)] border-t border-[var(--color-border)]">
-          All authentication events are recorded in{' '}
-          <code className="font-mono text-[var(--color-text-secondary)]">admin_audit_logs</code>.
+          Усі спроби авторизації захищені та фіксуються системою безпеки.
         </div>
       </div>
     </div>

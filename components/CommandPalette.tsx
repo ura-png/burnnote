@@ -144,7 +144,7 @@ export default function CommandPalette() {
       {
         id: 'architecture',
         title: t.commandPalette.actionHowItWorks,
-        subtitle: 'Zero-Knowledge diagram, AES-256-GCM & PBKDF2 data flow',
+        subtitle: 'Принципи наскрізного шифрування та автознищення даних',
         category: t.commandPalette.sectionLegal,
         icon: <Shield className="w-4 h-4" />,
         action: () => {

@@ -173,9 +173,8 @@ export default function CheckoutModal() {
           <div className="p-3.5 rounded-[12px] astryx-badge-brand flex items-start gap-2.5 text-xs">
             <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="leading-relaxed">
-              Сервер перевіряє криптографічний підпис{' '}
-              <code className="font-mono font-semibold">HMAC-SHA512</code> від NOWPayments та
-              оновлює підписку безпосередньо в захищеній БД.
+              Оплата підтверджується автоматично після проведення транзакції в блокчейні, після чого
+              ваш тариф миттєво оновлюється.
             </span>
           </div>
 

@@ -660,7 +660,7 @@ export default function CreateNoteForm() {
                   {selectedFile.name}
                 </span>
                 <span className="text-[11px] font-mono text-[var(--color-text-tertiary)]">
-                  {formatBytes(selectedFile.size)} · BNF3 encrypted
+                  {formatBytes(selectedFile.size)} · {lang === 'uk' ? 'Зашифровано' : 'Encrypted'}
                 </span>
               </div>
 
@@ -893,15 +893,12 @@ export default function CreateNoteForm() {
               </div>
             </div>
 
-            {/* PBKDF2 Password Generator & Inputs */}
+            {/* Password Generator & Inputs */}
             <div className="pt-4 border-t border-[var(--color-border)] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-2">
                   <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
                   <span>{t.form.passwordToggleTitle}</span>
-                  <span className="font-mono text-[11px] text-[var(--color-text-tertiary)]">
-                    PBKDF2-SHA256
-                  </span>
                 </div>
 
                 <button

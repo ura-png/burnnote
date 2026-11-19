@@ -388,7 +388,7 @@ function PricingContent() {
             <div className="pt-5 border-t border-[var(--color-border)] space-y-3 text-sm">
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>До 2 000 символів (AES-256-GCM v3)</span>
+                <span>До 2 000 символів тексту</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-tertiary)]">
                 <Check className="w-4 h-4 text-[var(--color-text-disabled)] shrink-0 mt-0.5" />
@@ -396,11 +396,11 @@ function PricingContent() {
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>TTL фіксовано 24 год · 1 перегляд</span>
+                <span>Час життя 24 год · 1 перегляд</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Rate Limit: 15 req/min (IP)</span>
+                <span>Базова швидкість доступу</span>
               </div>
             </div>
           </div>
@@ -440,19 +440,19 @@ function PricingContent() {
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Зашифровані файли до 50 MB (BNF3)</span>
+                <span>Зашифровані файли до 50 MB</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Гнучкий TTL: 5m / 15m / 1h / 6h / 12h / 24h</span>
+                <span>Гнучкий таймер: 5m / 15m / 1h / 6h / 12h / 24h</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>1–5 переглядів + PBKDF2-SHA256 (600k)</span>
+                <span>1–5 переглядів + захист власним паролем</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Rate Limit: 60 req/min · Безліміт нотаток</span>
+                <span>Пріоритетна швидкість · Безліміт нотаток</span>
               </div>
             </div>
           </div>
@@ -517,19 +517,19 @@ function PricingContent() {
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Зашифровані файли до 250 MB (BNF3)</span>
+                <span>Зашифровані файли до 250 MB</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Кастомний TTL: від 5 хвилин до 72 годин</span>
+                <span>Кастомний час життя: від 5 хвилин до 72 годин</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>1–20 переглядів + PBKDF2-SHA256 (600k)</span>
+                <span>1–20 переглядів + захист власним паролем</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Пріоритетний Rate Limit: 180 req/min</span>
+                <span>Максимальна пропускна здатність для команд</span>
               </div>
             </div>
           </div>
@@ -569,9 +569,9 @@ function PricingContent() {
             {t.pricing.archGuaranteeTitle}
           </h4>
           <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
-            Платежі обробляються через NOWPayments (USDT, BTC, ETH, LTC, TON, SOL). Верифікація
-            оплати відбувається виключно на сервері через HMAC-SHA512 IPN Webhook із захистом від
-            повторних запитів (ідемпотентність).
+            Платежі обробляються автоматично в криптовалюті (USDT, BTC, ETH, LTC, TON, SOL) без
+            прив&apos;язки банківських карток. Підписка активується одразу після підтвердження
+            транзакції в мережі.
           </p>
         </div>
         <Link href="/" className="astryx-btn-secondary h-9 px-4 text-xs shrink-0">

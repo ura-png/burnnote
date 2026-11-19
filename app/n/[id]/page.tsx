@@ -533,17 +533,29 @@ export default function ViewNotePage() {
             {metadata?.hasPassword && (
               <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2.5">
                 <span className="flex items-center gap-2 text-[var(--color-text-secondary)]">
-                  <Cpu className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-                  Key derivation
+                  <Lock className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+                  {lang === 'uk'
+                    ? 'Додатковий захист:'
+                    : lang === 'pl'
+                    ? 'Dodatkowa ochrona:'
+                    : lang === 'de'
+                    ? 'Zusätzlicher Schutz:'
+                    : 'Additional protection:'}
                 </span>
-                <span className="font-mono text-[var(--color-text-primary)] font-medium">
-                  PBKDF2-SHA256 · {(metadata.passwordIterations || 600000).toLocaleString()} iters
+                <span className="text-[var(--color-text-primary)] font-semibold">
+                  {lang === 'uk'
+                    ? 'Захищено паролем'
+                    : lang === 'pl'
+                    ? 'Chronione hasłem'
+                    : lang === 'de'
+                    ? 'Passwortgeschützt'
+                    : 'Password required'}
                 </span>
               </div>
             )}
           </div>
 
-          {/* Password Prompt with PBKDF2 Verification */}
+          {/* Password Prompt */}
           {metadata?.hasPassword && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
@@ -552,9 +564,9 @@ export default function ViewNotePage() {
                   {t.view.enterPassphraseLabel}
                 </label>
                 {isVerifyingPbkdf2 && (
-                  <span className="text-[11px] font-mono text-[var(--color-brand-text)] flex items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[var(--color-brand-text)] flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                    Deriving PBKDF2-SHA256...
+                    {lang === 'uk' ? 'Перевірка пароля...' : 'Verifying password...'}
                   </span>
                 )}
               </div>

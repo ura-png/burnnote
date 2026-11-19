@@ -223,8 +223,20 @@
     - `app/actions.ts`: `getAdminTelemetryAction` переведено на `public.profiles` + `public.subscriptions` без фейкових захардкоджених юзерів (`148`); `adminUpdateUserPlanAction` оновлено на першочерговий запис у `subscriptions` та `profiles` без залежності від legacy `public.users`
     - `app/api/billing/checkout/route.ts`: `getAppBaseUrl` тепер лишає `success_url` / `cancel_url` на `localhost` / `127.0.0.1` під час локальної розробки (зберігаючи `NEXT_PUBLIC_APP_URL` для `ipn_callback_url`)
 - **Поточний статус:** ✅ Production Deployed & LIVE E2E Verified (`https://burnnote-eta.vercel.app`, commit `67ca58d` — 25/25 routes, E2E #1 Storage BNF3 Upload/Download/Burn PASS, E2E #2 NOWPayments Checkout/IPN/Idempotency PASS)
-- **Наступні кроки:**
-  1. У Vercel → Environment Variables звірити значення `NOWPAYMENTS_IPN_SECRET`, щоб воно на 100% збігалося з 32-символьним IPN Secret у NOWPayments (`oCyE.../gC3` з `.env.local`, без зайвих пробілів/лапок) і за потреби натиснути Redeploy
+
+---
+
+## [2026-11-19 21:48] — Task: OAuth Admin Auto-Elevation, Responsive Mobile/Tablet UX & Public Information-Disclosure Hardening
+
+- **Змінені файли:** `lib/supabase-server.ts`, `app/auth/callback/route.ts`, `app/api/auth/login/route.ts`, `app/api/admin/auth/route.ts`, `app/security/page.tsx`, `app/security/gate/page.tsx`, `app/actions.ts`, `components/Navbar.tsx`, `components/SecurityArchitectureModal.tsx`, `components/CreatedNoteModal.tsx`, `components/CreateNoteForm.tsx`, `components/BurnAnimation.tsx`, `components/CheckoutModal.tsx`, `components/CommandPalette.tsx`, `app/n/[id]/page.tsx`, `app/pricing/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Автоматична адмінка для `rhryhoryshen@gmail.com`:** у Supabase Auth встановлено `app_metadata.role = "admin"`, додано автоматичне піднесення сесії при вході через Google OAuth (`/auth/callback`), Email/Password (`/api/auth/login`) або відкритті `/security` + кнопку `Адмінка` у `Navbar` (видиму лише адміну)
+  - **Адаптація під телефони та планшети (`320px–1024px`):** оптимізовано всі сторінки, модалки (`90dvh`), таблиці користувачів та адмін-панель (`/security`) з картковим виглядом для мобільних екранів без горизонтального скролу
+  - **Очищення публічного UI від технічних підказок та внутрішньої архітектури (Anti-Reconnaissance Hardening):**
+    - Переписано модалку «Як працює шифрування» (`components/SecurityArchitectureModal.tsx` та `securityArch` у 4 мовах `uk/en/pl/de`) зрозумілою продуктовою мовою без розкриття `#key=...` URL-фрагментів, структури БД `Supabase PostgreSQL`, `PBKDF2` солі/хешів та `RAM` буферів
+    - Прибрано публічне розділення посилання на «Адресу без ключа» та «Фрагмент `#key=...`» у `CreatedNoteModal.tsx` (замінено на єдине замасковане одноразове секретне посилання)
+    - Прибрано розкриття алгоритму та кількості ітерацій (`PBKDF2-SHA256 · 600,000 iters`) на екрані введення пароля нотатки (`app/n/[id]/page.tsx`), внутрішнього формату `BNF3`, точних порогів `Rate Limit: 15/60/180/1000 req/min Upstash Redis`, `HMAC-SHA512` вебхуків та внутрішніх підказок `role === 'admin'` / `ADMIN_SECRET_KEY` / `admin_audit_logs` на `/security/gate`
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
 
 ---
 

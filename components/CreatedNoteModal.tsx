@@ -202,7 +202,7 @@ export default function CreatedNoteModal({
         </div>
       )}
 
-      {/* Split Link Architecture: Public Route + Masked #key=... Fragment */}
+      {/* Secret Link Card with Privacy Reveal */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="flex items-center gap-1.5 font-semibold text-[var(--color-text-primary)]">
@@ -214,81 +214,85 @@ export default function CreatedNoteModal({
           </span>
         </div>
 
-        <div className="astryx-panel p-4 space-y-3.5">
-          {/* Part 1: Public Route */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">
-              <span className="font-medium">
-                {lang === 'uk' ? '1. Адреса нотатки' : '1. Note link'}
-              </span>
-              <span className="text-[11px]">
-                {lang === 'uk' ? 'Без ключа розшифрування' : 'Without decryption key'}
-              </span>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border)] font-mono text-xs sm:text-sm text-[var(--color-text-primary)] break-all select-all">
-              {publicUrlPart}
-            </div>
+        <div className="astryx-panel p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-[var(--color-success-text)] font-medium flex items-center gap-1.5">
+              <Lock className="w-3 h-3" />
+              {lang === 'uk'
+                ? 'Одноразове секретне посилання'
+                : lang === 'pl'
+                ? 'Jednorazowy tajny link'
+                : lang === 'de'
+                ? 'Einmaliger geheimer Link'
+                : 'One-time secret link'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsKeyRevealed((prev) => !prev)}
+              className="astryx-btn-secondary h-7 px-3 text-[11px]"
+            >
+              {isKeyRevealed ? (
+                <>
+                  <EyeOff className="w-3 h-3" />
+                  <span>
+                    {lang === 'uk'
+                      ? 'Сховати посилання'
+                      : lang === 'pl'
+                      ? 'Ukryj link'
+                      : lang === 'de'
+                      ? 'Link verbergen'
+                      : 'Hide link'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3 h-3" />
+                  <span>
+                    {lang === 'uk'
+                      ? 'Показати повне посилання'
+                      : lang === 'pl'
+                      ? 'Pokaż pełny link'
+                      : lang === 'de'
+                      ? 'Link anzeigen'
+                      : 'Reveal full link'}
+                  </span>
+                </>
+              )}
+            </button>
           </div>
 
-          {/* Part 2: Secret #key=... Fragment with Reveal Animation */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-[var(--color-success-text)] font-medium flex items-center gap-1.5">
-                <Lock className="w-3 h-3" />
-                {lang === 'uk' ? '2. Ключ розшифрування (#key=...)' : '2. Decryption key (#key=...)'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsKeyRevealed((prev) => !prev)}
-                className="astryx-btn-secondary h-7 px-3 text-[11px]"
-              >
-                {isKeyRevealed ? (
-                  <>
-                    <EyeOff className="w-3 h-3" />
-                    <span>{lang === 'uk' ? 'Сховати ключ' : 'Hide key'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-3 h-3" />
-                    <span>{lang === 'uk' ? 'Показати ключ' : 'Reveal key'}</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <div className="relative overflow-hidden rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] px-3.5 py-2.5 font-mono text-xs sm:text-sm">
-              <AnimatePresence mode="wait">
-                {isKeyRevealed ? (
-                  <motion.div
-                    key="revealed"
-                    initial={{ opacity: 0, filter: 'blur(6px)', y: 3 }}
-                    animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
-                    exit={{ opacity: 0, filter: 'blur(6px)', y: -3 }}
-                    transition={{ duration: 0.2 }}
-                    className="text-[var(--color-success-text)] break-all select-all"
-                  >
-                    {secretFragment}
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="masked"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.16 }}
-                    onClick={() => setIsKeyRevealed(true)}
-                    className="flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <span className="text-[var(--color-text-tertiary)] tracking-widest select-none truncate">
-                      #key=••••••••••••••••••••••••••••••••••••••••
-                    </span>
-                    <span className="text-[10px] text-[var(--color-text-secondary)] shrink-0">
-                      AES-256-GCM
-                    </span>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+          <div className="relative overflow-hidden rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] px-3.5 py-2.5 font-mono text-xs sm:text-sm">
+            <AnimatePresence mode="wait">
+              {isKeyRevealed ? (
+                <motion.div
+                  key="revealed"
+                  initial={{ opacity: 0, filter: 'blur(6px)', y: 3 }}
+                  animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
+                  exit={{ opacity: 0, filter: 'blur(6px)', y: -3 }}
+                  transition={{ duration: 0.2 }}
+                  className="text-[var(--color-text-primary)] break-all select-all"
+                >
+                  {fullNoteUrl}
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="masked"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.16 }}
+                  onClick={() => setIsKeyRevealed(true)}
+                  className="flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="text-[var(--color-text-secondary)] tracking-wider select-none truncate">
+                    {publicUrlPart}••••••••••••••••••••••••••••
+                  </span>
+                  <span className="text-[10px] text-[var(--color-success-text)] shrink-0">
+                    {lang === 'uk' ? 'Захищено' : 'Protected'}
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 
@@ -407,10 +411,10 @@ export default function CreatedNoteModal({
           </span>
           <span
             className={`text-xs font-semibold ${
-              hasPassword ? 'text-[var(--color-success-text)] font-mono' : 'text-[var(--color-text-tertiary)]'
+              hasPassword ? 'text-[var(--color-success-text)]' : 'text-[var(--color-text-tertiary)]'
             }`}
           >
-            {hasPassword ? 'PBKDF2-600k' : t.modal.noneStatus}
+            {hasPassword ? t.modal.passwordSet : t.modal.noneStatus}
           </span>
         </div>
 

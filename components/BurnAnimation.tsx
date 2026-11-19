@@ -122,14 +122,8 @@ export default function BurnAnimation({ message, noteId }: BurnAnimationProps) {
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[var(--color-text-secondary)]">sessionStorage &amp; #key</span>
-          <span className="text-[var(--color-text-primary)] font-semibold">WIPED</span>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
           <span className="text-[var(--color-text-secondary)]">{t.burnAnimation.statusLine}</span>
           <span className="text-[var(--color-text-tertiary)]">
-            {noteId ? `note_${noteId.slice(0, 6)}… → ` : ''}
             {t.burnAnimation.status404}
           </span>
         </div>
