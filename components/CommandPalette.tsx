@@ -130,6 +130,21 @@ export default function CommandPalette() {
         },
       },
       {
+        id: 'request-secret',
+        title: lang === 'uk' ? 'Запросити секрет у клієнта' : 'Request a Secret Link',
+        subtitle:
+          lang === 'uk'
+            ? 'Створити посилання-запит для зворотного отримання пароля або ключа'
+            : 'Generate a secure link for someone to send you credentials',
+        category: t.commandPalette.sectionActions,
+        icon: <KeyRound className="w-4 h-4" />,
+        shortcut: 'Req',
+        action: () => {
+          closeCommandPalette();
+          router.push('/request');
+        },
+      },
+      {
         id: 'pricing',
         title: t.commandPalette.actionPricing,
         subtitle: 'View PRO plans, 50MB files & extended TTL limits',

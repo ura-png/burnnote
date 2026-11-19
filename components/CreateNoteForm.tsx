@@ -29,6 +29,8 @@ import {
   generateSecurePassword,
   derivePasswordCombinedMasterKey,
   extractSaltFromPasswordHash,
+  inspectFileSecurity,
+  sanitizeAttachmentFilename,
 } from '@/lib/security-and-crypto';
 import { createBurnNoteAction } from '@/app/actions';
 import { formatBytes } from '@/lib/utils';
@@ -76,7 +78,7 @@ export default function CreateNoteForm() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const validateAndSetFile = (file: File) => {
+  const validateAndSetFile = async (file: File) => {
     if (!isPro || planLimits.maxFileSizeBytes === 0) {
       openProGateModal(t.proGate.reasonFile);
       return;
@@ -85,6 +87,20 @@ export default function CreateNoteForm() {
       setErrorMessage(t.form.fileSizeExceeded);
       return;
     }
+
+    // Security inspection: Magic Bytes + dangerous executable / extension spoofing shield
+    try {
+      const inspection = await inspectFileSecurity(file, file.name);
+      if (!inspection.safeToUpload) {
+        setErrorMessage(
+          inspection.warningReason ||
+            'Цей тип файлу заблоковано політикою безпеки (потенційно небезпечний виконуваний файл).'
+        );
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+    } catch {}
+
     setSelectedFile(file);
     setErrorMessage(null);
   };
@@ -368,7 +384,7 @@ export default function CreateNoteForm() {
 
         fileMetaPayload = {
           storage: 'supabase',
-          name: encryptedFileResult.fileName,
+          name: sanitizeAttachmentFilename(encryptedFileResult.fileName),
           type: encryptedFileResult.fileType,
           size: encryptedFileResult.fileSize,
           encryptedSize: encryptedFileResult.encryptedSizeBytes,

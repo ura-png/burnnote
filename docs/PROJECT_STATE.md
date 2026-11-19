@@ -333,6 +333,23 @@
 
 ---
 
+## [2026-11-19 22:47] — Task: Malicious File Magic-Bytes Guard, In-Memory Zero-Disk Preview, Live Burn Receipt & Secret Request Links (`/request`)
+
+- **Змінені файли:** `lib/security-and-crypto.ts`, `components/CreateNoteForm.tsx`, `app/n/[id]/page.tsx`, `components/CreatedNoteModal.tsx`, `app/request/page.tsx`, `components/Navbar.tsx`, `components/CommandPalette.tsx`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  1. **Захист від шкідливих та замаскованих файлів (`inspectFileSecurity`, `sanitizeAttachmentFilename` у `lib/security-and-crypto.ts`):**
+     - Блокування прямих виконуваних файлів (`.exe`, `.bat`, `.cmd`, `.scr`, `.msi`, `.ps1`, `.vbs`, `.hta`, `.apk`, `.dll` тощо) на етапі прикріплення.
+     - Перевірка бінарних **Magic Bytes** (перших 256 байтів): виявляє та блокує Windows PE (`MZ`), Linux ELF (`\x7FELF`), Mach-O та `<svg`/`<script`/`<html`, замасковані під фото чи документи (наприклад, `photo.jpg` із байтами `.exe` усередині), і вирізає Unicode BiDi-символи (`\u202E`).
+  2. **Безпечний перегляд файлів у пам'яті браузера без збереження на диск (`In-Memory Secure Preview` у `app/n/[id]/page.tsx`):**
+     - Кнопка **«Переглянути без збереження»** розшифровує зображення (перевірені за Magic Bytes PNG/JPEG/GIF/WEBP) або текстові файли (`.txt`/`.json`/`.env`/`.md`) виключно в оперативній пам'яті браузера (`ObjectURL` без запису на диск), автоматично розмиває при втраті фокусу вікна та миттєво знищує при спаленні нотатки.
+  3. **Живий статус прочитання нотатки (`Live Burn Receipt` у `components/CreatedNoteModal.tsx`):**
+     - На екрані створеної нотатки додано індикатор стану в реальному часі (оновлення кожні 12с або по кнопці «Перевірити статус»): `Очікує прочитання` → `Нотатку прочитано та знищено о HH:MM:SS` без жодного доступу до вмісту чи ключа.
+  4. **Одноразовий «Запит секрету» (`/request`, `app/request/page.tsx`, `components/Navbar.tsx`, `components/CommandPalette.tsx`):**
+     - Нова сторінка `/request` дозволяє згенерувати персональне посилання-запит для клієнта/колеги (`?mode=reply&from=...&label=...`), відкривши яке, людина шифрує пароль чи ключ у браузері та отримує одноразове BurnNote-посилання для відправки у відповідь.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |

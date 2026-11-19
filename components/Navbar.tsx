@@ -21,7 +21,7 @@ import { useTheme } from '@/context/ThemeContext';
 
 export default function Navbar() {
   const pathname = usePathname();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { user, isPro, isEnterprise, openAuthModal, openAccountModal } = useAuth();
   const { toggleCommandPalette, openSecurityArch } = useModals();
   const { theme, toggleTheme } = useTheme();
@@ -62,6 +62,23 @@ export default function Navbar() {
           </Link>
 
           <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
+            <Link
+              href="/request"
+              className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
+                pathname === '/request'
+                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+              }`}
+            >
+              {lang === 'uk'
+                ? 'Запросити секрет'
+                : lang === 'pl'
+                ? 'Poproś o sekret'
+                : lang === 'de'
+                ? 'Geheimnis anfragen'
+                : 'Request Secret'}
+            </Link>
+
             <Link
               href="/pricing"
               className={`px-3 py-1.5 rounded-full text-sm transition-colors ${

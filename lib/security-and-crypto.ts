@@ -573,3 +573,197 @@ export function generateSecurePassword(length: number = 24): string {
   return result;
 }
 
+// ==============================================================================
+// Malicious File & Extension Spoofing Guard (Magic Bytes + BiDi + Executable Shield)
+// ==============================================================================
+
+const DANGEROUS_EXECUTABLE_EXTENSIONS = new Set([
+  'exe', 'bat', 'cmd', 'scr', 'pif', 'com', 'msi', 'msp', 'vbs', 'vbe', 'js', 'jse',
+  'ws', 'wsf', 'wsc', 'wsh', 'ps1', 'psm1', 'reg', 'hta', 'cpl', 'jar', 'lnk', 'inf',
+  'dll', 'sys', 'drv', 'apk', 'app', 'dmg', 'pkg', 'deb', 'rpm',
+]);
+
+/**
+ * Strip Unicode BiDi override characters (e.g. Right-to-Left Override \u202E used to disguise "cod.exe" as "exe.doc")
+ * and sanitize path traversal or illegal characters.
+ */
+export function sanitizeAttachmentFilename(rawName: string): string {
+  return (rawName || 'attachment.bin')
+    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\u0000-\u001F\u007F]/g, '')
+    .replace(/[/\\?%*:|"<>]/g, '_')
+    .replace(/\.\.+/g, '.')
+    .trim() || 'attachment.bin';
+}
+
+export interface FileSecurityInspection {
+  safeToUpload: boolean;
+  safeForInlinePreview: 'image' | 'text' | 'none';
+  detectedMime: string;
+  isDisguisedExecutable: boolean;
+  hasDangerousExtension: boolean;
+  warningReason?: string;
+}
+
+/**
+ * Inspect a File or decrypted Blob using actual binary Magic Bytes (first 16 bytes) and extension rules:
+ * - Blocks raw executable binaries (.exe, .bat, .scr, .cmd, .msi, .ps1, .vbs, .hta, etc.)
+ * - Detects disguised executables where an attacker renames a Windows PE (.exe "MZ") or ELF binary to "photo.jpg" or "doc.pdf"
+ * - Determines whether a decrypted file is 100% safe for In-Memory Preview (strictly verified PNG/JPEG/GIF/WEBP magic bytes, NEVER .svg or .html)
+ */
+export async function inspectFileSecurity(
+  blobOrFile: Blob,
+  fileName: string
+): Promise<FileSecurityInspection> {
+  const cleanName = sanitizeAttachmentFilename(fileName);
+  const lowerName = cleanName.toLowerCase();
+  const parts = lowerName.split('.').filter(Boolean);
+  const ext = parts.length > 1 ? parts[parts.length - 1] : '';
+  const secondExt = parts.length > 2 ? parts[parts.length - 2] : '';
+
+  const hasDangerousExtension =
+    DANGEROUS_EXECUTABLE_EXTENSIONS.has(ext) ||
+    (DANGEROUS_EXECUTABLE_EXTENSIONS.has(ext) && Boolean(secondExt));
+
+  // Read first 256 bytes for Magic Bytes & script tag inspection
+  const headerSlice = await blobOrFile.slice(0, 256).arrayBuffer();
+  const b = new Uint8Array(headerSlice);
+
+  // 1. Check for Windows PE / DOS Executable Magic Bytes: "MZ" (0x4D 0x5A)
+  const isWindowsPe = b.length >= 2 && b[0] === 0x4d && b[1] === 0x5a;
+  // 2. Check for Linux ELF Executable Magic Bytes: 0x7F 'E' 'L' 'F'
+  const isElfBinary =
+    b.length >= 4 && b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46;
+  // 3. Check for macOS Mach-O Magic Bytes
+  const isMachO =
+    b.length >= 4 &&
+    ((b[0] === 0xfe && b[1] === 0xed && b[2] === 0xfa && (b[3] === 0xce || b[3] === 0xcf)) ||
+      (b[0] === 0xcf && b[1] === 0xfa && b[2] === 0xed && b[3] === 0xfe));
+
+  const isBinaryExecutable = isWindowsPe || isElfBinary || isMachO;
+
+  // 4. Verify true raster image Magic Bytes (PNG, JPEG, GIF, WEBP)
+  const isPng =
+    b.length >= 8 &&
+    b[0] === 0x89 &&
+    b[1] === 0x50 &&
+    b[2] === 0x4e &&
+    b[3] === 0x47 &&
+    b[4] === 0x0d &&
+    b[5] === 0x0a &&
+    b[6] === 0x1a &&
+    b[7] === 0x0a;
+  const isJpeg = b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  const isGif =
+    b.length >= 6 &&
+    b[0] === 0x47 &&
+    b[1] === 0x49 &&
+    b[2] === 0x46 &&
+    b[3] === 0x38 &&
+    (b[4] === 0x37 || b[4] === 0x39) &&
+    b[5] === 0x61;
+  const isWebp =
+    b.length >= 12 &&
+    b[0] === 0x52 &&
+    b[1] === 0x49 &&
+    b[2] === 0x46 &&
+    b[3] === 0x46 &&
+    b[8] === 0x57 &&
+    b[9] === 0x45 &&
+    b[10] === 0x42 &&
+    b[11] === 0x50;
+
+  // Check for HTML / SVG script injection disguised as image
+  const headAscii = new TextDecoder('utf-8', { fatal: false }).decode(b).toLowerCase();
+  const containsHtmlOrSvgScript =
+    headAscii.includes('<script') ||
+    headAscii.includes('<svg') ||
+    headAscii.includes('<!doctype html') ||
+    headAscii.includes('<html');
+
+  const claimsSafeDocumentOrImage = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'json', 'csv', 'md', 'env'].includes(ext);
+  const isDisguisedExecutable =
+    (isBinaryExecutable && claimsSafeDocumentOrImage) ||
+    (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext) && containsHtmlOrSvgScript);
+
+  if (isDisguisedExecutable) {
+    return {
+      safeToUpload: false,
+      safeForInlinePreview: 'none',
+      detectedMime: 'application/x-msdownload',
+      isDisguisedExecutable: true,
+      hasDangerousExtension: true,
+      warningReason:
+        'Виявлено маскування виконуваного файлу або скрипту під безпечний документ/зображення (Magic Bytes Mismatch). Файл заблоковано.',
+    };
+  }
+
+  if (hasDangerousExtension || isBinaryExecutable) {
+    return {
+      safeToUpload: false,
+      safeForInlinePreview: 'none',
+      detectedMime: 'application/octet-stream',
+      isDisguisedExecutable: false,
+      hasDangerousExtension: true,
+      warningReason:
+        'Пряме прикріплення виконуваних файлів (.exe, .bat, .cmd, .scr, .msi, .ps1, .vbs, .apk) заборонено політикою безпеки. Запакуйте архів (.zip) або передайте текстовий код.',
+    };
+  }
+
+  if (isPng) {
+    return {
+      safeToUpload: true,
+      safeForInlinePreview: 'image',
+      detectedMime: 'image/png',
+      isDisguisedExecutable: false,
+      hasDangerousExtension: false,
+    };
+  }
+  if (isJpeg) {
+    return {
+      safeToUpload: true,
+      safeForInlinePreview: 'image',
+      detectedMime: 'image/jpeg',
+      isDisguisedExecutable: false,
+      hasDangerousExtension: false,
+    };
+  }
+  if (isGif) {
+    return {
+      safeToUpload: true,
+      safeForInlinePreview: 'image',
+      detectedMime: 'image/gif',
+      isDisguisedExecutable: false,
+      hasDangerousExtension: false,
+    };
+  }
+  if (isWebp) {
+    return {
+      safeToUpload: true,
+      safeForInlinePreview: 'image',
+      detectedMime: 'image/webp',
+      isDisguisedExecutable: false,
+      hasDangerousExtension: false,
+    };
+  }
+
+  const isSafeTextExt = ['txt', 'json', 'env', 'md', 'csv', 'log', 'yml', 'yaml'].includes(ext);
+  if (isSafeTextExt && !containsHtmlOrSvgScript && blobOrFile.size <= 256 * 1024) {
+    return {
+      safeToUpload: true,
+      safeForInlinePreview: 'text',
+      detectedMime: 'text/plain',
+      isDisguisedExecutable: false,
+      hasDangerousExtension: false,
+    };
+  }
+
+  return {
+    safeToUpload: true,
+    safeForInlinePreview: 'none',
+    detectedMime: blobOrFile.type || 'application/octet-stream',
+    isDisguisedExecutable: false,
+    hasDangerousExtension: false,
+  };
+}
+
+

@@ -19,8 +19,11 @@ import {
   Trash2,
   ShieldAlert,
   Timer,
+  Flame,
+  RefreshCw,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
+import { getNoteMetadataAction } from '@/app/actions';
 
 export interface CreatedNotePayload {
   noteId: string;
@@ -56,6 +59,47 @@ export default function CreatedNoteModal({
   const [clipboardCountdown, setClipboardCountdown] = useState<number | null>(null);
   const [clipboardCleared, setClipboardCleared] = useState(false);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Live Burn Receipt state (polls read/burned status without touching content or key)
+  const [liveStatus, setLiveStatus] = useState<'ACTIVE' | 'BURNED'>('ACTIVE');
+  const [viewsRemaining, setViewsRemaining] = useState<number>(maxViews);
+  const [burnedAtTime, setBurnedAtTime] = useState<string | null>(null);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+
+  const checkLiveReceiptStatus = async () => {
+    if (liveStatus === 'BURNED') return;
+    setIsCheckingStatus(true);
+    try {
+      const meta = await getNoteMetadataAction(noteId);
+      if (!meta.exists) {
+        setLiveStatus('BURNED');
+        setViewsRemaining(0);
+        setBurnedAtTime(
+          new Date().toLocaleTimeString(lang === 'uk' ? 'uk-UA' : 'en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
+      } else if ('viewsRemaining' in meta && typeof meta.viewsRemaining === 'number') {
+        setViewsRemaining(meta.viewsRemaining);
+      }
+    } catch {
+    } finally {
+      setIsCheckingStatus(false);
+    }
+  };
+
+  // Poll every 12 seconds while tab is open and note is still active
+  useEffect(() => {
+    if (liveStatus === 'BURNED') return;
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        checkLiveReceiptStatus();
+      }
+    }, 12000);
+    return () => clearInterval(interval);
+  }, [noteId, liveStatus]);
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://burnnote-eta.vercel.app';
@@ -201,6 +245,49 @@ export default function CreatedNoteModal({
           <span>{notice}</span>
         </div>
       )}
+
+      {/* Live Burn Receipt Status Bar */}
+      <div
+        className={`p-3.5 rounded-[12px] flex flex-wrap items-center justify-between gap-2.5 text-xs ${
+          liveStatus === 'BURNED' ? 'astryx-badge-danger' : 'astryx-panel'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          {liveStatus === 'BURNED' ? (
+            <Flame className="w-4 h-4 shrink-0 text-[var(--color-error)]" />
+          ) : (
+            <span className="w-2 h-2 rounded-full bg-[var(--color-success)] animate-pulse shrink-0" />
+          )}
+          <div>
+            <span className="font-semibold text-[var(--color-text-primary)]">
+              {liveStatus === 'BURNED'
+                ? lang === 'uk'
+                  ? `Нотатку прочитано та знищено${burnedAtTime ? ` о ${burnedAtTime}` : ''}`
+                  : `Note read & permanently burned${burnedAtTime ? ` at ${burnedAtTime}` : ''}`
+                : lang === 'uk'
+                ? 'Статус: Очікує прочитання'
+                : 'Status: Waiting to be opened'}
+            </span>
+            {liveStatus === 'ACTIVE' && (
+              <span className="text-[11px] text-[var(--color-text-secondary)] ml-2 font-mono">
+                ({lang === 'uk' ? `залишилось переглядів: ${viewsRemaining}` : `${viewsRemaining} view(s) left`})
+              </span>
+            )}
+          </div>
+        </div>
+
+        {liveStatus === 'ACTIVE' && (
+          <button
+            type="button"
+            disabled={isCheckingStatus}
+            onClick={checkLiveReceiptStatus}
+            className="astryx-btn-secondary h-7 px-3 text-[11px] disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3 h-3 ${isCheckingStatus ? 'animate-spin' : ''}`} />
+            <span>{lang === 'uk' ? 'Перевірити статус' : 'Check status'}</span>
+          </button>
+        )}
+      </div>
 
       {/* Secret Link Card with Privacy Reveal */}
       <div className="space-y-3">

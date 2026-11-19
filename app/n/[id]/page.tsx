@@ -27,6 +27,8 @@ import {
   decryptFile,
   decryptFileFromArrayBuffer,
   derivePasswordCombinedMasterKey,
+  inspectFileSecurity,
+  sanitizeAttachmentFilename,
 } from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
 import { formatBytes, formatTimeRemaining } from '@/lib/utils';
@@ -72,6 +74,10 @@ export default function ViewNotePage() {
   } | null>(null);
   const [isDownloadingFile, setIsDownloadingFile] = useState(false);
   const [fileBurnedInStorage, setFileBurnedInStorage] = useState(false);
+  const [previewObjectUrl, setPreviewObjectUrl] = useState<string | null>(null);
+  const [previewTextContent, setPreviewTextContent] = useState<string | null>(null);
+  const [previewWarning, setPreviewWarning] = useState<string | null>(null);
+  const [decryptedBlobCache, setDecryptedBlobCache] = useState<Blob | null>(null);
 
   const [copied, setCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -197,6 +203,15 @@ export default function ViewNotePage() {
     setTimeout(() => {
       setDecryptedContent('');
       setAttachedFile(null);
+      setDecryptedBlobCache(null);
+      setPreviewTextContent(null);
+      setPreviewWarning(null);
+      if (previewObjectUrl) {
+        try {
+          URL.revokeObjectURL(previewObjectUrl);
+        } catch {}
+        setPreviewObjectUrl(null);
+      }
       setEncryptionKey(null);
       activeKeyRef.current = null;
       fileAccessRef.current = null;
@@ -205,7 +220,7 @@ export default function ViewNotePage() {
       setStage('BURNED');
       router.replace('/burned');
     }, 700);
-  }, [isBurningAnimation, router, wipeEphemeralStorage, burnStorageFileIfFinal]);
+  }, [isBurningAnimation, router, wipeEphemeralStorage, burnStorageFileIfFinal, previewObjectUrl]);
 
   // Screen burn countdown timer after reading
   useEffect(() => {
@@ -409,64 +424,56 @@ export default function ViewNotePage() {
     } catch {}
   };
 
-  const handleDownloadFile = async () => {
-    if (!attachedFile || isDownloadingFile) return;
+  // Fetch and decrypt the attached file once into browser RAM (shared by In-Memory Preview & Save)
+  const fetchAndDecryptAttachmentBlob = async (): Promise<Blob | null> => {
+    if (!attachedFile) return null;
+    if (decryptedBlobCache) return decryptedBlobCache;
+
     const activeKey = encryptionKey || activeKeyRef.current;
+    let blob: Blob;
 
-    setIsDownloadingFile(true);
-    try {
-      let blob: Blob;
+    if (attachedFile.storage === 'supabase') {
+      const access = fileAccessRef.current;
+      if (!access || access.burned) {
+        alert('Зашифрований файл уже знищено зі сховища.');
+        return null;
+      }
+      if (!activeKey) {
+        alert(t.view.keyMissingTitle);
+        return null;
+      }
 
-      if (attachedFile.storage === 'supabase') {
-        const access = fileAccessRef.current;
-        if (!access || access.burned) {
-          alert('Зашифрований файл уже знищено зі сховища.');
-          return;
-        }
-        if (!activeKey) {
-          alert(t.view.keyMissingTitle);
-          return;
-        }
+      const dlRes = await fetch('/api/files/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: access.token }),
+      });
+      const dlJson = await dlRes.json().catch(() => ({}));
+      if (!dlRes.ok || !dlJson.success || !dlJson.signedUrl) {
+        throw new Error(dlJson.error || 'Signed download URL unavailable.');
+      }
 
-        const dlRes = await fetch('/api/files/download', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: access.token }),
-        });
-        const dlJson = await dlRes.json().catch(() => ({}));
-        if (!dlRes.ok || !dlJson.success || !dlJson.signedUrl) {
-          throw new Error(dlJson.error || 'Signed download URL unavailable.');
-        }
+      const blobRes = await fetch(dlJson.signedUrl);
+      if (!blobRes.ok) {
+        throw new Error('Failed to fetch encrypted blob from Storage.');
+      }
+      const encryptedArrayBuffer = await blobRes.arrayBuffer();
 
-        const blobRes = await fetch(dlJson.signedUrl);
-        if (!blobRes.ok) {
-          throw new Error('Failed to fetch encrypted blob from Storage.');
-        }
-        const encryptedArrayBuffer = await blobRes.arrayBuffer();
+      blob = await decryptFileFromArrayBuffer(
+        encryptedArrayBuffer,
+        activeKey,
+        attachedFile.type
+      );
 
-        blob = await decryptFileFromArrayBuffer(
-          encryptedArrayBuffer,
-          activeKey,
-          attachedFile.type
-        );
-
-        if (access.isFinalView) {
-          burnStorageFileIfFinal(false);
-        }
-      } else {
-        const inlineData = attachedFile.data || '';
-        if (activeKey) {
-          try {
-            blob = await decryptFile(inlineData, activeKey, attachedFile.type);
-          } catch {
-            const binaryString = atob(inlineData);
-            const bytes = new Uint8Array(binaryString.length);
-            for (let i = 0; i < binaryString.length; i++) {
-              bytes[i] = binaryString.charCodeAt(i);
-            }
-            blob = new Blob([bytes], { type: attachedFile.type });
-          }
-        } else {
+      if (access.isFinalView) {
+        burnStorageFileIfFinal(false);
+      }
+    } else {
+      const inlineData = attachedFile.data || '';
+      if (activeKey) {
+        try {
+          blob = await decryptFile(inlineData, activeKey, attachedFile.type);
+        } catch {
           const binaryString = atob(inlineData);
           const bytes = new Uint8Array(binaryString.length);
           for (let i = 0; i < binaryString.length; i++) {
@@ -474,11 +481,83 @@ export default function ViewNotePage() {
           }
           blob = new Blob([bytes], { type: attachedFile.type });
         }
+      } else {
+        const binaryString = atob(inlineData);
+        const bytes = new Uint8Array(binaryString.length);
+        for (let i = 0; i < binaryString.length; i++) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+        blob = new Blob([bytes], { type: attachedFile.type });
+      }
+    }
+
+    setDecryptedBlobCache(blob);
+    return blob;
+  };
+
+  const handleSecureInMemoryPreview = async () => {
+    if (!attachedFile || isDownloadingFile) return;
+    setPreviewWarning(null);
+    setIsDownloadingFile(true);
+    try {
+      const blob = await fetchAndDecryptAttachmentBlob();
+      if (!blob) return;
+
+      const inspection = await inspectFileSecurity(blob, attachedFile.name);
+      if (inspection.isDisguisedExecutable || inspection.hasDangerousExtension) {
+        setPreviewWarning(
+          inspection.warningReason ||
+            'Увага! Файл має ознаки замаскованого виконуваного коду. Перегляд заблоковано.'
+        );
+        return;
       }
 
-      const sanitizedFileName = (attachedFile.name || 'decrypted-file')
-        .replace(/[/\\?%*:|"<>]/g, '_')
-        .replace(/\.\.+/g, '.');
+      if (inspection.safeForInlinePreview === 'image') {
+        const safeBlob = new Blob([blob], { type: inspection.detectedMime });
+        const objUrl = URL.createObjectURL(safeBlob);
+        if (previewObjectUrl) {
+          try {
+            URL.revokeObjectURL(previewObjectUrl);
+          } catch {}
+        }
+        setPreviewObjectUrl(objUrl);
+        setPreviewTextContent(null);
+      } else if (inspection.safeForInlinePreview === 'text') {
+        const txt = await blob.text();
+        setPreviewTextContent(txt);
+        setPreviewObjectUrl(null);
+      } else {
+        setPreviewWarning(
+          lang === 'uk'
+            ? 'Для цього формату безпечний перегляд у пам’яті недоступний — скористайтеся кнопкою збереження.'
+            : 'In-memory preview is only available for verified images and plain text files. Please use Save File.'
+        );
+      }
+    } catch {
+      alert(t.view.fileDownloadError);
+    } finally {
+      setIsDownloadingFile(false);
+    }
+  };
+
+  const handleDownloadFile = async () => {
+    if (!attachedFile || isDownloadingFile) return;
+
+    setIsDownloadingFile(true);
+    try {
+      const blob = await fetchAndDecryptAttachmentBlob();
+      if (!blob) return;
+
+      const inspection = await inspectFileSecurity(blob, attachedFile.name);
+      if (inspection.isDisguisedExecutable) {
+        setPreviewWarning(
+          inspection.warningReason ||
+            'Виявлено невідповідність вмісту файлу його розширенню (потенційно шкідливий файл).'
+        );
+        return;
+      }
+
+      const sanitizedFileName = sanitizeAttachmentFilename(attachedFile.name || 'decrypted-file');
 
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -867,35 +946,125 @@ export default function ViewNotePage() {
             </div>
           </div>
 
-          {/* Attached File */}
+          {/* Attached File + In-Memory Zero-Disk Preview */}
           {attachedFile && (
-            <div className="astryx-panel p-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3 overflow-hidden">
-                <Paperclip className="w-4 h-4 text-[var(--color-brand)] shrink-0" />
-                <div className="overflow-hidden">
-                  <p className="text-sm font-medium text-[var(--color-text-primary)] truncate max-w-[220px] sm:max-w-xs">
-                    {attachedFile.name}
-                  </p>
-                  <p className="text-xs font-mono text-[var(--color-text-tertiary)]">
-                    {formatBytes(attachedFile.size)} · {attachedFile.type || 'binary'}
-                  </p>
+            <div className="astryx-panel p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 overflow-hidden">
+                  <Paperclip className="w-4 h-4 text-[var(--color-brand)] shrink-0" />
+                  <div className="overflow-hidden">
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] truncate max-w-[220px] sm:max-w-xs">
+                      {sanitizeAttachmentFilename(attachedFile.name)}
+                    </p>
+                    <p className="text-xs font-mono text-[var(--color-text-tertiary)]">
+                      {formatBytes(attachedFile.size)} · {attachedFile.type || 'binary'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={handleSecureInMemoryPreview}
+                    disabled={
+                      isDownloadingFile ||
+                      (!decryptedBlobCache && attachedFile.storage === 'supabase' && fileBurnedInStorage)
+                    }
+                    className="astryx-btn-secondary flex-1 sm:flex-initial h-10 sm:h-9 px-3.5 text-xs disabled:opacity-50"
+                  >
+                    <span>
+                      {isDownloadingFile
+                        ? lang === 'uk'
+                          ? 'Розшифрування...'
+                          : 'Decrypting...'
+                        : lang === 'uk'
+                        ? 'Переглянути без збереження'
+                        : 'Preview in RAM'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadFile}
+                    disabled={
+                      isDownloadingFile ||
+                      (!decryptedBlobCache && attachedFile.storage === 'supabase' && fileBurnedInStorage)
+                    }
+                    className="astryx-btn-primary flex-1 sm:flex-initial h-10 sm:h-9 px-4 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      {isDownloadingFile
+                        ? 'Decrypting...'
+                        : !decryptedBlobCache && attachedFile.storage === 'supabase' && fileBurnedInStorage
+                        ? 'Downloaded & purged'
+                        : t.view.saveFileBtn}
+                    </span>
+                  </button>
                 </div>
               </div>
 
-              <button
-                onClick={handleDownloadFile}
-                disabled={isDownloadingFile || (attachedFile.storage === 'supabase' && fileBurnedInStorage)}
-                className="astryx-btn-primary w-full sm:w-auto h-10 sm:h-9 px-4 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>
-                  {isDownloadingFile
-                    ? 'Decrypting...'
-                    : attachedFile.storage === 'supabase' && fileBurnedInStorage
-                    ? 'Downloaded & purged'
-                    : t.view.saveFileBtn}
-                </span>
-              </button>
+              {previewWarning && (
+                <div className="p-3 rounded-[10px] astryx-badge-danger text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{previewWarning}</span>
+                </div>
+              )}
+
+              {previewObjectUrl && (
+                <div
+                  className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-surface)] p-3 space-y-2"
+                  style={{ filter: isScreenBlurred ? 'blur(12px)' : 'none' }}
+                >
+                  <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">
+                    <span>
+                      {lang === 'uk'
+                        ? 'Безпечний перегляд у пам’яті браузера (на диск не збережено)'
+                        : 'In-memory secure preview (zero disk footprint)'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        URL.revokeObjectURL(previewObjectUrl);
+                        setPreviewObjectUrl(null);
+                      }}
+                      className="text-[var(--color-error-text)] hover:underline"
+                    >
+                      {lang === 'uk' ? 'Сховати' : 'Close'}
+                    </button>
+                  </div>
+                  <img
+                    src={previewObjectUrl}
+                    alt="Decrypted preview"
+                    className="max-h-[420px] w-auto mx-auto rounded-[8px] object-contain"
+                  />
+                </div>
+              )}
+
+              {previewTextContent !== null && (
+                <div
+                  className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-code)] p-3.5 space-y-2"
+                  style={{ filter: isScreenBlurred ? 'blur(10px)' : 'none' }}
+                >
+                  <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">
+                    <span>
+                      {lang === 'uk'
+                        ? 'Текстовий перегляд у пам’яті браузера'
+                        : 'In-memory text preview'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTextContent(null)}
+                      className="text-[var(--color-error-text)] hover:underline"
+                    >
+                      {lang === 'uk' ? 'Сховати' : 'Close'}
+                    </button>
+                  </div>
+                  <pre className="font-mono text-xs text-[var(--color-text-primary)] whitespace-pre-wrap break-words max-h-[320px] overflow-y-auto">
+                    {previewTextContent}
+                  </pre>
+                </div>
+              )}
             </div>
           )}
 
