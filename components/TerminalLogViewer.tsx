@@ -144,10 +144,10 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
       </div>
 
       {/* Filter Toolbar */}
-      <div className="px-5 py-2.5 bg-[var(--color-background-surface)] border-b border-[var(--color-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Filter className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-          <span className="text-[var(--color-text-tertiary)] mr-1">{t.admin.filterLabel}</span>
+      <div className="px-4 sm:px-5 py-2.5 bg-[var(--color-background-surface)] border-b border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+          <Filter className="w-3.5 h-3.5 text-[var(--color-text-tertiary)] shrink-0" />
+          <span className="text-[var(--color-text-tertiary)] mr-1 shrink-0">{t.admin.filterLabel}</span>
           {[
             { id: 'ALL', label: `${t.admin.filterAll} (${logs.length})` },
             { id: 'ALERTS', label: t.admin.filterAlerts },
@@ -157,7 +157,7 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
             <button
               key={item.id}
               onClick={() => setFilter(item.id)}
-              className={`px-2.5 py-1 rounded-full text-xs transition-colors ${
+              className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-xs transition-colors ${
                 filter === item.id
                   ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] font-semibold'
                   : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-overlay-hover)] hover:text-[var(--color-text-primary)]'
@@ -168,7 +168,7 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
           ))}
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex items-center justify-between sm:justify-end gap-3 text-xs pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--color-border)]">
           <button
             onClick={() => setAutoScroll(!autoScroll)}
             className="inline-flex items-center gap-1 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
@@ -190,7 +190,7 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
       </div>
 
       {/* Log Stream */}
-      <div className="bg-[var(--color-background-code)] p-4 h-[440px] overflow-y-auto font-mono text-xs text-[var(--color-text-primary)] space-y-1.5 select-text">
+      <div className="bg-[var(--color-background-code)] p-3 sm:p-4 h-[340px] sm:h-[440px] overflow-y-auto font-mono text-xs text-[var(--color-text-primary)] space-y-1.5 select-text">
         {filteredLogs.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-[var(--color-text-tertiary)] space-y-2">
             <Radio className="w-7 h-7 opacity-60" />

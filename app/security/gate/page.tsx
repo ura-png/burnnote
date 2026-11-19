@@ -47,8 +47,8 @@ export default function AdminAuthGatePage() {
   };
 
   return (
-    <div className="max-w-md mx-auto py-8 sm:py-12 px-4">
-      <div className="astryx-surface p-6 sm:p-8 space-y-6">
+    <div className="max-w-md mx-auto py-4 sm:py-10 px-2 sm:px-4">
+      <div className="astryx-surface p-5 sm:p-8 space-y-5 sm:space-y-6">
         <div className="flex flex-col items-center text-center space-y-2.5">
           <div className="w-12 h-12 rounded-2xl bg-[var(--color-background-muted)] border border-[var(--color-border-emphasized)] flex items-center justify-center text-[var(--color-text-primary)]">
             <ShieldCheck className="w-6 h-6" />
@@ -118,7 +118,6 @@ export default function AdminAuthGatePage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@company.com"
                   className="astryx-input w-full px-3.5 py-2.5 text-sm"
-                  autoFocus
                 />
               </div>
               <div className="space-y-1.5">
@@ -149,7 +148,6 @@ export default function AdminAuthGatePage() {
                 onChange={(e) => setMasterKey(e.target.value)}
                 placeholder="Paste ADMIN_SECRET_KEY..."
                 className="astryx-input w-full px-3.5 py-2.5 text-sm font-mono"
-                autoFocus
               />
             </div>
           )}

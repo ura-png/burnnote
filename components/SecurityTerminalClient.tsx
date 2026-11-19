@@ -249,7 +249,7 @@ export default function SecurityTerminalClient() {
   return (
     <div className="space-y-6 max-w-6xl mx-auto py-2">
       {/* Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--color-border)] pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 border-b border-[var(--color-border)] pb-4 sm:pb-5">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
             <span className="w-2 h-2 rounded-full bg-[var(--color-success)]" />
@@ -257,30 +257,30 @@ export default function SecurityTerminalClient() {
               {t.admin.pageBadge}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-[var(--color-text-primary)]">
+          <h1 className="text-xl sm:text-3xl font-semibold tracking-[-0.025em] text-[var(--color-text-primary)]">
             {t.admin.pageTitle}
           </h1>
-          <p className="text-xs text-[var(--color-text-secondary)]">{t.admin.pageDesc}</p>
+          <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">{t.admin.pageDesc}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             onClick={fetchTelemetry}
             disabled={isRefreshing}
-            className="astryx-btn-secondary h-9 px-3.5 text-xs"
+            className="astryx-btn-secondary h-9 px-3 sm:px-3.5 text-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>{isRefreshing ? t.admin.refreshing : t.admin.refreshBtn}</span>
           </button>
 
-          <div className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full astryx-badge-success text-xs font-medium">
-            <UserCheck className="w-3.5 h-3.5" />
+          <div className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full astryx-badge-success text-xs font-medium">
+            <UserCheck className="w-3.5 h-3.5 shrink-0" />
             <span>{t.admin.authenticated}</span>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full astryx-badge text-xs">
+          <div className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full astryx-badge text-xs">
             <Radio
-              className={`w-3.5 h-3.5 ${
+              className={`w-3.5 h-3.5 shrink-0 ${
                 isConnected ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'
               }`}
             />
@@ -292,7 +292,7 @@ export default function SecurityTerminalClient() {
           <button
             onClick={handleLogout}
             disabled={isLoggingOut}
-            className="astryx-btn-secondary h-9 px-3.5 text-xs text-[var(--color-error-text)]"
+            className="astryx-btn-secondary h-9 px-3 sm:px-3.5 text-xs text-[var(--color-error-text)] ml-auto sm:ml-0"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{isLoggingOut ? t.admin.loggingOut : t.admin.logout}</span>
@@ -346,51 +346,59 @@ export default function SecurityTerminalClient() {
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'OVERVIEW' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="astryx-surface p-5 flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-[12px] bg-[var(--color-background-muted)] flex items-center justify-center text-[var(--color-text-primary)]">
-                <Clock className="w-5 h-5" />
+        <div className="space-y-4 sm:space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="astryx-surface p-3.5 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] sm:rounded-[12px] bg-[var(--color-background-muted)] flex items-center justify-center text-[var(--color-text-primary)] shrink-0">
+                <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div>
-                <p className="text-xs text-[var(--color-text-secondary)]">{t.admin.statsToday}</p>
-                <p className="text-2xl font-semibold font-mono text-[var(--color-text-primary)]">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs text-[var(--color-text-secondary)] leading-tight">
+                  {t.admin.statsToday}
+                </p>
+                <p className="text-xl sm:text-2xl font-semibold font-mono text-[var(--color-text-primary)] mt-0.5">
                   {telemetry.createdToday}
                 </p>
               </div>
             </div>
 
-            <div className="astryx-surface p-5 flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-[12px] bg-[var(--color-background-muted)] flex items-center justify-center text-[var(--color-text-primary)]">
-                <Calendar className="w-5 h-5" />
+            <div className="astryx-surface p-3.5 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] sm:rounded-[12px] bg-[var(--color-background-muted)] flex items-center justify-center text-[var(--color-text-primary)] shrink-0">
+                <Calendar className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div>
-                <p className="text-xs text-[var(--color-text-secondary)]">{t.admin.statsWeek}</p>
-                <p className="text-2xl font-semibold font-mono text-[var(--color-text-primary)]">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs text-[var(--color-text-secondary)] leading-tight">
+                  {t.admin.statsWeek}
+                </p>
+                <p className="text-xl sm:text-2xl font-semibold font-mono text-[var(--color-text-primary)] mt-0.5">
                   {telemetry.createdWeek}
                 </p>
               </div>
             </div>
 
-            <div className="astryx-surface p-5 flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-[12px] bg-[var(--color-brand-bg)] flex items-center justify-center text-[var(--color-brand)]">
-                <Lock className="w-5 h-5" />
+            <div className="astryx-surface p-3.5 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] sm:rounded-[12px] bg-[var(--color-brand-bg)] flex items-center justify-center text-[var(--color-brand)] shrink-0">
+                <Lock className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div>
-                <p className="text-xs text-[var(--color-text-secondary)]">{t.admin.statsActive}</p>
-                <p className="text-2xl font-semibold font-mono text-[var(--color-brand-text)]">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs text-[var(--color-text-secondary)] leading-tight">
+                  {t.admin.statsActive}
+                </p>
+                <p className="text-xl sm:text-2xl font-semibold font-mono text-[var(--color-brand-text)] mt-0.5">
                   {telemetry.activeNotes}
                 </p>
               </div>
             </div>
 
-            <div className="astryx-surface p-5 flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-[12px] bg-[var(--color-error-bg)] flex items-center justify-center text-[var(--color-error)]">
-                <Flame className="w-5 h-5" />
+            <div className="astryx-surface p-3.5 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] sm:rounded-[12px] bg-[var(--color-error-bg)] flex items-center justify-center text-[var(--color-error)] shrink-0">
+                <Flame className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div>
-                <p className="text-xs text-[var(--color-text-secondary)]">{t.admin.statsBurned}</p>
-                <p className="text-2xl font-semibold font-mono text-[var(--color-error-text)]">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs text-[var(--color-text-secondary)] leading-tight">
+                  {t.admin.statsBurned}
+                </p>
+                <p className="text-xl sm:text-2xl font-semibold font-mono text-[var(--color-error-text)] mt-0.5">
                   {telemetry.burnedNotes}
                 </p>
               </div>
@@ -398,11 +406,11 @@ export default function SecurityTerminalClient() {
           </div>
 
           {/* Lifecycle Progress */}
-          <div className="astryx-surface p-5 space-y-3">
-            <div className="flex items-center justify-between text-xs">
+          <div className="astryx-surface p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[var(--color-text-primary)] flex items-center gap-1.5">
-                <Flame className="w-4 h-4 text-[var(--color-error)]" />
-                {t.admin.lifecycleRatioTitle}
+                <Flame className="w-4 h-4 text-[var(--color-error)] shrink-0" />
+                <span>{t.admin.lifecycleRatioTitle}</span>
               </span>
               <span className="font-mono text-[var(--color-text-secondary)]">
                 {telemetry.burnedNotes} {t.admin.ratioBurned} / {telemetry.activeNotes}{' '}
@@ -421,14 +429,14 @@ export default function SecurityTerminalClient() {
               />
             </div>
 
-            <div className="flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-text-secondary)]">
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[var(--color-error)]" />
-                {t.admin.statsBurnedHint}
+                <span className="w-2 h-2 rounded-full bg-[var(--color-error)] shrink-0" />
+                <span>{t.admin.statsBurnedHint}</span>
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[var(--color-brand)]" />
-                {t.admin.statsActiveHint}
+                <span className="w-2 h-2 rounded-full bg-[var(--color-brand)] shrink-0" />
+                <span>{t.admin.statsActiveHint}</span>
               </span>
             </div>
           </div>
@@ -593,8 +601,8 @@ export default function SecurityTerminalClient() {
             </div>
           </div>
 
-          <div className="astryx-surface p-5 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="astryx-surface p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-[var(--color-text-secondary)]" />
                 <span>{t.admin.recentSubscribers || 'Recent Subscription Activity'}</span>
@@ -602,34 +610,30 @@ export default function SecurityTerminalClient() {
               <span className="text-xs text-[var(--color-text-tertiary)]">Live Billing Telemetry</span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] text-[var(--color-text-tertiary)] text-[11px] uppercase">
-                    <th className="py-2.5 px-3">{t.admin.accountCol || 'Account ID'}</th>
-                    <th className="py-2.5 px-3">{t.admin.emailCol || 'Masked Email'}</th>
-                    <th className="py-2.5 px-3">{t.admin.planCol || 'Tier'}</th>
-                    <th className="py-2.5 px-3">{t.admin.cycleCol || 'Cycle'}</th>
-                    <th className="py-2.5 px-3">{t.admin.statusCol || 'Status'}</th>
-                    <th className="py-2.5 px-3">{t.admin.dateCol || 'Subscribed'}</th>
-                    <th className="py-2.5 px-3">Override Plan</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
+            {telemetry.usersTelemetry.recentSubscribers.length === 0 ? (
+              <div className="astryx-panel p-6 text-center text-xs text-[var(--color-text-tertiary)]">
+                Поки що немає зареєстрованих профілів у базі даних.
+              </div>
+            ) : (
+              <>
+                {/* Mobile Card List (< 768px) — zero horizontal scroll needed */}
+                <div className="md:hidden space-y-2.5">
                   {telemetry.usersTelemetry.recentSubscribers.map((sub, idx) => (
-                    <tr
+                    <div
                       key={sub.id || idx}
-                      className="hover:bg-[var(--color-overlay-hover)] transition-colors"
+                      className="astryx-panel p-3.5 space-y-3 text-xs"
                     >
-                      <td className="py-3 px-3 text-[var(--color-text-tertiary)] font-mono text-[11px]">
-                        <code>{sub.id.slice(0, 12)}...</code>
-                      </td>
-                      <td className="py-3 px-3 text-[var(--color-text-primary)] font-mono">
-                        {sub.maskedEmail}
-                      </td>
-                      <td className="py-3 px-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono font-medium text-[var(--color-text-primary)] truncate">
+                            {sub.maskedEmail}
+                          </p>
+                          <p className="font-mono text-[11px] text-[var(--color-text-tertiary)]">
+                            ID: {sub.id.slice(0, 12)}... · {new Date(sub.createdAt).toLocaleDateString()}
+                          </p>
+                        </div>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
                             sub.plan === 'ENTERPRISE'
                               ? 'astryx-badge-brand'
                               : sub.plan === 'PRO'
@@ -639,36 +643,102 @@ export default function SecurityTerminalClient() {
                         >
                           {sub.plan}
                         </span>
-                      </td>
-                      <td className="py-3 px-3 text-[var(--color-text-secondary)] text-[11px]">
-                        {sub.billingCycle}
-                      </td>
-                      <td className="py-3 px-3">
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--color-border)]">
                         <span className="inline-flex items-center gap-1.5 text-[var(--color-success-text)] text-[11px] font-medium">
                           <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-success)]" />
-                          <span>{sub.status}</span>
+                          <span>{sub.status} · {sub.billingCycle}</span>
                         </span>
-                      </td>
-                      <td className="py-3 px-3 text-[var(--color-text-tertiary)] text-[11px] font-mono">
-                        {new Date(sub.createdAt).toLocaleDateString()}
-                      </td>
-                      <td className="py-3 px-3">
-                        <select
-                          value={sub.plan}
-                          disabled={updatingUserId === sub.id}
-                          onChange={(e) => handlePlanChange(sub.id, e.target.value as PlanType)}
-                          className="astryx-input px-2.5 py-1 text-[11px] font-mono"
-                        >
-                          <option value="FREE">FREE</option>
-                          <option value="PRO">PRO</option>
-                          <option value="ENTERPRISE">ENTERPRISE</option>
-                        </select>
-                      </td>
-                    </tr>
+
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-[var(--color-text-tertiary)]">Тариф:</span>
+                          <select
+                            value={sub.plan}
+                            disabled={updatingUserId === sub.id}
+                            onChange={(e) => handlePlanChange(sub.id, e.target.value as PlanType)}
+                            className="astryx-input px-2.5 py-1 text-xs font-mono"
+                          >
+                            <option value="FREE">FREE</option>
+                            <option value="PRO">PRO</option>
+                            <option value="ENTERPRISE">ENTERPRISE</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </div>
+
+                {/* Tablet & Desktop Table (>= 768px) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[var(--color-border)] text-[var(--color-text-tertiary)] text-[11px] uppercase">
+                        <th className="py-2.5 px-3">{t.admin.accountCol || 'Account ID'}</th>
+                        <th className="py-2.5 px-3">{t.admin.emailCol || 'Masked Email'}</th>
+                        <th className="py-2.5 px-3">{t.admin.planCol || 'Tier'}</th>
+                        <th className="py-2.5 px-3">{t.admin.cycleCol || 'Cycle'}</th>
+                        <th className="py-2.5 px-3">{t.admin.statusCol || 'Status'}</th>
+                        <th className="py-2.5 px-3">{t.admin.dateCol || 'Subscribed'}</th>
+                        <th className="py-2.5 px-3">Override Plan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--color-border)]">
+                      {telemetry.usersTelemetry.recentSubscribers.map((sub, idx) => (
+                        <tr
+                          key={sub.id || idx}
+                          className="hover:bg-[var(--color-overlay-hover)] transition-colors"
+                        >
+                          <td className="py-3 px-3 text-[var(--color-text-tertiary)] font-mono text-[11px]">
+                            <code>{sub.id.slice(0, 12)}...</code>
+                          </td>
+                          <td className="py-3 px-3 text-[var(--color-text-primary)] font-mono">
+                            {sub.maskedEmail}
+                          </td>
+                          <td className="py-3 px-3">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                sub.plan === 'ENTERPRISE'
+                                  ? 'astryx-badge-brand'
+                                  : sub.plan === 'PRO'
+                                  ? 'astryx-badge-success'
+                                  : 'astryx-badge'
+                              }`}
+                            >
+                              {sub.plan}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-[var(--color-text-secondary)] text-[11px]">
+                            {sub.billingCycle}
+                          </td>
+                          <td className="py-3 px-3">
+                            <span className="inline-flex items-center gap-1.5 text-[var(--color-success-text)] text-[11px] font-medium">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-success)]" />
+                              <span>{sub.status}</span>
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-[var(--color-text-tertiary)] text-[11px] font-mono">
+                            {new Date(sub.createdAt).toLocaleDateString()}
+                          </td>
+                          <td className="py-3 px-3">
+                            <select
+                              value={sub.plan}
+                              disabled={updatingUserId === sub.id}
+                              onChange={(e) => handlePlanChange(sub.id, e.target.value as PlanType)}
+                              className="astryx-input px-2.5 py-1 text-[11px] font-mono"
+                            >
+                              <option value="FREE">FREE</option>
+                              <option value="PRO">PRO</option>
+                              <option value="ENTERPRISE">ENTERPRISE</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
 
             {adminActionNotice && (
               <div className="p-3 rounded-[12px] astryx-badge-success text-xs font-medium">
@@ -817,7 +887,7 @@ export default function SecurityTerminalClient() {
                     Next.js ({telemetry.systemHealth.nodeVersion})
                   </span>
                 </div>
-                <div className="flex items-center justify-between py-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 py-1.5">
                   <span className="text-[var(--color-text-secondary)]">Encrypted File Storage</span>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-[var(--color-text-primary)]">
@@ -838,10 +908,10 @@ export default function SecurityTerminalClient() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Abuse Prevention */}
-            <div className="astryx-surface p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
+            <div className="astryx-surface p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
-                  <Ban className="w-4 h-4 text-[var(--color-error)]" />
+                  <Ban className="w-4 h-4 text-[var(--color-error)] shrink-0" />
                   <span>Abuse Prevention &amp; IP Blocklist</span>
                 </h4>
                 <span className="text-[11px] font-mono text-[var(--color-text-tertiary)]">
@@ -851,7 +921,7 @@ export default function SecurityTerminalClient() {
                 </span>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   value={manualBlockIp}
@@ -862,7 +932,7 @@ export default function SecurityTerminalClient() {
                 <button
                   type="button"
                   onClick={() => handleBlockIp(manualBlockIp)}
-                  className="astryx-btn-danger h-9 px-4 text-xs"
+                  className="astryx-btn-danger w-full sm:w-auto h-10 sm:h-9 px-4 text-xs"
                 >
                   Block IP
                 </button>
