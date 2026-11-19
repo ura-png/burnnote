@@ -2,55 +2,32 @@ import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import nextDynamic from 'next/dynamic';
 import { logUnauthorizedAdminAttemptAction } from '@/app/actions';
-import { safeTimingCompare } from '@/lib/crypto-server';
+import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/crypto-server';
 
 const SecurityTerminalClient = nextDynamic(
   () => import('@/components/SecurityTerminalClient'),
   { ssr: false }
 );
 
-interface SecurityPageProps {
-  searchParams?: {
-    key?: string;
-  };
-}
-
 export const dynamic = 'force-dynamic';
 
-export default async function SecurityPage({ searchParams }: SecurityPageProps) {
-  const adminSecret = process.env.ADMIN_SECRET_KEY;
-
-  if (!adminSecret) {
-    notFound();
-  }
-
+/**
+ * Hardened Admin Security Console (/security)
+ * - Strictly requires a signed, short-lived (2h) HttpOnly + SameSite=Strict admin session cookie
+ *   with verified role === 'admin' (issued via POST /api/admin/auth with Supabase Auth / Master Key + MFA TOTP).
+ * - Query-parameter authentication (?key=...) is permanently removed.
+ * - Unauthenticated requests are logged to security_logs and return a stealth 404 Not Found.
+ */
+export default async function SecurityPage() {
   const cookieStore = cookies();
-  const token = cookieStore.get('burnnote_admin_token')?.value;
-  const queryKey = searchParams?.key;
+  const sessionToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
+  const adminSession = verifyAdminSession(sessionToken);
 
-  const isTokenValid = token ? safeTimingCompare(token, adminSecret) : false;
-  const isQueryValid = queryKey ? safeTimingCompare(queryKey, adminSecret) : false;
-  const isAuthorized = isTokenValid || isQueryValid;
-
-  if (!isAuthorized) {
+  if (!adminSession || adminSession.role !== 'admin') {
     try {
       await logUnauthorizedAdminAttemptAction();
     } catch {}
     notFound();
-  }
-
-  if (isQueryValid) {
-    try {
-      cookieStore.set('burnnote_admin_token', adminSecret, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        path: '/',
-        maxAge: 4 * 60 * 60, // 4 hours
-      });
-    } catch {
-      // In Next.js Server Components, cookies cannot be set during render
-    }
   }
 
   return <SecurityTerminalClient />;

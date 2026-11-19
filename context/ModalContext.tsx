@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { acceptTermsAction } from '@/app/actions';
 
 interface ModalContextType {
   isCommandPaletteOpen: boolean;
@@ -56,8 +57,19 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(TERMS_STORAGE_KEY, 'true');
     } catch {}
+    // Set HMAC-signed HttpOnly cookie on server (Terms Gate — Spec Section 7)
+    acceptTermsAction().catch(() => {});
     setIsTermsGate(false);
     setIsTermsOpen(false);
+  }, []);
+
+  // Silently sync server-side HttpOnly Terms cookie for returning users who already accepted
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(TERMS_STORAGE_KEY) === 'true') {
+        acceptTermsAction().catch(() => {});
+      }
+    } catch {}
   }, []);
 
   const openSecurityArch = useCallback(() => setIsSecurityArchOpen(true), []);

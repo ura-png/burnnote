@@ -20,6 +20,12 @@ import {
   safeTimingCompare,
   hashPasswordPbkdf2,
   verifyPasswordPbkdf2,
+  ADMIN_SESSION_COOKIE,
+  TERMS_COOKIE_NAME,
+  verifyAdminSession,
+  signTermsToken,
+  verifyTermsToken,
+  type AdminSessionPayload,
 } from '@/lib/crypto-server';
 
 interface InMemNote {
@@ -166,8 +172,13 @@ const globalInMemoryLogs: Array<{
   created_at: string;
 }> = [];
 
-// Initialize Upstash Redis if credentials exist and are not placeholders
+// Initialize Upstash Redis & Tiered Rate Limiters (Spec Section 7)
 let ratelimit: Ratelimit | null = null;
+let createFreeRatelimit: Ratelimit | null = null;
+let createProRatelimit: Ratelimit | null = null;
+let createEnterpriseRatelimit: Ratelimit | null = null;
+let consumeIpRatelimit: Ratelimit | null = null;
+let consumeNoteProbeRatelimit: Ratelimit | null = null;
 let redisClient: Redis | null = null;
 const redisUrl = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
 const redisToken = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
@@ -183,23 +194,71 @@ if (
       url: redisUrl,
       token: redisToken,
     });
-    ratelimit = new Ratelimit({
+    createFreeRatelimit = new Ratelimit({
       redis: redisClient,
-      limiter: Ratelimit.slidingWindow(10, '1 m'),
+      limiter: Ratelimit.slidingWindow(15, '1 m'), // Free: 15 req/min per IP
+      prefix: 'burnnote:rl:create:free',
       analytics: true,
     });
+    createProRatelimit = new Ratelimit({
+      redis: redisClient,
+      limiter: Ratelimit.slidingWindow(60, '1 m'), // Pro: 60 req/min per User
+      prefix: 'burnnote:rl:create:pro',
+      analytics: true,
+    });
+    createEnterpriseRatelimit = new Ratelimit({
+      redis: redisClient,
+      limiter: Ratelimit.slidingWindow(180, '1 m'), // Enterprise: priority limit
+      prefix: 'burnnote:rl:create:ent',
+      analytics: true,
+    });
+    consumeIpRatelimit = new Ratelimit({
+      redis: redisClient,
+      limiter: Ratelimit.slidingWindow(20, '1 m'), // Consume: 20 req/min per IP
+      prefix: 'burnnote:rl:consume:ip',
+      analytics: true,
+    });
+    consumeNoteProbeRatelimit = new Ratelimit({
+      redis: redisClient,
+      limiter: Ratelimit.slidingWindow(10, '1 m'), // Serial probe defense per noteId:ip
+      prefix: 'burnnote:rl:consume:note',
+      analytics: true,
+    });
+    ratelimit = createFreeRatelimit;
   } catch (err) {
     console.warn('Upstash Redis initialization skipped:', err);
   }
 }
 
-// Fallback in-memory rate limiter
+// Blocked IP Registry (Abuse Prevention — Upstash Redis + In-Memory fallback)
+const inMemoryBlockedIps = new Set<string>();
+const inMemoryAdminAuditLogs: Array<{
+  id: string;
+  admin_id: string;
+  action: string;
+  target_id: string | null;
+  ip_address: string | null;
+  created_at: string;
+}> = [];
+
+async function isIpBlocked(ip: string): Promise<boolean> {
+  if (inMemoryBlockedIps.has(ip)) return true;
+  if (redisClient) {
+    try {
+      const blocked = await redisClient.get(`burnnote:blocked_ip:${ip}`);
+      if (blocked) return true;
+    } catch {}
+  }
+  return false;
+}
+
+// Fallback in-memory rate limiter (keyed by bucket:identifier)
 const inMemoryRateLimitMap = new Map<string, { count: number; resetAt: number }>();
-function checkFallbackRateLimit(ip: string, limit = 10, windowMs = 60000): boolean {
+function checkFallbackRateLimit(key: string, limit = 15, windowMs = 60000): boolean {
   const now = Date.now();
-  const record = inMemoryRateLimitMap.get(ip);
+  const record = inMemoryRateLimitMap.get(key);
   if (!record || now > record.resetAt) {
-    inMemoryRateLimitMap.set(ip, { count: 1, resetAt: now + windowMs });
+    inMemoryRateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
     return true;
   }
   if (record.count >= limit) {
@@ -207,6 +266,25 @@ function checkFallbackRateLimit(ip: string, limit = 10, windowMs = 60000): boole
   }
   record.count += 1;
   return true;
+}
+
+/**
+ * Server Action: Accept Terms of Service (sets HMAC-signed HttpOnly cookie for Terms Gate)
+ */
+export async function acceptTermsAction(): Promise<{ success: boolean }> {
+  try {
+    const cookieStore = cookies();
+    cookieStore.set(TERMS_COOKIE_NAME, signTermsToken(), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 365 * 24 * 60 * 60,
+      path: '/',
+    });
+    return { success: true };
+  } catch {
+    return { success: false };
+  }
 }
 
 function isValidIp(ip: string): boolean {
@@ -277,6 +355,15 @@ export async function createBurnNoteAction(data: {
 }) {
   const ip = data.clientIp || getClientIp();
 
+  // 0. Abuse Prevention: Check Admin IP Blocklist
+  if (await isIpBlocked(ip)) {
+    return {
+      success: false,
+      blocked: true,
+      error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403 Blocked).',
+    };
+  }
+
   // 1. Zod Validation Check
   const validation = createNoteSchema.safeParse(data);
   if (!validation.success) {
@@ -285,17 +372,54 @@ export async function createBurnNoteAction(data: {
   }
   let cleanData = validation.data;
 
-  // Rate Limiting
+  // 2. Check user session & Terms Gate cookie
+  let isPro = false;
+  let userSession: UserSession | null = null;
+  let hasValidTermsCookie = false;
+  try {
+    const cookieStore = cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (token) {
+      userSession = verifySessionPayload(token);
+      isPro = isPlanActive(userSession);
+    }
+    const termsToken = cookieStore.get(TERMS_COOKIE_NAME)?.value;
+    hasValidTermsCookie = verifyTermsToken(termsToken);
+  } catch {}
+
+  // Server-side Terms Gate validation (Spec Section 7)
+  if (!hasValidTermsCookie && !userSession) {
+    return {
+      success: false,
+      termsRequired: true,
+      error: 'Необхідно підтвердити Умови використання (Terms Gate) перед створенням нотатки.',
+    };
+  }
+
+  // Resolve effective plan limits (server-side — cannot be bypassed by client)
+  const activeTier: PlanType = isPlanActive(userSession) && userSession ? userSession.plan : 'FREE';
+  const planLimits = PLAN_LIMITS[activeTier];
+
+  // 3. Tiered Upstash Rate Limiting (Free: 15/min IP, Pro: 60/min User, Enterprise: 180/min User)
+  const rlIdentifier = activeTier === 'FREE' ? ip : `user:${userSession?.id || ip}`;
+  const activeLimiter =
+    activeTier === 'ENTERPRISE'
+      ? createEnterpriseRatelimit
+      : activeTier === 'PRO'
+      ? createProRatelimit
+      : createFreeRatelimit;
+  const fallbackLimit = activeTier === 'ENTERPRISE' ? 180 : activeTier === 'PRO' ? 60 : 15;
+
   let isAllowed = true;
-  if (ratelimit) {
+  if (activeLimiter) {
     try {
-      const { success } = await ratelimit.limit(ip);
+      const { success } = await activeLimiter.limit(rlIdentifier);
       isAllowed = success;
     } catch {
-      isAllowed = checkFallbackRateLimit(ip);
+      isAllowed = checkFallbackRateLimit(`create:${activeTier}:${rlIdentifier}`, fallbackLimit);
     }
   } else {
-    isAllowed = checkFallbackRateLimit(ip);
+    isAllowed = checkFallbackRateLimit(`create:${activeTier}:${rlIdentifier}`, fallbackLimit);
   }
 
   if (!isAllowed) {
@@ -305,7 +429,7 @@ export async function createBurnNoteAction(data: {
         .insert({
           ip_address: ip,
           action: 'RATE_LIMIT_EXCEEDED',
-          details: `Перевищено ліміт створення нотаток для IP ${ip} (Rate Limiting Shield).`,
+          details: `Перевищено ліміт створення нотаток [${activeTier}: ${fallbackLimit}/min] для ${ip}.`,
         })
         .then(() => {}, () => {});
     }
@@ -314,7 +438,7 @@ export async function createBurnNoteAction(data: {
       id: Date.now(),
       ip_address: ip,
       action: 'RATE_LIMIT_EXCEEDED',
-      details: `Перевищено ліміт створення нотаток для IP ${ip} (Rate Limit).`,
+      details: `Перевищено ліміт створення нотаток [${activeTier}: ${fallbackLimit}/min] для ${ip}.`,
       created_at: new Date().toISOString(),
     });
 
@@ -324,22 +448,6 @@ export async function createBurnNoteAction(data: {
       error: 'Забагато запитів. Зачекайте 1 хвилину перед повторною спробою (429 Too Many Requests).' 
     };
   }
-
-  // Check user session & plan limits
-  let isPro = false;
-  let userSession: UserSession | null = null;
-  try {
-    const cookieStore = cookies();
-    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    if (token) {
-      userSession = verifySessionPayload(token);
-      isPro = isPlanActive(userSession);
-    }
-  } catch {}
-
-  // Resolve effective plan limits (server-side — cannot be bypassed by client)
-  const activeTier: PlanType = isPlanActive(userSession) && userSession ? userSession.plan : 'FREE';
-  const planLimits = PLAN_LIMITS[activeTier];
 
   // Enforce plan-aware limits
   const maxAllowedViews = planLimits.allowedViews[planLimits.allowedViews.length - 1];
@@ -603,6 +711,55 @@ export async function consumeNoteAction(
 
   const ip = clientIp || getClientIp();
 
+  // 1B. Abuse Prevention: Check Admin IP Blocklist
+  if (await isIpBlocked(ip)) {
+    return {
+      success: false,
+      locked: true,
+      message: 'Доступ із цієї IP-адреси обмежено системою безпеки (403 Blocked).',
+    };
+  }
+
+  // 1C. Upstash Consume Rate Limits (20 req/min per IP + 10 req/min serial probe per noteId:ip)
+  let consumeIpAllowed = true;
+  let consumeNoteAllowed = true;
+  if (consumeIpRatelimit && consumeNoteProbeRatelimit) {
+    try {
+      const [ipRes, noteRes] = await Promise.all([
+        consumeIpRatelimit.limit(ip),
+        consumeNoteProbeRatelimit.limit(`${noteId}:${ip}`),
+      ]);
+      consumeIpAllowed = ipRes.success;
+      consumeNoteAllowed = noteRes.success;
+    } catch {
+      consumeIpAllowed = checkFallbackRateLimit(`consume:ip:${ip}`, 20);
+      consumeNoteAllowed = checkFallbackRateLimit(`consume:note:${noteId}:${ip}`, 10);
+    }
+  } else {
+    consumeIpAllowed = checkFallbackRateLimit(`consume:ip:${ip}`, 20);
+    consumeNoteAllowed = checkFallbackRateLimit(`consume:note:${noteId}:${ip}`, 10);
+  }
+
+  if (!consumeIpAllowed || !consumeNoteAllowed) {
+    if (isSupabaseConfigured()) {
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: ip,
+          action: 'RATE_LIMIT_EXCEEDED',
+          details: !consumeNoteAllowed
+            ? `Заблоковано серійні спроби звернення до нотатки [${noteId.slice(0, 8)}...] з IP ${ip}.`
+            : `Перевищено ліміт читання (20/min) для IP ${ip}.`,
+        })
+        .then(() => {}, () => {});
+    }
+    return {
+      success: false,
+      locked: true,
+      message: 'Забагато запитів на читання. Зачекайте 1 хвилину (429 Too Many Requests).',
+    };
+  }
+
   // 2. Strict Anti-Bruteforce Rate-Limiter Check (Max 3 failed attempts)
   const bruteCheck = await checkAntiBruteforce(noteId, ip);
   if (bruteCheck.locked) {
@@ -804,17 +961,56 @@ export async function consumeNoteAction(
 }
 
 /**
- * Admin Authorization Guard
+ * Hardened Admin Authorization Guard (verifies signed 2h HttpOnly session with role === 'admin')
  */
-function isUserAdmin(): boolean {
+function getAdminSession(): AdminSessionPayload | null {
   try {
-    const adminSecret = process.env.ADMIN_SECRET_KEY;
-    if (!adminSecret) return false;
     const cookieStore = cookies();
-    const token = cookieStore.get('burnnote_admin_token')?.value;
-    return safeTimingCompare(token, adminSecret);
+    const sessionToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
+    const verified = verifyAdminSession(sessionToken);
+    if (verified && verified.role === 'admin') {
+      return verified;
+    }
+    return null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+function isUserAdmin(): boolean {
+  return getAdminSession() !== null;
+}
+
+/**
+ * Record every administrative action into public.admin_audit_logs (Spec 5.2)
+ */
+async function recordAdminAuditLog(
+  adminSession: AdminSessionPayload,
+  action: string,
+  targetId?: string | null
+) {
+  const ip = getClientIp();
+  const entry = {
+    id: crypto.randomUUID(),
+    admin_id: adminSession.adminId,
+    action,
+    target_id: targetId || null,
+    ip_address: ip,
+    created_at: new Date().toISOString(),
+  };
+
+  inMemoryAdminAuditLogs.unshift(entry);
+  if (inMemoryAdminAuditLogs.length > 100) inMemoryAdminAuditLogs.pop();
+
+  if (isSupabaseConfigured()) {
+    try {
+      await supabaseAdmin.from('admin_audit_logs').insert({
+        admin_id: entry.admin_id,
+        action: entry.action,
+        target_id: entry.target_id,
+        ip_address: entry.ip_address,
+      });
+    } catch {}
   }
 }
 
@@ -823,12 +1019,118 @@ function isUserAdmin(): boolean {
  */
 export async function logoutAdminAction() {
   try {
+    const adminSession = getAdminSession();
+    if (adminSession) {
+      await recordAdminAuditLog(adminSession, 'ADMIN_LOGOUT', adminSession.email);
+    }
     const cookieStore = cookies();
+    cookieStore.delete(ADMIN_SESSION_COOKIE);
     cookieStore.delete('burnnote_admin_token');
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };
   }
+}
+
+/**
+ * Admin Action: Manually update/sync a user's subscription plan (Spec 5.2)
+ */
+export async function adminUpdateUserPlanAction(input: {
+  userId: string;
+  plan: PlanType;
+  billingCycle?: BillingCycle;
+}): Promise<{ success: boolean; error?: string }> {
+  const adminSession = getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+
+  if (!['FREE', 'PRO', 'ENTERPRISE'].includes(input.plan)) {
+    return { success: false, error: 'Невалідний тарифний план.' };
+  }
+
+  const cycle: BillingCycle = input.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+  const daysToAdd = cycle === 'YEARLY' ? 365 : 30;
+  const newExpiresAt =
+    input.plan === 'FREE' ? null : new Date(Date.now() + daysToAdd * 24 * 60 * 60 * 1000).toISOString();
+
+  if (isSupabaseConfigured()) {
+    try {
+      const { error } = await supabaseAdmin
+        .from('users')
+        .update({
+          plan: input.plan,
+          subscription_status: 'ACTIVE',
+          plan_expires_at: newExpiresAt,
+          billing_cycle: cycle,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', input.userId);
+      if (error) {
+        return { success: false, error: 'Supabase update error: ' + error.message };
+      }
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  }
+
+  // Sync in-memory map if present
+  globalInMemoryUsers.forEach((u) => {
+    if (u.id === input.userId) {
+      u.plan = input.plan;
+      u.subscriptionStatus = 'ACTIVE';
+      u.planExpiresAt = newExpiresAt;
+      u.billingCycle = cycle;
+      u.credits = input.plan === 'FREE' ? 50 : 999999;
+    }
+  });
+
+  await recordAdminAuditLog(adminSession, `ADMIN_SET_PLAN_${input.plan}`, input.userId);
+  return { success: true };
+}
+
+/**
+ * Admin Action: Block an abusive IP address for 24h (Spec 5.2 Abuse Prevention)
+ */
+export async function adminBlockIpAction(targetIp: string): Promise<{ success: boolean; error?: string }> {
+  const adminSession = getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+  const cleanIp = (targetIp || '').trim();
+  if (!isValidIp(cleanIp)) {
+    return { success: false, error: 'Невалідна IP-адреса.' };
+  }
+
+  inMemoryBlockedIps.add(cleanIp);
+  if (redisClient) {
+    try {
+      await redisClient.set(`burnnote:blocked_ip:${cleanIp}`, '1', { ex: 24 * 60 * 60 });
+    } catch {}
+  }
+
+  await recordAdminAuditLog(adminSession, 'ADMIN_BLOCK_IP', cleanIp);
+  return { success: true };
+}
+
+/**
+ * Admin Action: Unblock a previously blocked IP address
+ */
+export async function adminUnblockIpAction(targetIp: string): Promise<{ success: boolean; error?: string }> {
+  const adminSession = getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+  const cleanIp = (targetIp || '').trim();
+  inMemoryBlockedIps.delete(cleanIp);
+  if (redisClient) {
+    try {
+      await redisClient.del(`burnnote:blocked_ip:${cleanIp}`);
+    } catch {}
+  }
+
+  await recordAdminAuditLog(adminSession, 'ADMIN_UNBLOCK_IP', cleanIp);
+  return { success: true };
 }
 
 /**
@@ -899,6 +1201,15 @@ export interface AdminSubscriberInfo {
   createdAt: string;
 }
 
+export interface AdminAuditLogEntry {
+  id: string;
+  admin_id: string;
+  action: string;
+  target_id: string | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
 export interface AdminTelemetry {
   activeNotes: number;
   burnedNotes: number;
@@ -908,6 +1219,15 @@ export interface AdminTelemetry {
   bruteforceHits: number;
   adminBreaches: number;
   totalEvents: number;
+  totalFileBytes?: number;
+  blockedIps?: string[];
+  topAbuseIps?: Array<{ ip: string; hits: number }>;
+  recentAuditLogs?: AdminAuditLogEntry[];
+  securityPosture?: {
+    ipAllowlistEnabled: boolean;
+    mfaTotpEnabled: boolean;
+    sessionTtlHours: number;
+  };
   supabaseHealth: {
     status: 'ONLINE' | 'ERROR' | 'FALLBACK';
     latencyMs: number;
@@ -1178,9 +1498,57 @@ export async function getAdminTelemetryAction(): Promise<{
 
   const estimatedMrrUsd = Math.round((proUsers * 4.99 + enterpriseUsers * 24.99) * 100) / 100;
 
+  // 4. Storage usage, Abuse IPs (429 hits), Blocked IPs, and Admin Audit Logs (Spec 5.2)
+  let totalFileBytes = 0;
+  let topAbuseIps: Array<{ ip: string; hits: number }> = [];
+  let recentAuditLogs: AdminAuditLogEntry[] = [...inMemoryAdminAuditLogs].slice(0, 20);
+  const blockedIpsSet = new Set<string>(inMemoryBlockedIps);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const [{ data: fileRows }, { data: abuseRows }, { data: auditRows }] = await Promise.all([
+        supabaseAdmin.from('notes').select('file_size_bytes').not('file_size_bytes', 'is', null),
+        supabaseAdmin
+          .from('security_logs')
+          .select('ip_address')
+          .eq('action', 'RATE_LIMIT_EXCEEDED')
+          .order('created_at', { ascending: false })
+          .limit(200),
+        supabaseAdmin
+          .from('admin_audit_logs')
+          .select('id, admin_id, action, target_id, ip_address, created_at')
+          .order('created_at', { ascending: false })
+          .limit(20),
+      ]);
+
+      if (fileRows) {
+        totalFileBytes = fileRows.reduce((sum: number, row: any) => sum + (Number(row.file_size_bytes) || 0), 0);
+      }
+      if (abuseRows && abuseRows.length > 0) {
+        const counts = new Map<string, number>();
+        for (const r of abuseRows as any[]) {
+          if (r.ip_address) counts.set(r.ip_address, (counts.get(r.ip_address) || 0) + 1);
+        }
+        topAbuseIps = Array.from(counts.entries())
+          .map(([ipAddr, hits]) => ({ ip: ipAddr, hits }))
+          .sort((a, b) => b.hits - a.hits)
+          .slice(0, 10);
+      }
+      if (auditRows && auditRows.length > 0) {
+        recentAuditLogs = auditRows as AdminAuditLogEntry[];
+      }
+    } catch {}
+  }
+
+  const securityPosture = {
+    ipAllowlistEnabled: Boolean((process.env.ADMIN_ALLOWED_IPS || '').trim()),
+    mfaTotpEnabled: Boolean((process.env.ADMIN_TOTP_SECRET || '').trim()),
+    sessionTtlHours: 2,
+  };
+
   const systemHealth = {
-    cryptoEngine: 'Web Crypto API (SubtleCrypto) • AES-256-GCM (256-bit Key)',
-    kdf: 'PBKDF2-SHA256 (100,000 rounds + 128-bit Salt)',
+    cryptoEngine: 'Web Crypto API (SubtleCrypto) • AES-256-GCM v3 (256-bit Key)',
+    kdf: 'PBKDF2-SHA256 (600,000 iterations + per-note 128-bit Salt)',
     timingSafe: true,
     cspEnforced: true,
     serverUptimeSeconds: Math.round(process.uptime()),
@@ -1199,6 +1567,11 @@ export async function getAdminTelemetryAction(): Promise<{
       bruteforceHits,
       adminBreaches,
       totalEvents,
+      totalFileBytes,
+      blockedIps: Array.from(blockedIpsSet),
+      topAbuseIps,
+      recentAuditLogs,
+      securityPosture,
       supabaseHealth,
       redisHealth,
       usersTelemetry: {

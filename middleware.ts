@@ -1,43 +1,46 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+function extractMiddlewareIp(request: NextRequest): string {
+  return (
+    request.headers.get('cf-connecting-ip')?.trim() ||
+    request.headers.get('x-real-ip')?.trim() ||
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    '127.0.0.1'
+  );
+}
+
+function isIpAllowedForAdmin(ip: string): boolean {
+  const raw = (process.env.ADMIN_ALLOWED_IPS || '').trim();
+  if (!raw) return true; // Open when ADMIN_ALLOWED_IPS is not configured
+  const allowed = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (allowed.length === 0) return true;
+  return allowed.includes(ip);
+}
+
 export function middleware(request: NextRequest) {
-  const { pathname, searchParams } = request.nextUrl;
+  const { pathname } = request.nextUrl;
 
-  // Intercept and protect /security (admin telemetry) routes
-  if (pathname.startsWith('/security')) {
-    const adminSecret = process.env.ADMIN_SECRET_KEY;
-    const cookieToken = request.cookies.get('burnnote_admin_token')?.value;
-    const queryKey = searchParams.get('key');
-
-    // 1. Authenticate via Query Parameter (?key=ADMIN_SECRET_KEY)
-    if (adminSecret && queryKey && queryKey === adminSecret) {
-      // Strip ?key= parameter to keep browser history and referrer headers clean
-      const cleanUrl = new URL(request.nextUrl.pathname, request.url);
-      const response = NextResponse.redirect(cleanUrl);
-
-      response.cookies.set('burnnote_admin_token', adminSecret, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 7, // 7 days session
-      });
-
-      return response;
-    }
-
-    // 2. Authenticate via existing secure HTTP-only Cookie
-    if (adminSecret && cookieToken && cookieToken === adminSecret) {
-      return NextResponse.next();
-    }
-
-    // 3. Allow pass-through to app/security/page.tsx, which records the
-    // unauthorized breach attempt with client IP to security_logs and calls notFound() (404)
-    return NextResponse.next();
+  // 1. Public /admin route is permanently removed (Spec Section 5)
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return NextResponse.rewrite(new URL('/not-found', request.url), { status: 404 });
   }
 
-  // 2. Strict CORS & Cross-Origin Request Defense for API routes
+  // 2. Network Gate / IP Allowlist for protected Admin routes (/security and /api/admin)
+  // NOTE: Legacy ?key=... query-parameter authentication is permanently disabled.
+  if (pathname.startsWith('/security') || pathname.startsWith('/api/admin')) {
+    const clientIp = extractMiddlewareIp(request);
+    if (!isIpAllowedForAdmin(clientIp)) {
+      return pathname.startsWith('/api/')
+        ? NextResponse.json({ success: false, error: 'Not Found' }, { status: 404 })
+        : NextResponse.rewrite(new URL('/not-found', request.url), { status: 404 });
+    }
+  }
+
+  // 3. Strict CORS & Cross-Origin Request Defense for API routes
   if (pathname.startsWith('/api')) {
     const origin = request.headers.get('origin');
     const host = request.headers.get('host');
@@ -82,5 +85,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/security/:path*', '/api/:path*'],
+  matcher: ['/admin/:path*', '/security/:path*', '/api/:path*'],
 };

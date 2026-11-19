@@ -85,12 +85,6 @@ export default function Footer() {
             >
               {t.footer.pricingLink}
             </Link>
-            <Link
-              href="/admin"
-              className="hover:text-amber-400 transition-colors text-zinc-600 hover:underline"
-            >
-              Telemetry HUD
-            </Link>
           </div>
         </div>
       </div>

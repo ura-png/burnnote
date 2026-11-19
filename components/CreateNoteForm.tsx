@@ -27,10 +27,12 @@ import { formatBytes } from '@/lib/utils';
 import CreatedNoteModal from './CreatedNoteModal';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
+import { useModals } from '@/context/ModalContext';
 
 export default function CreateNoteForm() {
   const { t } = useLanguage();
   const { isPro, isEnterprise, planLimits, openProGateModal } = useAuth();
+  const { openTermsGate } = useModals();
   const [content, setContent] = useState('');
   const [isCodeSnippet, setIsCodeSnippet] = useState(false);
   const [isPrivacyMasked, setIsPrivacyMasked] = useState(false);
@@ -292,6 +294,9 @@ export default function CreateNoteForm() {
       });
 
       if (!response.success || !response.noteId) {
+        if ((response as any).termsRequired) {
+          openTermsGate();
+        }
         throw new Error(response.error || 'Failed to create note.');
       }
 

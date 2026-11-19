@@ -47,17 +47,31 @@
 
 ---
 
+## [2026-11-19 16:24] — Task: Stage 3 — Hardened Admin Module, Tiered Upstash Rate Limits & Terms Gate
+
+- **Змінені файли:** `app/admin/page.tsx` (видалено), `components/Footer.tsx`, `middleware.ts`, `lib/crypto-server.ts`, `app/api/admin/auth/route.ts` (створено), `app/security/gate/page.tsx` (створено), `app/security/page.tsx`, `app/actions.ts`, `app/api/notes/create/route.ts`, `context/ModalContext.tsx`, `components/CreateNoteForm.tsx`, `components/SecurityTerminalClient.tsx`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Повністю видалено публічний маршрут `/admin` та посилання `Telemetry HUD` із `Footer.tsx`, а також вимкнено небезпечну авторизацію через `?key=` у URL
+  - Реалізовано захищений адмін-вхід `POST /api/admin/auth` + `/security/gate`: перевірка Supabase Auth (`role === 'admin'` або `ADMIN_EMAILS`) + break-glass `ADMIN_SECRET_KEY`, RFC 6238 **TOTP MFA** (`ADMIN_TOTP_SECRET`), ліміт 5 спроб/15 хв, короткоживуча (2 год) підписана `HttpOnly + Secure + SameSite=Strict` сесія `burnnote_admin_session`
+  - Додано **IP Allowlist (`ADMIN_ALLOWED_IPS`)** у `middleware.ts` для `/security/*` та `/api/admin/*` (stealth 404)
+  - Додано розділений Upstash Rate Limiting: Create (`15/min` Free IP, `60/min` Pro User, `180/min` Enterprise User), Consume (`20/min` IP + `10/min` серійний захист `noteId:ip`)
+  - Реалізовано серверний **Terms Gate** через HMAC-підписаний `HttpOnly` cookie `burnnote_terms_accepted` (`acceptTermsAction`)
+  - Додано функціонал адмін-панелі: аудит-лог `admin_audit_logs`, ручне керування підписками (`adminUpdateUserPlanAction`), блокування/розблокування зловмисних IP (`adminBlockIpAction` / `adminUnblockIpAction`), моніторинг 429 та обсягу зашифрованих файлів
+- **Поточний статус:** ✅ Build Success (`npx next build`) — готово до Етапу 4 (Astrix Cyber-Security UI/UX Redesign)
+- **Наступні кроки:**
+  1. Виконати Етап 4: Astrix Cyber-Security UI/UX Redesign (`#090A0F`/`#0D0E15`, `#00FF87`/`#00F0FF`/`#FF2E54`, окремі стани `/created` & `/burned` або Astrix Shield Gate, приховання `#key=...` з Reveal + auto-clear clipboard 30s + auto-wipe при закритті вкладки)
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |
 |-----------|--------|---------------|
 | Next.js | ✅ | 14.2.35 (`next build` PASS) |
 | Supabase | ✅ | Підключено (SQL міграція готова в `docs/migration_stage2.sql`) |
-| Upstash Redis | ✅ | Rate limiting активний (потрібно розширити ліміти під тарифи в Етапі 3) |
-| Vercel Deploy | 🔄 | Локальний коміт Stage 2 готовий до push |
-| GitHub | ✅ | ura-png/burnnote (private) |
+| Upstash Redis | ✅ | Tiered Rate Limits (15/60/180 create, 20 consume, 10 serial probe) + IP Blocklist |
+| Terms Gate | ✅ | Серверна перевірка через підписаний HttpOnly cookie `burnnote_terms_accepted` |
 | Crypto Format | ✅ | AES-256-GCM `v3:<iv>:<cipher>` + PBKDF2-SHA256 `600,000` iter + per-note salt |
 | Plan Limits | ✅ | FREE (2k / 0MB / 24h / 1v), PRO (100k / 50MB / 24h / 1-5v), ENT (500k / 250MB / 72h / 1-20v) |
-| DB `consume_note` | 🔄 | Код + SQL готові — виконати `docs/migration_stage2.sql` у Supabase |
-| Admin `/admin` & `/security` | ⚠️ | Очікує Етап 3 (видалення публічного `/admin` + Supabase Auth/MFA) |
+| Admin Security | ✅ | `/admin` видалено; `/security/gate` + `/api/admin/auth` (2h HttpOnly Strict, Role, TOTP MFA, IP Allowlist, Audit Logs) |
 | UI Astrix Redesign | ⏳ | Очікує Етап 4 |

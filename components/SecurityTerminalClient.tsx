@@ -30,15 +30,21 @@ import {
   TrendingUp,
   Terminal as TerminalIcon,
   HardDrive,
-  Check
+  Check,
+  Ban
 } from 'lucide-react';
 import { supabaseBrowser } from '@/lib/supabase-client';
 import { 
   getRecentSecurityLogsAction, 
   logoutAdminAction, 
-  getAdminTelemetryAction, 
+  getAdminTelemetryAction,
+  adminUpdateUserPlanAction,
+  adminBlockIpAction,
+  adminUnblockIpAction,
   type AdminTelemetry 
 } from '@/app/actions';
+import { type PlanType } from '@/lib/auth-and-subscription';
+import { formatBytes } from '@/lib/utils';
 import TerminalLogViewer, { type SecurityLog } from '@/components/TerminalLogViewer';
 import { useLanguage } from '@/context/LanguageContext';
 
@@ -51,6 +57,9 @@ export default function SecurityTerminalClient() {
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [manualBlockIp, setManualBlockIp] = useState<string>('');
+  const [adminActionNotice, setAdminActionNotice] = useState<string | null>(null);
+  const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
 
   // Aggregated Telemetry State
   const [telemetry, setTelemetry] = useState<AdminTelemetry>({
@@ -94,6 +103,46 @@ export default function SecurityTerminalClient() {
     } catch {
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const handlePlanChange = async (userId: string, newPlan: PlanType) => {
+    setUpdatingUserId(userId);
+    setAdminActionNotice(null);
+    try {
+      const res = await adminUpdateUserPlanAction({ userId, plan: newPlan });
+      if (res.success) {
+        setAdminActionNotice(`Subscription updated to ${newPlan} for ${userId.slice(0, 10)}... (logged to admin_audit_logs)`);
+        await fetchTelemetry();
+      } else {
+        setAdminActionNotice(res.error || 'Failed to update plan.');
+      }
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  const handleBlockIp = async (ipToBlock: string) => {
+    if (!ipToBlock.trim()) return;
+    setAdminActionNotice(null);
+    const res = await adminBlockIpAction(ipToBlock.trim());
+    if (res.success) {
+      setManualBlockIp('');
+      setAdminActionNotice(`IP ${ipToBlock.trim()} blocked for 24h (recorded in admin_audit_logs).`);
+      await fetchTelemetry();
+    } else {
+      setAdminActionNotice(res.error || 'Failed to block IP.');
+    }
+  };
+
+  const handleUnblockIp = async (ipToUnblock: string) => {
+    setAdminActionNotice(null);
+    const res = await adminUnblockIpAction(ipToUnblock);
+    if (res.success) {
+      setAdminActionNotice(`IP ${ipToUnblock} unblocked (recorded in admin_audit_logs).`);
+      await fetchTelemetry();
+    } else {
+      setAdminActionNotice(res.error || 'Failed to unblock IP.');
     }
   };
 
@@ -553,6 +602,7 @@ export default function SecurityTerminalClient() {
                     <th className="py-2.5 px-3">{t.admin.cycleCol || "Cycle"}</th>
                     <th className="py-2.5 px-3">{t.admin.statusCol || "Status"}</th>
                     <th className="py-2.5 px-3">{t.admin.dateCol || "Subscribed"}</th>
+                    <th className="py-2.5 px-3">Override Plan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-900">
@@ -587,11 +637,28 @@ export default function SecurityTerminalClient() {
                       <td className="py-3 px-3 text-zinc-500 text-[11px]">
                         {new Date(sub.createdAt).toLocaleDateString()}
                       </td>
+                      <td className="py-3 px-3">
+                        <select
+                          value={sub.plan}
+                          disabled={updatingUserId === sub.id}
+                          onChange={(e) => handlePlanChange(sub.id, e.target.value as PlanType)}
+                          className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-emerald-500"
+                        >
+                          <option value="FREE">FREE</option>
+                          <option value="PRO">PRO</option>
+                          <option value="ENTERPRISE">ENTERPRISE</option>
+                        </select>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            {adminActionNotice && (
+              <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-emerald-300 text-xs font-mono">
+                {adminActionNotice}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -643,7 +710,7 @@ export default function SecurityTerminalClient() {
                   <div>
                     <p className="text-xs font-mono font-bold text-white">{t.admin.upstashTitle}</p>
                     <p className="text-[11px] font-mono text-zinc-500">
-                      {t.admin.latency} {telemetry.redisHealth.latencyMs} ms • 10 req/min Sliding Window
+                      {t.admin.latency} {telemetry.redisHealth.latencyMs} ms • Tiered 15/60/180 req/min + 20/min Consume
                     </p>
                   </div>
                 </div>
@@ -676,7 +743,7 @@ export default function SecurityTerminalClient() {
                 </div>
                 <div className="flex items-center justify-between py-1 border-b border-zinc-900">
                   <span className="text-zinc-400">Key Derivation</span>
-                  <span className="text-zinc-200">PBKDF2-SHA256 (100k rounds)</span>
+                  <span className="text-zinc-200">PBKDF2-SHA256 (600,000 iters + per-note salt)</span>
                 </div>
                 <div className="flex items-center justify-between py-1 border-b border-zinc-900">
                   <span className="text-zinc-400">Timing Attack Shield</span>
@@ -712,9 +779,116 @@ export default function SecurityTerminalClient() {
                   <span className="text-zinc-200">Next.js App Router ({telemetry.systemHealth.nodeVersion})</span>
                 </div>
                 <div className="flex items-center justify-between py-1">
-                  <span className="text-zinc-400">Uptime</span>
-                  <span className="text-cyan-400">{telemetry.systemHealth.serverUptimeSeconds} seconds</span>
+                  <span className="text-zinc-400">Encrypted File Storage</span>
+                  <span className="text-cyan-400">{formatBytes(telemetry.totalFileBytes || 0)} • 2h Strict Admin TTL</span>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Abuse Prevention (429 Monitor & IP Blocklist) + Admin Audit Log */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* IP Abuse Prevention */}
+            <div className="p-5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-4">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-white flex items-center gap-2">
+                  <Ban className="w-4 h-4 text-red-400" />
+                  <span>Abuse Prevention &amp; IP Blocklist</span>
+                </h4>
+                <span className="text-[10px] font-mono text-zinc-500">
+                  {telemetry.securityPosture?.ipAllowlistEnabled ? 'IP Allowlist: ON' : 'IP Allowlist: ENV unset'}
+                  {' • '}
+                  {telemetry.securityPosture?.mfaTotpEnabled ? 'MFA TOTP: ON' : 'MFA TOTP: ENV unset'}
+                </span>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={manualBlockIp}
+                  onChange={(e) => setManualBlockIp(e.target.value)}
+                  placeholder="IPv4 / IPv6 to block (24h)..."
+                  className="flex-1 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-red-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleBlockIp(manualBlockIp)}
+                  className="px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-mono font-bold transition-colors"
+                >
+                  Block IP
+                </button>
+              </div>
+
+              {adminActionNotice && (
+                <div className="p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-500/30 text-emerald-300 text-[11px] font-mono">
+                  {adminActionNotice}
+                </div>
+              )}
+
+              {/* Top 429 IPs */}
+              {telemetry.topAbuseIps && telemetry.topAbuseIps.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] uppercase text-zinc-500 font-bold">High-Frequency 429 Sources</p>
+                  {telemetry.topAbuseIps.map((item) => (
+                    <div key={item.ip} className="flex items-center justify-between text-xs font-mono py-1 border-b border-zinc-900">
+                      <span className="text-zinc-300">{item.ip} <span className="text-amber-400">({item.hits} hits)</span></span>
+                      <button
+                        type="button"
+                        onClick={() => handleBlockIp(item.ip)}
+                        className="text-[10px] px-2 py-0.5 rounded bg-red-950/50 border border-red-500/30 text-red-300 hover:bg-red-900/60"
+                      >
+                        Block
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Currently Blocked IPs */}
+              {telemetry.blockedIps && telemetry.blockedIps.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] uppercase text-red-400 font-bold">Active Blocked IPs</p>
+                  {telemetry.blockedIps.map((bip) => (
+                    <div key={bip} className="flex items-center justify-between text-xs font-mono py-1 border-b border-zinc-900">
+                      <span className="text-red-300">{bip}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleUnblockIp(bip)}
+                        className="text-[10px] px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300 hover:text-white"
+                      >
+                        Unblock
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Admin Audit Log (public.admin_audit_logs) */}
+            <div className="p-5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-3">
+              <h4 className="text-xs font-bold text-white flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <span>Admin Audit Log (admin_audit_logs)</span>
+              </h4>
+              <div className="space-y-2 max-h-60 overflow-y-auto text-[11px] font-mono">
+                {telemetry.recentAuditLogs && telemetry.recentAuditLogs.length > 0 ? (
+                  telemetry.recentAuditLogs.map((entry) => (
+                    <div key={entry.id} className="p-2 rounded-lg bg-zinc-900/60 border border-zinc-800/80 flex items-center justify-between gap-2">
+                      <div className="truncate">
+                        <span className="text-emerald-400 font-bold">{entry.action}</span>
+                        {entry.target_id && <span className="text-zinc-400"> → {entry.target_id}</span>}
+                        <div className="text-[10px] text-zinc-500">
+                          {entry.admin_id} • {entry.ip_address || 'n/a'}
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-zinc-500 shrink-0">
+                        {new Date(entry.created_at).toLocaleTimeString()}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-zinc-500">No admin actions recorded yet.</p>
+                )}
               </div>
             </div>
           </div>

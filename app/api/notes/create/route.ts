@@ -56,9 +56,13 @@ export async function POST(req: NextRequest) {
     };
 
     if (!result.success) {
-      const status = (result as any).rateLimited ? 429 : 400;
-      const headers = (result as any).rateLimited 
-        ? { ...baseHeaders, 'Retry-After': '60', 'X-RateLimit-Limit': '10' } 
+      const status = (result as any).rateLimited
+        ? 429
+        : (result as any).blocked || (result as any).termsRequired
+        ? 403
+        : 400;
+      const headers = (result as any).rateLimited
+        ? { ...baseHeaders, 'Retry-After': '60', 'X-RateLimit-Limit': '15' }
         : baseHeaders;
       return NextResponse.json(result, { status, headers });
     }
