@@ -96,6 +96,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
+REVOKE EXECUTE ON FUNCTION consume_note(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION consume_note(TEXT) TO service_role;
 
 -- 5. Atomic expired-note purge RPC (returns deleted note IDs + file_paths for Storage cleanup)
@@ -114,6 +115,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
+REVOKE EXECUTE ON FUNCTION purge_expired_notes() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION purge_expired_notes() TO service_role;
 
 -- ============================================================

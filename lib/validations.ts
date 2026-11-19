@@ -9,7 +9,7 @@ import { z } from 'zod';
  * the authenticated user's plan limits (PLAN_LIMITS[session.plan]).
  */
 
-const PASSWORD_HASH_REGEX = /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$\d{5,7}\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
+const PASSWORD_HASH_REGEX = /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$([1-9]\d{5}|1000000)\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
 
 const STORAGE_PATH_REGEX = /^notes\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{8,64}\.bin$/;
 
@@ -57,7 +57,6 @@ export const createNoteSchema = z.object({
     .optional()
     .nullable(),
   uploadProofToken: z.string().max(512).optional().nullable(),
-  clientIp: z.string().max(45).optional(),
 });
 
 // Signed File Upload URL Request Validation

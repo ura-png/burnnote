@@ -245,6 +245,9 @@ export async function hashPassword(
     throw new Error("Web Crypto API is only available in browser environments.");
   }
 
+  // Clamp PBKDF2 iteration count to [100_000, 1_000_000] to prevent client-side CPU DoS
+  const safeIterations = Math.min(1_000_000, Math.max(100_000, Math.floor(Number(iterations) || PBKDF2_ITERATIONS)));
+
   const encoder = new TextEncoder();
   const saltBytes = existingSaltB64
     ? base64ToUint8Array(existingSaltB64)
@@ -263,7 +266,7 @@ export async function hashPassword(
     {
       name: "PBKDF2",
       salt: saltBytes as any,
-      iterations,
+      iterations: safeIterations,
       hash: "SHA-256",
     },
     baseKey,
@@ -271,7 +274,7 @@ export async function hashPassword(
   );
 
   const hashB64 = uint8ArrayToBase64(new Uint8Array(derivedBits));
-  return `pbkdf2_sha256$${iterations}$${saltB64}$${hashB64}`;
+  return `pbkdf2_sha256$${safeIterations}$${saltB64}$${hashB64}`;
 }
 
 /**

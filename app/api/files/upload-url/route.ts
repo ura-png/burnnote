@@ -17,15 +17,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const clientIp =
-    req.headers.get('cf-connecting-ip')?.trim() ||
-    req.headers.get('x-real-ip')?.trim() ||
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    '127.0.0.1';
-
   const result = await createSignedFileUploadUrlAction({
     fileSizeBytes: Number(body?.fileSizeBytes),
-    clientIp,
   });
 
   const headers: Record<string, string> = {

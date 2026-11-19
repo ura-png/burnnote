@@ -36,18 +36,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Client IP extraction with trusted headers
-    const clientIp = 
-      req.headers.get('cf-connecting-ip')?.trim() ||
-      req.headers.get('x-real-ip')?.trim() ||
-      req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
-      '127.0.0.1';
-
-    // 3. Delegate to validated Server Action logic
-    const result = await createBurnNoteAction({
-      ...validation.data,
-      clientIp,
-    });
+    // 2. Delegate to validated Server Action logic (extracts IP directly from trusted request headers)
+    const result = await createBurnNoteAction(validation.data);
 
     const baseHeaders: Record<string, string> = {
       'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',

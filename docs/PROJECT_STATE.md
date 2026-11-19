@@ -240,6 +240,20 @@
 
 ---
 
+## [2026-11-19 22:00] — Task: Full Offensive Security Penetration Audit & Exploit Surface Elimination
+
+- **Змінені файли:** `app/actions.ts`, `middleware.ts`, `lib/validations.ts`, `lib/crypto-server.ts`, `lib/security-and-crypto.ts`, `app/api/notes/create/route.ts`, `app/api/notes/[id]/consume/route.ts`, `app/api/files/upload-url/route.ts`, `app/api/files/download/route.ts`, `app/api/admin/auth/route.ts`, `app/api/auth/login/route.ts`, `app/api/auth/signup/route.ts`, `app/api/auth/resend-verification/route.ts`, `app/api/auth/reset-password/route.ts`, `app/api/billing/checkout/route.ts`, `app/api/billing/webhook/nowpayments/route.ts`, `docs/migration_stage2.sql`, `docs/migration_stage5_storage.sql`, `docs/PROJECT_STATE.md`
+- **Що знайдено та закрито:**
+  1. **[CRITICAL] Supabase RPC Public Execute Exposure (`consume_note`, `purge_expired_notes`):** функції `SECURITY DEFINER` у PostgreSQL за замовчуванням мали `EXECUTE` для `PUBLIC` (зокрема для публічного `NEXT_PUBLIC_SUPABASE_ANON_KEY`), що дозволяло б напряму викликати `/rest/v1/rpc/consume_note` в обхід серверної перевірки пароля нотатки та Rate-Limiter. Додано `REVOKE EXECUTE ON FUNCTION ... FROM PUBLIC, anon, authenticated; GRANT EXECUTE ... TO service_role;` у SQL-міграції.
+  2. **[HIGH] Server Action `clientIp` Parameter Spoofing (`createBurnNoteAction`, `consumeNoteAction`, `createSignedFileUploadUrlAction`, `getSignedFileDownloadUrlAction`, `logUnauthorizedAdminAttemptAction`):** публічні Next.js Server Actions приймали опційний параметр `clientIp` із тіла запиту та використовували `data.clientIp || getClientIp()`. Зловмисник міг передавати випадковий `clientIp` у кожному запиті, повністю обходячи IP Blocklist, Upstash Rate Limit та ліміт 3 спроб пароля (`burnnote:brute:<noteId>:<ip>`). Параметр `clientIp` повністю видалено з усіх Server Actions та `createNoteSchema` — IP тепер береться виключно з серверних заголовків (`x-vercel-forwarded-for` → `cf-connecting-ip` → `x-real-ip` → `x-forwarded-for`).
+  3. **[MEDIUM] CORS Preflight Substring Bypass (`middleware.ts`):** перевірка `origin.includes(host)` у preflight `OPTIONS` могла пропускати домени вигляду `https://evil-burnnote-eta.vercel.app.attacker.com`, а також дозволяла заголовок `X-Forwarded-For`. Замінено на суворе порівняння `new URL(origin).host === host` та прибрано `X-Forwarded-For` з `Access-Control-Allow-Headers`.
+  4. **[MEDIUM] Client-Side PBKDF2 Iteration Count DoS (`lib/validations.ts`, `app/actions.ts`, `lib/security-and-crypto.ts`):** `PASSWORD_HASH_REGEX` дозволяв до `9,999,999` ітерацій (`\d{5,7}`), через що зловмисник міг створити нотатку з 9.9M ітерацій і викликати зависання браузера отримувача. Обмежено діапазон ітерацій до `[100,000 .. 1,000,000]` на рівні Zod-схеми, сервера та клієнта.
+  5. **[MEDIUM] Metadata Probing Rate Limit & IP Blocklist (`getNoteMetadataAction`):** додано перевірку `isIpBlocked(ip)` та `consumeIpRatelimit` (`meta:${ip}`) перед перевіркою метаданих нотатки.
+  6. **[LOW] Upload Proof Token User Binding & Arbitrary `filePath` Spoofing (`lib/crypto-server.ts`, `app/actions.ts`):** прив'язано `uploadProofToken` до `userId` (`proof.userId !== effectiveUserId`) та заборонено передавати будь-який `filePath` без валідного `uploadProofToken`.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |

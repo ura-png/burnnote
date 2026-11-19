@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 
 function extractMiddlewareIp(request: NextRequest): string {
   return (
+    request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
     request.headers.get('cf-connecting-ip')?.trim() ||
     request.headers.get('x-real-ip')?.trim() ||
     request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
@@ -47,13 +48,20 @@ export function middleware(request: NextRequest) {
 
     // Preflight OPTIONS handling
     if (request.method === 'OPTIONS') {
-      const isAllowedOrigin = origin && host && (origin.includes(host) || origin === request.nextUrl.origin);
+      let isAllowedOrigin = false;
+      if (origin && host) {
+        try {
+          isAllowedOrigin = new URL(origin).host === host;
+        } catch {
+          isAllowedOrigin = false;
+        }
+      }
       return new NextResponse(null, {
         status: 204,
         headers: {
-          'Access-Control-Allow-Origin': isAllowedOrigin ? origin : request.nextUrl.origin,
+          'Access-Control-Allow-Origin': isAllowedOrigin && origin ? origin : request.nextUrl.origin,
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Forwarded-For',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           'Access-Control-Max-Age': '86400',
         },
       });

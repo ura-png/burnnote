@@ -212,16 +212,18 @@ export interface FileUploadProofPayload {
   noteId: string;
   filePath: string;
   fileSizeBytes: number;
+  userId?: string | null;
   exp: number;
 }
 
 /**
- * Sign a short-lived (10 min) upload proof binding a pre-allocated noteId + storage path
+ * Sign a short-lived (10 min) upload proof binding a pre-allocated noteId + storage path + userId
  */
 export function signFileUploadProof(input: {
   noteId: string;
   filePath: string;
   fileSizeBytes: number;
+  userId?: string | null;
 }): string {
   const payload: FileUploadProofPayload = {
     ...input,

@@ -84,7 +84,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- Grant execute to service_role (used by supabase-admin client)
+-- Grant execute ONLY to service_role and explicitly revoke from public/anon/authenticated
+REVOKE EXECUTE ON FUNCTION consume_note(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION consume_note(TEXT) TO service_role;
 
 -- 5. Index for expiry cleanup (optional performance)

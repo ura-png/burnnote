@@ -255,6 +255,13 @@ function isValidIp(ip: string): boolean {
 function getClientIp(): string {
   try {
     const headerList = headers();
+    // Prioritize Vercel / Cloudflare proxy-guaranteed headers that cannot be spoofed by end clients
+    const vercelIp = headerList.get('x-vercel-forwarded-for');
+    if (vercelIp) {
+      const first = vercelIp.split(',')[0]?.trim();
+      if (first && isValidIp(first)) return first;
+    }
+
     const cfIp = headerList.get('cf-connecting-ip');
     if (cfIp && isValidIp(cfIp)) return cfIp.trim();
 
@@ -287,7 +294,7 @@ function isNetworkOrDnsError(err: any): boolean {
 
 /**
  * Extract public PBKDF2 salt & iteration count from stored password hash.
- * NEVER returns the hash digest itself.
+ * NEVER returns the hash digest itself. Clamps iterations to [100_000, 1_000_000].
  */
 function extractPasswordSaltInfo(passwordHash: string | null | undefined): {
   passwordSalt?: string;
@@ -300,7 +307,7 @@ function extractPasswordSaltInfo(passwordHash: string | null | undefined): {
   if (parts.length !== 4) return {};
   const iterations = parseInt(parts[1], 10);
   const salt = parts[2];
-  if (!salt || isNaN(iterations)) return {};
+  if (!salt || isNaN(iterations) || iterations < 100_000 || iterations > 1_000_000) return {};
   return { passwordSalt: salt, passwordIterations: iterations };
 }
 
@@ -309,13 +316,12 @@ export async function createBurnNoteAction(data: {
   maxViews: number;
   expiresInHours: number;
   passwordHash?: string | null;
-  clientIp?: string;
   filePath?: string | null;
   fileSizeBytes?: number | null;
   preAllocatedNoteId?: string | null;
   uploadProofToken?: string | null;
 }) {
-  const ip = data.clientIp || getClientIp();
+  const ip = getClientIp();
 
   // 0. Abuse Prevention: Check Admin IP Blocklist
   if (await isIpBlocked(ip)) {
@@ -500,6 +506,12 @@ export async function createBurnNoteAction(data: {
         error: 'Термін дії підпису завантаження файлу вичерпано або він недійсний. Спробуйте ще раз.',
       };
     }
+    if (proof.userId && proof.userId !== effectiveUserId) {
+      return {
+        success: false,
+        error: 'Невідповідність власника завантаженого файлу.',
+      };
+    }
     if (cleanData.filePath && cleanData.filePath !== proof.filePath) {
       return { success: false, error: 'Невідповідність шляху завантаженого файлу.' };
     }
@@ -509,11 +521,11 @@ export async function createBurnNoteAction(data: {
     resolvedNoteId = proof.noteId;
     resolvedFilePath = proof.filePath;
     resolvedFileSizeBytes = proof.fileSizeBytes;
-  } else if (resolvedFilePath && resolvedFilePath.startsWith('notes/')) {
-    // Reject forged storage paths without server-signed upload proof
+  } else if (resolvedFilePath) {
+    // Reject ANY filePath supplied without a valid server-signed uploadProofToken
     return {
       success: false,
-      error: 'Заборонено вказувати шлях у сховищі без валідного підпису завантаження.',
+      error: 'Заборонено вказувати файл без валідного підпису завантаження.',
     };
   }
 
@@ -613,6 +625,27 @@ export async function getNoteMetadataAction(noteId: string) {
     return { exists: false, error: 'Невалідний ідентифікатор нотатки.' };
   }
 
+  const ip = getClientIp();
+  if (await isIpBlocked(ip)) {
+    return { exists: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки.' };
+  }
+
+  // Enforce Consume IP Rate Limit on metadata probing to block automated scraping/enumeration
+  let metadataAllowed = true;
+  if (consumeIpRatelimit) {
+    try {
+      const { success } = await consumeIpRatelimit.limit(`meta:${ip}`);
+      metadataAllowed = success;
+    } catch {
+      metadataAllowed = checkFallbackRateLimit(`meta:${ip}`, 30);
+    }
+  } else {
+    metadataAllowed = checkFallbackRateLimit(`meta:${ip}`, 30);
+  }
+  if (!metadataAllowed) {
+    return { exists: false, error: 'Забагато запитів. Зачекайте 1 хвилину.' };
+  }
+
   // 1. Check in-memory store first
   const inMem = globalInMemoryNotes.get(noteId);
   if (inMem) {
@@ -686,9 +719,8 @@ export async function getNoteMetadataAction(noteId: string) {
  * Consume note: atomic read & destroy with Anti-Bruteforce Defense
  */
 export async function consumeNoteAction(
-  noteId: string, 
-  passwordHashAttempt?: string | null,
-  clientIp?: string
+  noteId: string,
+  passwordHashAttempt?: string | null
 ) {
   // 1. Zod Validation Check
   const validation = consumeNoteSchema.safeParse({ noteId, passwordHashAttempt });
@@ -696,7 +728,7 @@ export async function consumeNoteAction(
     return { success: false, message: 'Невалідні параметри запиту.' };
   }
 
-  const ip = clientIp || getClientIp();
+  const ip = getClientIp();
 
   // 1B. Abuse Prevention: Check Admin IP Blocklist
   if (await isIpBlocked(ip)) {
@@ -1204,13 +1236,15 @@ export async function createSecurityPingAction(actionType: string, details: stri
   }
 
   const ip = getClientIp();
+  const safeAction = String(actionType || 'SECURITY_AUDIT').replace(/[^A-Z0-9_]/gi, '').slice(0, 64) || 'SECURITY_AUDIT';
+  const safeDetails = String(details || 'Ручна перевірка шифрування та цілісності каналу.').slice(0, 500);
 
   if (isSupabaseConfigured()) {
     try {
       const { error } = await supabaseAdmin.from('security_logs').insert({
         ip_address: ip,
-        action: actionType || 'SECURITY_AUDIT',
-        details: details || 'Ручна перевірка шифрування та цілісності каналу.',
+        action: safeAction,
+        details: safeDetails,
       });
       if (!error) return { success: true };
     } catch {}
@@ -1220,8 +1254,8 @@ export async function createSecurityPingAction(actionType: string, details: stri
   globalInMemoryLogs.unshift({
     id: Date.now(),
     ip_address: ip,
-    action: actionType || 'SECURITY_AUDIT',
-    details: details || 'Тестовий аудит безпеки (Локальна емуляція).',
+    action: safeAction,
+    details: safeDetails,
     created_at: new Date().toISOString(),
   });
 
@@ -1295,8 +1329,8 @@ export interface AdminTelemetry {
 /**
  * Log unauthorized admin access attempt
  */
-export async function logUnauthorizedAdminAttemptAction(clientIp?: string) {
-  const ip = clientIp || getClientIp();
+export async function logUnauthorizedAdminAttemptAction() {
+  const ip = getClientIp();
   try {
     if (isSupabaseConfigured()) {
       await supabaseAdmin.from('security_logs').insert({
@@ -1741,7 +1775,6 @@ export async function claimDailyCreditsAction(): Promise<{
  */
 export async function createSignedFileUploadUrlAction(input: {
   fileSizeBytes: number;
-  clientIp?: string;
 }): Promise<{
   success: boolean;
   status?: number;
@@ -1754,7 +1787,7 @@ export async function createSignedFileUploadUrlAction(input: {
   rateLimited?: boolean;
   error?: string;
 }> {
-  const ip = input.clientIp || getClientIp();
+  const ip = getClientIp();
 
   // 1. IP Blocklist check
   if (await isIpBlocked(ip)) {
@@ -1887,6 +1920,7 @@ export async function createSignedFileUploadUrlAction(input: {
     noteId,
     filePath,
     fileSizeBytes,
+    userId: effectiveUserId,
   });
 
   return {
@@ -1905,8 +1939,7 @@ export async function createSignedFileUploadUrlAction(input: {
  * Requires a valid HMAC-signed fileDownloadToken issued ONLY after successful consume_note.
  */
 export async function getSignedFileDownloadUrlAction(
-  accessToken: string,
-  clientIp?: string
+  accessToken: string
 ): Promise<{
   success: boolean;
   status?: number;
@@ -1914,7 +1947,7 @@ export async function getSignedFileDownloadUrlAction(
   expiresInSeconds?: number;
   error?: string;
 }> {
-  const ip = clientIp || getClientIp();
+  const ip = getClientIp();
 
   if (await isIpBlocked(ip)) {
     return { success: false, status: 403, error: 'IP заблоковано системою безпеки (403).' };

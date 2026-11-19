@@ -28,14 +28,8 @@ export async function POST(
       );
     }
 
-    // 2. Consume Note with Anti-Bruteforce Defense
-    const clientIp = 
-      req.headers.get('cf-connecting-ip')?.trim() ||
-      req.headers.get('x-real-ip')?.trim() ||
-      req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
-      '127.0.0.1';
-
-    const result = await consumeNoteAction(noteId, passwordHashAttempt, clientIp);
+    // 2. Consume Note with Anti-Bruteforce Defense (extracts IP directly from trusted request headers)
+    const result = await consumeNoteAction(noteId, passwordHashAttempt);
 
     const baseHeaders: Record<string, string> = {
       'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
