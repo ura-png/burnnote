@@ -9,6 +9,15 @@ export interface AuthenticatedSupabaseUser {
   createdAt: string | null;
 }
 
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function getSupabasePublicEnv(): { url: string; anonKey: string; configured: boolean } {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
@@ -16,7 +25,8 @@ function getSupabasePublicEnv(): { url: string; anonKey: string; configured: boo
     Boolean(url) &&
     Boolean(anonKey) &&
     !url.includes('placeholder') &&
-    !anonKey.includes('placeholder');
+    !anonKey.includes('placeholder') &&
+    isValidHttpUrl(url);
 
   return {
     url: configured ? url : 'https://placeholder-url.supabase.co',
