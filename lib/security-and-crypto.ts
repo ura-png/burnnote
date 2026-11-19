@@ -1,11 +1,15 @@
 /**
  * Zero-Knowledge Client-Side Cryptography for BurnNote
- * High-Security Implementation: AES-256-GCM + PBKDF2 (100,000 iterations with 16-byte random salt).
+ * High-Security Implementation:
+ * - Symmetric Encryption: AES-256-GCM (256-bit random key in #key= URL fragment, 12-byte random IV)
+ *   Ciphertext format: v3:<iv_base64>:<ciphertext_base64> (backwards compatible with v2 and v1)
+ * - Password Protection: PBKDF2-SHA256 (600,000 iterations + unique 16-byte per-note salt)
+ *   Hash format: pbkdf2_sha256$600000$<salt_b64>$<hash_b64>
  * All encryption and decryption operations run strictly inside the user's browser using Web Crypto API.
  * Neither plaintext, nor encryption keys ever leave the client machine.
  */
 
-const PBKDF2_ITERATIONS = 100000;
+export const PBKDF2_ITERATIONS = 600_000; // Spec: 600,000 iterations (OWASP 2024 standard)
 const CLIENT_SALT_PREFIX = "burnnote_zk_v2_";
 
 /**
@@ -118,11 +122,10 @@ export async function encryptNote(
     encryptionKey = uint8ArrayToBase64(new Uint8Array(exportedRawKey));
   }
 
-  // 2. Generate 16-byte random salt and 12-byte IV
-  const salt = window.crypto.getRandomValues(new Uint8Array(16));
+  // 2. Generate 12-byte random IV
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
 
-  // 3. Encrypt payload with AES-GCM
+  // 3. Encrypt payload with AES-256-GCM
   const encodedData = new TextEncoder().encode(text);
   const encryptedBuffer = await window.crypto.subtle.encrypt(
     { name: "AES-GCM", iv: iv as any },
@@ -130,19 +133,18 @@ export async function encryptNote(
     encodedData as any
   );
 
-  // 4. Pack into format: v2:{saltBase64}:{ivBase64}:{cipherBase64}
-  const saltB64 = uint8ArrayToBase64(salt);
+  // 4. Pack into spec format: v3:<iv_base64>:<ciphertext_base64>
   const ivB64 = uint8ArrayToBase64(iv);
   const cipherB64 = uint8ArrayToBase64(new Uint8Array(encryptedBuffer));
 
-  const ciphertext = `v2:${saltB64}:${ivB64}:${cipherB64}`;
+  const ciphertext = `v3:${ivB64}:${cipherB64}`;
 
   return { ciphertext, encryptionKey };
 }
 
 /**
  * Decrypt note ciphertext using AES-256-GCM and the URL fragment key.
- * Supports both v2 format (with PBKDF2 salt + IV) and legacy v1 format.
+ * Supports v3 format (v3:<iv>:<cipher>), v2 format (v2:<salt>:<iv>:<cipher>), and legacy v1 format.
  */
 export async function decryptNote(
   ciphertext: string,
@@ -152,7 +154,34 @@ export async function decryptNote(
     throw new Error("Web Crypto API is only available in browser environments.");
   }
 
-  // 1. Parse v2 format: v2:{salt}:{iv}:{data}
+  // 1. Parse v3 format: v3:<iv_base64>:<ciphertext_base64>
+  if (ciphertext.startsWith("v3:")) {
+    const parts = ciphertext.split(":");
+    if (parts.length === 3) {
+      const [, ivB64, cipherB64] = parts;
+      const iv = base64ToUint8Array(ivB64);
+      const data = base64ToUint8Array(cipherB64);
+
+      const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
+      const key = await window.crypto.subtle.importKey(
+        "raw",
+        rawKeyBytes as any,
+        { name: "AES-GCM" },
+        false,
+        ["decrypt"]
+      );
+
+      const decrypted = await window.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: iv as any },
+        key,
+        data as any
+      );
+
+      return new TextDecoder().decode(decrypted);
+    }
+  }
+
+  // 2. Parse v2 format: v2:{salt}:{iv}:{data}
   if (ciphertext.startsWith("v2:")) {
     const parts = ciphertext.split(":");
     if (parts.length === 4) {
@@ -179,7 +208,7 @@ export async function decryptNote(
     }
   }
 
-  // 2. Legacy v1 format fallback: [12 bytes IV][Encrypted data]
+  // 3. Legacy v1 format fallback: [12 bytes IV][Encrypted data]
   const combinedBytes = base64ToUint8Array(ciphertext);
   const iv = combinedBytes.slice(0, 12);
   const data = combinedBytes.slice(12);
@@ -203,10 +232,53 @@ export async function decryptNote(
 }
 
 /**
- * Hash password client-side using PBKDF2 (10,000 iterations) with deterministic client salt.
- * The server only receives this cryptographic hash, ensuring the plain password is never known.
+ * Hash password client-side using PBKDF2-SHA256 (600,000 iterations) with a unique 16-byte per-note salt.
+ * Format: pbkdf2_sha256$600000$<salt_b64>$<hash_b64>
+ * The server only receives this cryptographic hash and never sees the plain password.
  */
-export async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(
+  password: string,
+  existingSaltB64?: string,
+  iterations: number = PBKDF2_ITERATIONS
+): Promise<string> {
+  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
+    throw new Error("Web Crypto API is only available in browser environments.");
+  }
+
+  const encoder = new TextEncoder();
+  const saltBytes = existingSaltB64
+    ? base64ToUint8Array(existingSaltB64)
+    : window.crypto.getRandomValues(new Uint8Array(16));
+  const saltB64 = existingSaltB64 ?? uint8ArrayToBase64(saltBytes);
+
+  const baseKey = await window.crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"]
+  );
+
+  const derivedBits = await window.crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: saltBytes as any,
+      iterations,
+      hash: "SHA-256",
+    },
+    baseKey,
+    256
+  );
+
+  const hashB64 = uint8ArrayToBase64(new Uint8Array(derivedBits));
+  return `pbkdf2_sha256$${iterations}$${saltB64}$${hashB64}`;
+}
+
+/**
+ * Legacy password hash (10,000 iterations, deterministic salt, hex output).
+ * Used ONLY as a backwards-compatible fallback for notes created prior to PBKDF2-600k migration.
+ */
+export async function hashPasswordLegacy(password: string): Promise<string> {
   if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
     throw new Error("Web Crypto API is only available in browser environments.");
   }

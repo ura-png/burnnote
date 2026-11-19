@@ -19,10 +19,10 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
   FREE: {
     name: 'FREE',
     maxChars: 2000,
-    maxFileSizeBytes: 2 * 1024 * 1024, // 2MB
+    maxFileSizeBytes: 0, // File attachments forbidden on FREE plan (Spec)
     maxTtlHours: 24,
     allowedViews: [1],
-    allowPassword: false, // Additional password protection is a PRO feature
+    allowPassword: false, // Additional password protection is a PRO/ENTERPRISE feature
     priorityQueue: false,
     priceMonthlyUah: 0,
     priceMonthlyUsd: 0,
@@ -34,8 +34,8 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
     maxChars: 100000,
     maxFileSizeBytes: 50 * 1024 * 1024, // 50MB
     maxTtlHours: 24, // Max 24h (supports flexible short timers: 5m, 15m, 1h, 6h, 12h, 24h)
-    allowedViews: [1], // Strictly 1 view (Burn on read)
-    allowPassword: true, // Additional password protection with client PBKDF2 hash
+    allowedViews: [1, 2, 3, 4, 5], // 1–5 views (Spec)
+    allowPassword: true, // Additional password protection with client PBKDF2-SHA256 600k + per-note salt
     priorityQueue: true,
     priceMonthlyUah: 199,
     priceMonthlyUsd: 4.99,
@@ -44,10 +44,10 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
   },
   ENTERPRISE: {
     name: 'ENTERPRISE',
-    maxChars: 1000000,
-    maxFileSizeBytes: 200 * 1024 * 1024, // 200MB
-    maxTtlHours: 24,
-    allowedViews: [1],
+    maxChars: 500000, // Up to 500,000 chars (Spec)
+    maxFileSizeBytes: 250 * 1024 * 1024, // 250MB (Spec)
+    maxTtlHours: 72, // Up to 72h (Spec)
+    allowedViews: [1, 2, 3, 5, 10, 20], // 1–20 views (Spec)
     allowPassword: true,
     priorityQueue: true,
     priceMonthlyUah: 999,
@@ -73,4 +73,18 @@ export function isPlanActive(session: UserSession | null | undefined): boolean {
   if (session.subscriptionStatus !== 'ACTIVE') return false;
   if (!session.planExpiresAt) return true;
   return new Date(session.planExpiresAt).getTime() > Date.now();
+}
+
+/** Returns numeric plan level: 0=FREE, 1=PRO, 2=ENTERPRISE */
+export function getPlanLevel(session: UserSession | null | undefined): 0 | 1 | 2 {
+  if (!session || !isPlanActive(session)) return 0;
+  if (session.plan === 'ENTERPRISE') return 2;
+  if (session.plan === 'PRO') return 1;
+  return 0;
+}
+
+/** Returns the effective PLAN_LIMITS for the given session */
+export function getEffectiveLimits(session: UserSession | null | undefined): PlanLimits {
+  if (!session || !isPlanActive(session)) return PLAN_LIMITS.FREE;
+  return PLAN_LIMITS[session.plan] ?? PLAN_LIMITS.FREE;
 }

@@ -247,6 +247,25 @@ function isNetworkOrDnsError(err: any): boolean {
   );
 }
 
+/**
+ * Extract public PBKDF2 salt & iteration count from stored password hash.
+ * NEVER returns the hash digest itself.
+ */
+function extractPasswordSaltInfo(passwordHash: string | null | undefined): {
+  passwordSalt?: string;
+  passwordIterations?: number;
+} {
+  if (!passwordHash || !passwordHash.startsWith('pbkdf2_sha256$')) {
+    return {};
+  }
+  const parts = passwordHash.split('$');
+  if (parts.length !== 4) return {};
+  const iterations = parseInt(parts[1], 10);
+  const salt = parts[2];
+  if (!salt || isNaN(iterations)) return {};
+  return { passwordSalt: salt, passwordIterations: iterations };
+}
+
 export async function createBurnNoteAction(data: {
   ciphertext: string;
   maxViews: number;
@@ -254,6 +273,7 @@ export async function createBurnNoteAction(data: {
   passwordHash?: string | null;
   clientIp?: string;
   filePath?: string | null;
+  fileSizeBytes?: number | null;
 }) {
   const ip = data.clientIp || getClientIp();
 
@@ -263,7 +283,7 @@ export async function createBurnNoteAction(data: {
     const errorMsg = validation.error.issues.map((i) => i.message).join('; ');
     return { success: false, error: `Помилка валідації вхідних даних: ${errorMsg}` };
   }
-  const cleanData = validation.data;
+  let cleanData = validation.data;
 
   // Rate Limiting
   let isAllowed = true;
@@ -317,24 +337,73 @@ export async function createBurnNoteAction(data: {
     }
   } catch {}
 
-  // Enforce tier business logic limits & Burn-on-Read policy
-  if (cleanData.maxViews > 1) {
-    return { success: false, error: 'Усі нотатки в BurnNote діють за правилом "Burn on read" (знищення після 1-го читання).' };
+  // Resolve effective plan limits (server-side — cannot be bypassed by client)
+  const activeTier: PlanType = isPlanActive(userSession) && userSession ? userSession.plan : 'FREE';
+  const planLimits = PLAN_LIMITS[activeTier];
+
+  // Enforce plan-aware limits
+  const maxAllowedViews = planLimits.allowedViews[planLimits.allowedViews.length - 1];
+  if (cleanData.maxViews > maxAllowedViews) {
+    return {
+      success: false,
+      error: `Максимально допустима кількість переглядів для вашого плану (${activeTier}): ${maxAllowedViews}.`,
+    };
   }
 
-  if (cleanData.expiresInHours > 24) {
-    return { success: false, error: 'Максимальний час життя нотатки до відкриття не може перевищувати 24 години.' };
+  // Validate exact maxViews against allowedViews or clamp cleanly within range
+  const resolvedMaxViews = cleanData.maxViews >= 1 && cleanData.maxViews <= maxAllowedViews
+    ? cleanData.maxViews
+    : 1;
+
+  if (cleanData.expiresInHours > planLimits.maxTtlHours) {
+    return {
+      success: false,
+      error: `Максимальний час життя нотатки для вашого плану (${activeTier}): ${planLimits.maxTtlHours} год.`,
+    };
   }
 
-  if (!isPro) {
-    if (cleanData.passwordHash) {
-      return { success: false, error: 'Захист нотатки додатковим паролем доступний лише для користувачів тарифу PRO.' };
-    }
+  if (!planLimits.allowPassword && cleanData.passwordHash) {
+    return {
+      success: false,
+      error: 'Захист нотатки додатковим паролем доступний лише для користувачів тарифів PRO та ENTERPRISE.',
+    };
+  }
+
+  if (activeTier === 'FREE') {
     if (cleanData.expiresInHours < 24) {
-      return { success: false, error: 'Налаштування точного таймера автознищення (5 хв, 1 год тощо) доступне лише для користувачів тарифу PRO.' };
+      return {
+        success: false,
+        error: 'Налаштування точного таймера автознищення (5 хв, 1 год тощо) доступне лише для користувачів тарифу PRO.',
+      };
     }
-    if (cleanData.ciphertext.length > 5_000_000) {
-      return { success: false, error: 'Вкладення файлів понад 2 МБ доступні лише для користувачів тарифу PRO.' };
+    if (cleanData.filePath || (cleanData.fileSizeBytes && cleanData.fileSizeBytes > 0)) {
+      return {
+        success: false,
+        error: 'Прикріплення зашифрованих файлів доступне лише для тарифів PRO (до 50 МБ) та ENTERPRISE (до 250 МБ).',
+      };
+    }
+    // ~2000 UTF-8 chars encrypted + JSON metadata + base64 overhead fits well under 32 KB
+    if (cleanData.ciphertext.length > 32_768) {
+      return {
+        success: false,
+        error: 'Перевищено ліміт розміру нотатки для тарифу FREE (до 2 000 символів). Оновіться до PRO або ENTERPRISE.',
+      };
+    }
+  } else {
+    // Paid plan payload & file size checks (base64 overhead ~1.37x + text chars)
+    if (cleanData.fileSizeBytes && cleanData.fileSizeBytes > planLimits.maxFileSizeBytes) {
+      const maxMb = Math.round(planLimits.maxFileSizeBytes / (1024 * 1024));
+      return {
+        success: false,
+        error: `Максимальний розмір файлу для тарифу ${activeTier}: ${maxMb} МБ.`,
+      };
+    }
+    const maxCipherChars = Math.ceil(planLimits.maxFileSizeBytes * 1.45) + planLimits.maxChars * 4 + 65_536;
+    if (cleanData.ciphertext.length > maxCipherChars) {
+      return {
+        success: false,
+        error: `Перевищено максимальний обсяг даних для тарифу ${activeTier}.`,
+      };
     }
   }
 
@@ -357,28 +426,40 @@ export async function createBurnNoteAction(data: {
   }
 
   const noteId = nanoid(32);
-  const effectiveViews = cleanData.maxViews;
+  const effectiveViews = resolvedMaxViews;
   const effectiveHours = cleanData.expiresInHours;
   const expiresAt = new Date(Date.now() + effectiveHours * 60 * 60 * 1000).toISOString();
 
   // 1. Try writing to Supabase
   if (isSupabaseConfigured()) {
     try {
-      const { error } = await supabaseAdmin.from('notes').insert({
+      const insertPayload: Record<string, any> = {
         id: noteId,
         ciphertext: cleanData.ciphertext,
         max_views: effectiveViews,
         expires_at: expiresAt,
         password_hash: cleanData.passwordHash || null,
         file_path: cleanData.filePath || null,
-      });
+      };
+      if (typeof cleanData.fileSizeBytes === 'number' && cleanData.fileSizeBytes > 0) {
+        insertPayload.file_size_bytes = cleanData.fileSizeBytes;
+      }
+
+      let { error } = await supabaseAdmin.from('notes').insert(insertPayload);
+
+      // Graceful retry without file_size_bytes if SQL migration hasn't added the column yet
+      if (error && insertPayload.file_size_bytes !== undefined && error.message?.includes('file_size_bytes')) {
+        delete insertPayload.file_size_bytes;
+        const retryRes = await supabaseAdmin.from('notes').insert(insertPayload);
+        error = retryRes.error;
+      }
 
       if (!error) {
         try {
           await supabaseAdmin.from('security_logs').insert({
             ip_address: ip,
             action: 'NOTE_CREATED',
-            details: `Нотатка [${noteId.slice(0, 8)}...] створена [${isPro ? 'PRO TIER' : 'FREE TIER'}]. Ліміт: ${effectiveViews} перегляд(ів), термін: ${effectiveHours} год.`,
+            details: `Нотатка [${noteId.slice(0, 8)}...] створена [${activeTier} TIER]. Ліміт: ${effectiveViews} перегляд(ів), термін: ${effectiveHours} год.`,
           });
         } catch {}
         return { success: true, noteId };
@@ -451,9 +532,11 @@ export async function getNoteMetadataAction(noteId: string) {
       globalInMemoryNotes.delete(noteId);
       return { exists: false, error: 'Нотатку вже переглянуто та знищено.' };
     }
+    const saltInfo = extractPasswordSaltInfo(inMem.passwordHash);
     return {
       exists: true,
       hasPassword: !!inMem.passwordHash,
+      ...saltInfo,
       hasFile: !!inMem.filePath,
       expiresAt: inMem.expiresAt,
       viewsRemaining: inMem.maxViews - inMem.viewsCount,
@@ -466,52 +549,35 @@ export async function getNoteMetadataAction(noteId: string) {
   }
 
   try {
-    const { data, error } = await supabaseAdmin.rpc('get_note_metadata', {
-      note_id: noteId,
-    });
+    // Direct table lookup guarantees access to public PBKDF2 salt (never returns digest)
+    const { data: note, error: selectErr } = await supabaseAdmin
+      .from('notes')
+      .select('id, expires_at, views_count, max_views, password_hash, file_path')
+      .eq('id', noteId)
+      .single();
 
-    if (error || !data || data.length === 0) {
-      // Direct table lookup fallback
-      const { data: note, error: selectErr } = await supabaseAdmin
-        .from('notes')
-        .select('id, expires_at, views_count, max_views, password_hash, file_path')
-        .eq('id', noteId)
-        .single();
-
-      if (selectErr || !note) {
-        return { exists: false, error: 'Нотатку не знайдено або вже знищено.' };
-      }
-
-      if (new Date(note.expires_at) < new Date()) {
-        await supabaseAdmin.from('notes').delete().eq('id', noteId);
-        return { exists: false, error: 'Термін дії нотатки вичерпано.' };
-      }
-
-      if (note.views_count >= note.max_views) {
-        await supabaseAdmin.from('notes').delete().eq('id', noteId);
-        return { exists: false, error: 'Нотатку вже переглянуто та знищено.' };
-      }
-
-      return {
-        exists: true,
-        hasPassword: !!note.password_hash,
-        hasFile: !!note.file_path,
-        expiresAt: note.expires_at,
-        viewsRemaining: note.max_views - note.views_count,
-      };
+    if (selectErr || !note) {
+      return { exists: false, error: 'Нотатку не знайдено або вже знищено.' };
     }
 
-    const result = data[0];
-    if (!result.exists) {
-      return { exists: false, error: result.error_message };
+    if (new Date(note.expires_at) < new Date()) {
+      await supabaseAdmin.from('notes').delete().eq('id', noteId);
+      return { exists: false, error: 'Термін дії нотатки вичерпано.' };
     }
 
+    if (note.views_count >= note.max_views) {
+      await supabaseAdmin.from('notes').delete().eq('id', noteId);
+      return { exists: false, error: 'Нотатку вже переглянуто та знищено.' };
+    }
+
+    const saltInfo = extractPasswordSaltInfo(note.password_hash);
     return {
       exists: true,
-      hasPassword: result.has_password,
-      hasFile: result.has_file,
-      expiresAt: result.expires_at,
-      viewsRemaining: result.views_remaining,
+      hasPassword: !!note.password_hash,
+      ...saltInfo,
+      hasFile: !!note.file_path,
+      expiresAt: note.expires_at,
+      viewsRemaining: note.max_views - note.views_count,
     };
   } catch (err: any) {
     if (isNetworkOrDnsError(err)) {
@@ -662,11 +728,13 @@ export async function consumeNoteAction(
     // Password verified: clear any recorded bruteforce failures
     await clearBruteforceLock(noteId, ip);
 
+    // Call atomic FOR UPDATE RPC: consume_note(target_id TEXT)
     const { data, error } = await supabaseAdmin.rpc('consume_note', {
-      note_id: noteId,
+      target_id: noteId,
     });
 
     if (error || !data || data.length === 0) {
+      // Fallback if migration_stage2.sql RPC hasn't been applied yet
       const { data: note, error: noteErr } = await supabaseAdmin
         .from('notes')
         .select('*')
@@ -682,7 +750,8 @@ export async function consumeNoteAction(
         return { success: false, message: 'Термін дії нотатки вичерпано.' };
       }
 
-      if (note.max_views <= 1 || note.views_count + 1 >= note.max_views) {
+      const willBurn = note.max_views <= 1 || note.views_count + 1 >= note.max_views;
+      if (willBurn) {
         await supabaseAdmin.from('notes').delete().eq('id', noteId);
       } else {
         await supabaseAdmin.from('notes').update({ views_count: note.views_count + 1 }).eq('id', noteId);
@@ -693,10 +762,32 @@ export async function consumeNoteAction(
         ciphertext: note.ciphertext,
         filePath: note.file_path,
         passwordHash: note.password_hash,
+        status: willBurn ? 'BURNED' : 'READ',
+        viewsRemaining: Math.max(0, note.max_views - (note.views_count + 1)),
       };
     }
 
     const result = data[0];
+
+    // New atomic RPC format (migration_stage2.sql): out_status / out_ciphertext
+    if ('out_status' in result) {
+      if (result.out_status === 'NOT_FOUND') {
+        return { success: false, message: 'Нотатку не знайдено або вже знищено.' };
+      }
+      if (result.out_status === 'EXPIRED') {
+        return { success: false, message: 'Термін дії нотатки вичерпано.' };
+      }
+      return {
+        success: true,
+        ciphertext: result.out_ciphertext,
+        filePath: result.out_file_path,
+        passwordHash: result.out_password_hash,
+        status: result.out_status as 'BURNED' | 'READ',
+        viewsRemaining: Math.max(0, (result.out_max_views ?? 1) - (result.out_views_count ?? 1)),
+      };
+    }
+
+    // Legacy RPC format fallback
     if (!result.success) {
       return { success: false, message: result.error_message };
     }

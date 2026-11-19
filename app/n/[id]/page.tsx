@@ -21,7 +21,7 @@ import {
   ArrowLeft,
   Code2
 } from 'lucide-react';
-import { decryptNote, hashPassword, decryptFile } from '@/lib/security-and-crypto';
+import { decryptNote, hashPassword, hashPasswordLegacy, decryptFile } from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
 import { formatBytes, formatTimeRemaining } from '@/lib/utils';
 import BurnAnimation from '@/components/BurnAnimation';
@@ -39,6 +39,8 @@ export default function ViewNotePage() {
   const [metadata, setMetadata] = useState<{
     exists: boolean;
     hasPassword?: boolean;
+    passwordSalt?: string;
+    passwordIterations?: number;
     hasFile?: boolean;
     expiresAt?: string;
     viewsRemaining?: number;
@@ -193,7 +195,9 @@ export default function ViewNotePage() {
         setPasswordError(t.view.passwordPrompt);
         return;
       }
-      passwordHashAttempt = await hashPassword(password);
+      passwordHashAttempt = metadata.passwordSalt
+        ? await hashPassword(password, metadata.passwordSalt, metadata.passwordIterations)
+        : await hashPasswordLegacy(password);
     }
 
     try {

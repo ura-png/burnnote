@@ -1,7 +1,13 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { UserSession, PlanType, isPlanActive } from '@/lib/auth-and-subscription';
+import {
+  UserSession,
+  PlanType,
+  PlanLimits,
+  isPlanActive,
+  getEffectiveLimits,
+} from '@/lib/auth-and-subscription';
 import {
   getCurrentUserAction,
   loginUserAction,
@@ -14,6 +20,8 @@ interface AuthContextType {
   user: UserSession | null;
   isLoading: boolean;
   isPro: boolean;
+  isEnterprise: boolean;
+  planLimits: PlanLimits;
   login: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
   register: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
@@ -144,6 +152,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const closeProGateModal = () => setIsProGateModalOpen(false);
 
   const isPro = isPlanActive(user);
+  const isEnterprise = isPro && user?.plan === 'ENTERPRISE';
+  const planLimits = getEffectiveLimits(user);
 
   return (
     <AuthContext.Provider
@@ -151,6 +161,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isLoading,
         isPro,
+        isEnterprise,
+        planLimits,
         login,
         register,
         logout,

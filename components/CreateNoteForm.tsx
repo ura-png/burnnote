@@ -30,13 +30,13 @@ import { useAuth } from '@/context/AuthContext';
 
 export default function CreateNoteForm() {
   const { t } = useLanguage();
-  const { isPro, openProGateModal } = useAuth();
+  const { isPro, isEnterprise, planLimits, openProGateModal } = useAuth();
   const [content, setContent] = useState('');
   const [isCodeSnippet, setIsCodeSnippet] = useState(false);
   const [isPrivacyMasked, setIsPrivacyMasked] = useState(false);
   const [expiresInHours, setExpiresInHours] = useState(24);
   const [burnAfterReadSeconds, setBurnAfterReadSeconds] = useState<number>(300); // 5 minutes default
-  const maxViews = 1; // Strict Burn on Read: always 1 view max
+  const [maxViews, setMaxViews] = useState<number>(1); // Free: 1, Pro: 1-5, Enterprise: 1-20
   const [enablePassword, setEnablePassword] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -65,12 +65,12 @@ export default function CreateNoteForm() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const validateAndSetFile = (file: File) => {
-    if (file.size > 50 * 1024 * 1024) {
-      setErrorMessage(t.form.fileSizeExceeded);
+    if (!isPro || planLimits.maxFileSizeBytes === 0) {
+      openProGateModal(t.proGate.reasonFile);
       return;
     }
-    if (!isPro && file.size > 2 * 1024 * 1024) {
-      openProGateModal(t.proGate.reasonFile);
+    if (file.size > planLimits.maxFileSizeBytes) {
+      setErrorMessage(t.form.fileSizeExceeded);
       return;
     }
     setSelectedFile(file);
@@ -106,7 +106,20 @@ export default function CreateNoteForm() {
       openProGateModal(t.proGate.reasonTtl);
       return;
     }
+    if (val > planLimits.maxTtlHours) {
+      openProGateModal(t.proGate.reasonTtl);
+      return;
+    }
     setExpiresInHours(val);
+  };
+
+  const handleMaxViewsChange = (val: number) => {
+    const maxAllowed = planLimits.allowedViews[planLimits.allowedViews.length - 1];
+    if (val > maxAllowed) {
+      openProGateModal(t.proGate.reasonTtl);
+      return;
+    }
+    setMaxViews(val);
   };
 
   const handleBurnAfterReadChange = (seconds: number) => {
@@ -193,7 +206,7 @@ export default function CreateNoteForm() {
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [content, selectedFile, isSubmitting, enablePassword, password, confirmPassword, expiresInHours, burnAfterReadSeconds, isCodeSnippet]);
+  }, [content, selectedFile, isSubmitting, enablePassword, password, confirmPassword, expiresInHours, burnAfterReadSeconds, isCodeSnippet, maxViews]);
 
   const executeSubmit = async () => {
     setErrorMessage(null);
@@ -204,8 +217,12 @@ export default function CreateNoteForm() {
       return;
     }
 
-    if (!isPro && content.length > 2000) {
-      openProGateModal(t.proGate.reasonChars);
+    if (content.length > planLimits.maxChars) {
+      if (!isPro) {
+        openProGateModal(t.proGate.reasonChars);
+      } else {
+        setErrorMessage(`Максимальна довжина нотатки для вашого плану: ${planLimits.maxChars.toLocaleString()} символів.`);
+      }
       return;
     }
 
@@ -271,6 +288,7 @@ export default function CreateNoteForm() {
         expiresInHours: Number(expiresInHours),
         passwordHash,
         filePath: selectedFile ? selectedFile.name : undefined,
+        fileSizeBytes: selectedFile ? selectedFile.size : undefined,
       });
 
       if (!response.success || !response.noteId) {
@@ -389,7 +407,12 @@ export default function CreateNoteForm() {
             )}
           </button>
 
-          {isPro ? (
+          {isEnterprise ? (
+            <span className="hidden sm:flex items-center gap-1 text-purple-300 bg-purple-950/40 border border-purple-500/30 px-2 py-0.5 rounded font-mono font-semibold">
+              <Crown className="w-3 h-3" />
+              ENTERPRISE • 500K
+            </span>
+          ) : isPro ? (
             <span className="hidden sm:flex items-center gap-1 text-amber-400 bg-amber-950/40 border border-amber-500/30 px-2 py-0.5 rounded font-mono font-semibold">
               <Crown className="w-3 h-3" />
               {t.form.pro100kBadge}
@@ -469,8 +492,8 @@ export default function CreateNoteForm() {
         <div className="absolute bottom-3 right-6 flex items-center gap-3 text-[11px] font-mono text-zinc-500 select-none pointer-events-none">
           <span>{t.form.linesPrefix} {lineCount}</span>
           <span>•</span>
-          <span className={!isPro && content.length > 2000 ? 'text-red-400 font-bold' : ''}>
-            {content.length} / {isPro ? '100,000' : '2,000'} {t.form.charsSuffix}
+          <span className={content.length > planLimits.maxChars ? 'text-red-400 font-bold' : ''}>
+            {content.length.toLocaleString()} / {planLimits.maxChars.toLocaleString()} {t.form.charsSuffix}
           </span>
         </div>
       </div>
@@ -499,7 +522,9 @@ export default function CreateNoteForm() {
               <UploadCloud className="w-4 h-4 text-zinc-500" />
               <span>{t.form.dropzonePrompt}</span>
               <span className="text-indigo-400 underline underline-offset-4 font-medium">{t.form.dropzoneBrowse}</span>
-              <span className="text-[10px] text-zinc-600">({isPro ? t.form.dropzoneProLimit : t.form.dropzoneFreeLimit})</span>
+              <span className="text-[10px] text-zinc-600">
+                ({isEnterprise ? 'Enterprise: up to 250 MB' : isPro ? t.form.dropzoneProLimit : 'PRO / Enterprise only'})
+              </span>
             </div>
           </div>
         ) : (
@@ -529,10 +554,10 @@ export default function CreateNoteForm() {
       <div className="px-6 py-3.5 border-t border-zinc-800/80 bg-zinc-950/70 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
         {/* Left: Quick Policy Micro-Badges */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Burn-on-Read Tag */}
+          {/* Burn-on-Read / Views Tag */}
           <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-500/10 border border-orange-500/30 text-orange-400 text-[11px]">
             <Flame className="w-3 h-3 text-orange-400" />
-            <span>{t.form.burnOnReadTag}</span>
+            <span>{maxViews === 1 ? t.form.burnOnReadTag : `${maxViews} views max`}</span>
           </div>
 
           {/* Expiration Tag */}
@@ -601,7 +626,7 @@ export default function CreateNoteForm() {
             exit={{ height: 0, opacity: 0 }}
             className="border-t border-zinc-800/80 bg-zinc-950/95 p-5 space-y-4"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {/* TTL Selector */}
               <div className="space-y-1.5">
                 <label className="text-xs font-mono text-zinc-300 flex items-center justify-between">
@@ -622,6 +647,32 @@ export default function CreateNoteForm() {
                   <option value={1}>{t.form.ttl1h} {!isPro ? t.form.proBadgeShort : ''}</option>
                   <option value={6}>{t.form.ttl6h} {!isPro ? t.form.proBadgeShort : ''}</option>
                   <option value={12}>{t.form.ttl12h} {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={48}>48h {!isEnterprise ? '(ENT)' : ''}</option>
+                  <option value={72}>72h {!isEnterprise ? '(ENT)' : ''}</option>
+                </select>
+              </div>
+
+              {/* Max Views Selector (Free: 1, Pro: 1-5, Enterprise: 1-20) */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-mono text-zinc-300 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                    Max Views
+                  </span>
+                  {!isPro && <span className="text-[10px] text-amber-400 font-bold">PRO: 1–5</span>}
+                  {isPro && !isEnterprise && <span className="text-[10px] text-purple-400 font-bold">ENT: up to 20</span>}
+                </label>
+                <select
+                  value={maxViews}
+                  onChange={(e) => handleMaxViewsChange(Number(e.target.value))}
+                  className="w-full bg-[#0a0a0d] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-700"
+                >
+                  <option value={1}>1 view (Burn on read)</option>
+                  <option value={2}>2 views {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={3}>3 views {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={5}>5 views {!isPro ? t.form.proBadgeShort : ''}</option>
+                  <option value={10}>10 views {!isEnterprise ? '(ENT)' : ''}</option>
+                  <option value={20}>20 views {!isEnterprise ? '(ENT)' : ''}</option>
                 </select>
               </div>
 

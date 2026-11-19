@@ -3,28 +3,34 @@ import { z } from 'zod';
 /**
  * Strict Input Validation Schemas for BurnNote
  * Enforces Zero-Knowledge boundaries, prevents SQL injection, XSS, and parameter tampering.
+ *
+ * Plan-aware limits are enforced at the action layer (actions.ts).
+ * These schemas accept the maximum possible values; server actions cross-check against
+ * the authenticated user's plan limits (PLAN_LIMITS[session.plan]).
  */
+
+const PASSWORD_HASH_REGEX = /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$\d{5,7}\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
 
 // Note Creation Validation
 export const createNoteSchema = z.object({
   ciphertext: z
     .string()
     .min(10, 'Ciphertext payload is too short.')
-    .max(80_000_000, 'Payload exceeds maximum allowable size (50MB binary base64).'),
+    .max(360_000_000, 'Payload exceeds maximum allowable size (250MB binary base64).'),
   maxViews: z
     .number()
     .int()
     .min(1, 'Minimum views must be 1.')
-    .max(1, 'BurnNote суворо дотримується принципу "Burn on read" — нотатка знищується після 1-го читання.')
+    .max(20, 'Maximum allowed views is 20 (Enterprise plan).')
     .default(1),
   expiresInHours: z
     .number()
     .min(0.05, 'Час життя нотатки повинен бути не менше 3 хвилин.')
-    .max(24, 'Максимальний термін життя нотатки до відкриття не може перевищувати 24 години.'),
+    .max(72, 'Максимальний термін життя нотатки не може перевищувати 72 години (Enterprise).'),
   passwordHash: z
     .string()
-    .max(128, 'Password hash cannot exceed 128 characters.')
-    .regex(/^[a-fA-F0-9]*$/, 'Password hash must be valid hexadecimal.')
+    .max(200, 'Password hash cannot exceed 200 characters.')
+    .regex(PASSWORD_HASH_REGEX, 'Password hash format is invalid.')
     .optional()
     .nullable(),
   filePath: z
@@ -35,6 +41,7 @@ export const createNoteSchema = z.object({
     })
     .optional()
     .nullable(),
+  fileSizeBytes: z.number().int().min(0).max(262_144_000).optional().nullable(),
   clientIp: z.string().max(45).optional(),
 });
 
@@ -56,8 +63,8 @@ export const consumeNoteSchema = z.object({
     .regex(/^[a-zA-Z0-9_-]+$/, 'Note ID contains invalid characters.'),
   passwordHashAttempt: z
     .string()
-    .max(128, 'Password attempt hash exceeds maximum length.')
-    .regex(/^[a-fA-F0-9]*$/, 'Password hash attempt must be valid hexadecimal.')
+    .max(200, 'Password attempt hash exceeds maximum length.')
+    .regex(PASSWORD_HASH_REGEX, 'Password hash attempt format is invalid.')
     .optional()
     .nullable(),
 });
