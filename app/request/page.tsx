@@ -42,7 +42,7 @@ function RequestSecretContent() {
   const [copiedReply, setCopiedReply] = useState(false);
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://burnnote-eta.vercel.app';
+    typeof window !== 'undefined' ? window.location.origin : 'https://burnnote-vault.vercel.app';
 
   const buildRequestUrl = () => {
     const params = new URLSearchParams();

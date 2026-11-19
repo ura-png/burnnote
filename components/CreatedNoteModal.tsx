@@ -102,7 +102,7 @@ export default function CreatedNoteModal({
   }, [noteId, liveStatus]);
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://burnnote-eta.vercel.app';
+    typeof window !== 'undefined' ? window.location.origin : 'https://burnnote-vault.vercel.app';
   const publicUrlPart = `${origin}/n/${noteId}`;
   const secretFragment = `#key=${encodeURIComponent(encryptionKey)}`;
   const fullNoteUrl = `${publicUrlPart}${secretFragment}`;
