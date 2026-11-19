@@ -69,12 +69,12 @@ export default function SecurityArchitectureModal() {
                 </div>
                 <div className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
                   {lang === 'uk'
-                    ? 'AES-256-GCM (Web Crypto)'
+                    ? 'AES-256-GCM у браузері'
                     : lang === 'pl'
-                    ? 'AES-256-GCM (Web Crypto)'
+                    ? 'AES-256-GCM w przeglądarce'
                     : lang === 'de'
-                    ? 'AES-256-GCM (Web Crypto)'
-                    : 'AES-256-GCM (Web Crypto)'}
+                    ? 'AES-256-GCM im Browser'
+                    : 'AES-256-GCM in browser'}
                 </div>
               </div>
 

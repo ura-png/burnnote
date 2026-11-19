@@ -25,6 +25,125 @@ function RequestSecretContent() {
   const { openTermsGate } = useModals();
   const searchParams = useSearchParams();
 
+  const r = {
+    en: {
+      emptyErr: 'Enter the secret to encrypt.',
+      createErr: 'Failed to create encrypted reply.',
+      encryptErr: 'Error encrypting secret.',
+      secureReqBadge: 'Secure Secret Request',
+      requestedFrom: (name: string) => `${name} requested a secure secret`,
+      shareOneTimeTitle: 'Share a one-time encrypted secret',
+      requestedItem: 'Requested item: ',
+      fulfillDesc: 'Your data is encrypted directly in your browser (AES-256-GCM) and permanently deleted after one view.',
+      secretPlaceholder: 'Paste password, API token, or sensitive credentials...',
+      encrypting: 'Encrypting...',
+      encryptBtn: 'Encrypt & generate one-time reply link',
+      replyDoneTitle: 'Secret encrypted! Send this one-time link back:',
+      replyDoneDesc: 'This link works only once and self-destructs immediately upon reading.',
+      linkCopied: 'Link copied!',
+      copyReply: 'Copy reply link',
+      backHome: 'Back to Create Note',
+      badge: 'Secret Request',
+      pageTitle: 'Request a secret securely',
+      pageDesc: 'Generate a personalized request link so a client or teammate can safely encrypt and send you a password or key in one click.',
+      fromLabel: 'Your name or team (optional)',
+      fromPlaceholder: 'e.g. Alex / Support Team',
+      whatLabel: 'What secret are you requesting?',
+      whatPlaceholder: 'e.g. Staging DB password or API key',
+      readyLink: 'Shareable request link:',
+      reqCopied: 'Request link copied!',
+      copyReq: 'Copy request link',
+      footerNote: 'Secrets sent back to you automatically self-destruct after 1 view.',
+    },
+    uk: {
+      emptyErr: 'Введіть секретні дані для шифрування.',
+      createErr: 'Не вдалося створити зашифровану відповідь.',
+      encryptErr: 'Помилка шифрування секрету.',
+      secureReqBadge: 'Захищений запит секрету',
+      requestedFrom: (name: string) => `${name} просить безпечно передати дані`,
+      shareOneTimeTitle: 'Безпечна одноразова передача даних',
+      requestedItem: 'Що потрібно передати: ',
+      fulfillDesc: 'Ваші дані шифруються безпосередньо у вашому браузері (AES-256-GCM) та видаляються назавжди після одного прочитання.',
+      secretPlaceholder: 'Вставте пароль, ключ доступу, токен або конфіденційну інформацію...',
+      encrypting: 'Шифрування...',
+      encryptBtn: 'Зашифрувати та створити одноразове посилання',
+      replyDoneTitle: 'Секрет зашифровано! Надішліть це посилання у відповідь:',
+      replyDoneDesc: 'Посилання спрацює лише 1 раз і самознищиться одразу після відкриття.',
+      linkCopied: 'Посилання скопійовано!',
+      copyReply: 'Скопіювати посилання для відповіді',
+      backHome: 'Назад до створення нотатки',
+      badge: 'Зворотна передача',
+      pageTitle: 'Запросити секрет у клієнта чи колеги',
+      pageDesc: 'Створіть персональне посилання-запит. Людина відкриє його, введе пароль або ключ і отримає одноразове зашифроване посилання для вас.',
+      fromLabel: 'Ваше ім’я або команда (опційно)',
+      fromPlaceholder: 'Наприклад: Олександр / DevOps',
+      whatLabel: 'Що саме потрібно передати?',
+      whatPlaceholder: 'Наприклад: Доступи до сервера / API ключ',
+      readyLink: 'Готове посилання-запит:',
+      reqCopied: 'Посилання-запит скопійовано!',
+      copyReq: 'Скопіювати посилання-запит',
+      footerNote: 'Надіслані вам дані автоматично самознищаться після 1 перегляду.',
+    },
+    pl: {
+      emptyErr: 'Wpisz tajne dane do zaszyfrowania.',
+      createErr: 'Nie udało się utworzyć zaszyfrowanej odpowiedzi.',
+      encryptErr: 'Błąd podczas szyfrowania sekretu.',
+      secureReqBadge: 'Bezpieczna prośba o sekret',
+      requestedFrom: (name: string) => `${name} prosi o bezpieczne przekazanie danych`,
+      shareOneTimeTitle: 'Bezpieczne jednorazowe przekazanie danych',
+      requestedItem: 'Czego dotyczy prośba: ',
+      fulfillDesc: 'Twoje dane zostaną zaszyfrowane bezpośrednio w przeglądarce (AES-256-GCM) i trwale usunięte po jednym odczytaniu.',
+      secretPlaceholder: 'Wklej hasło, klucz dostępu, token lub poufne informacje...',
+      encrypting: 'Szyfrowanie...',
+      encryptBtn: 'Zaszyfruj i utwórz jednorazowy link',
+      replyDoneTitle: 'Sekret zaszyfrowany! Odeślij ten jednorazowy link:',
+      replyDoneDesc: 'Ten link zadziała tylko raz i ulegnie samozniszczeniu zaraz po otwarciu.',
+      linkCopied: 'Link skopiowany!',
+      copyReply: 'Kopiuj link odpowiedzi',
+      backHome: 'Powrót do tworzenia notatki',
+      badge: 'Prośba o sekret',
+      pageTitle: 'Poproś klienta lub współpracownika o sekret',
+      pageDesc: 'Utwórz spersonalizowany link z prośbą. Odbiorca wpisze hasło lub klucz i jednym kliknięciem wygeneruje jednorazowy zaszyfrowany link dla Ciebie.',
+      fromLabel: 'Twoje imię lub zespół (opcjonalnie)',
+      fromPlaceholder: 'Np. Jan / Zespół DevOps',
+      whatLabel: 'Jakie dane chcesz otrzymać?',
+      whatPlaceholder: 'Np. Hasło do serwera / klucz API',
+      readyLink: 'Gotowy link z prośbą:',
+      reqCopied: 'Link z prośbą skopiowany!',
+      copyReq: 'Kopiuj link z prośbą',
+      footerNote: 'Przesłane dane automatycznie znikną na zawsze po 1 odczytaniu.',
+    },
+    de: {
+      emptyErr: 'Geben Sie das zu verschlüsselnde Geheimnis ein.',
+      createErr: 'Verschlüsselte Antwort konnte nicht erstellt werden.',
+      encryptErr: 'Fehler beim Verschlüsseln des Geheimnisses.',
+      secureReqBadge: 'Sichere Geheimnis-Anfrage',
+      requestedFrom: (name: string) => `${name} bittet um eine sichere Datenübermittlung`,
+      shareOneTimeTitle: 'Einmalig verschlüsseltes Geheimnis teilen',
+      requestedItem: 'Angeforderte Daten: ',
+      fulfillDesc: 'Ihre Daten werden direkt in Ihrem Browser (AES-256-GCM) verschlüsselt und nach einem Aufruf für immer gelöscht.',
+      secretPlaceholder: 'Passwort, API-Token oder vertrauliche Zugangsdaten einfügen...',
+      encrypting: 'Verschlüsselung läuft...',
+      encryptBtn: 'Verschlüsseln & Einmal-Link erstellen',
+      replyDoneTitle: 'Geheimnis verschlüsselt! Senden Sie diesen Einmal-Link zurück:',
+      replyDoneDesc: 'Dieser Link funktioniert nur einmal und wird direkt nach dem Lesen gelöscht.',
+      linkCopied: 'Link kopiert!',
+      copyReply: 'Antwort-Link kopieren',
+      backHome: 'Zurück zur Notizerstellung',
+      badge: 'Geheimnis anfragen',
+      pageTitle: 'Geheimnis sicher anfragen',
+      pageDesc: 'Erstellen Sie einen persönlichen Anfrage-Link, über den Kunden oder Kollegen ein Passwort oder einen Schlüssel sicher verschlüsselt an Sie senden können.',
+      fromLabel: 'Ihr Name oder Team (optional)',
+      fromPlaceholder: 'z. B. Alex / Support-Team',
+      whatLabel: 'Welche Daten fordern Sie an?',
+      whatPlaceholder: 'z. B. Server-Passwort oder API-Schlüssel',
+      readyLink: 'Fertiger Anfrage-Link:',
+      reqCopied: 'Anfrage-Link kopiert!',
+      copyReq: 'Anfrage-Link kopieren',
+      footerNote: 'Zurückgesendete Daten werden nach 1 Aufruf automatisch gelöscht.',
+    },
+  }[lang];
+
   const promptParam = (searchParams.get('label') || '').trim().slice(0, 120);
   const senderParam = (searchParams.get('from') || '').trim().slice(0, 60);
   const isFulfillMode = Boolean(promptParam || senderParam || searchParams.get('mode') === 'reply');
@@ -65,7 +184,7 @@ function RequestSecretContent() {
     e.preventDefault();
     setError(null);
     if (!secretText.trim()) {
-      setError(lang === 'uk' ? 'Введіть секретні дані для шифрування.' : 'Enter the secret to encrypt.');
+      setError(r.emptyErr);
       return;
     }
 
@@ -90,14 +209,14 @@ function RequestSecretContent() {
         if ((res as any).termsRequired) {
           openTermsGate();
         }
-        throw new Error(res.error || 'Failed to create encrypted reply.');
+        throw new Error(res.error || r.createErr);
       }
 
       const replyUrl = `${origin}/n/${res.noteId}#key=${encodeURIComponent(masterKey)}`;
       setGeneratedReplyUrl(replyUrl);
       setSecretText('');
     } catch (err: any) {
-      setError(err?.message || 'Error encrypting secret.');
+      setError(err?.message || r.encryptErr);
     } finally {
       setIsEncrypting(false);
     }
@@ -123,30 +242,22 @@ function RequestSecretContent() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 astryx-badge-success px-2.5 py-0.5 rounded-full text-xs font-medium">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{lang === 'uk' ? 'Захищений запит секрету' : 'Secure Secret Request'}</span>
+              <span>{r.secureReqBadge}</span>
             </div>
 
             <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
-              {senderParam
-                ? lang === 'uk'
-                  ? `${senderParam} просить безпечно передати дані`
-                  : `${senderParam} requested a secure secret`
-                : lang === 'uk'
-                ? 'Безпечна одноразова передача даних'
-                : 'Share a one-time encrypted secret'}
+              {senderParam ? r.requestedFrom(senderParam) : r.shareOneTimeTitle}
             </h1>
 
             {promptParam && (
               <div className="astryx-panel p-3.5 text-sm text-[var(--color-text-primary)] font-medium">
-                {lang === 'uk' ? 'Що потрібно передати: ' : 'Requested item: '}
+                {r.requestedItem}
                 <span className="text-[var(--color-brand-text)]">{promptParam}</span>
               </div>
             )}
 
             <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
-              {lang === 'uk'
-                ? 'Ваші дані зашифруються прямо на вашому пристрої та згорять одразу після одного прочитання.'
-                : 'Your data will be encrypted directly on your device and permanently destroyed after one view.'}
+              {r.fulfillDesc}
             </p>
           </div>
 
@@ -162,11 +273,7 @@ function RequestSecretContent() {
                 rows={6}
                 value={secretText}
                 onChange={(e) => setSecretText(e.target.value)}
-                placeholder={
-                  lang === 'uk'
-                    ? 'Вставте пароль, ключ доступу, токен або конфіденційну інформацію...'
-                    : 'Paste password, API token, or sensitive credentials...'
-                }
+                placeholder={r.secretPlaceholder}
                 className="astryx-input w-full p-4 text-sm font-mono resize-y"
                 required
               />
@@ -179,16 +286,12 @@ function RequestSecretContent() {
                 {isEncrypting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>{lang === 'uk' ? 'Шифрування...' : 'Encrypting...'}</span>
+                    <span>{r.encrypting}</span>
                   </>
                 ) : (
                   <>
                     <KeyRound className="w-4 h-4" />
-                    <span>
-                      {lang === 'uk'
-                        ? 'Зашифрувати та створити одноразове посилання'
-                        : 'Encrypt & generate one-time reply link'}
-                    </span>
+                    <span>{r.encryptBtn}</span>
                   </>
                 )}
               </button>
@@ -196,16 +299,8 @@ function RequestSecretContent() {
           ) : (
             <div className="space-y-4">
               <div className="p-4 rounded-[12px] astryx-badge-success text-xs space-y-1">
-                <p className="font-semibold">
-                  {lang === 'uk'
-                    ? 'Секрет зашифровано! Надішліть це посилання у відповідь:'
-                    : 'Secret encrypted! Send this one-time link back:'}
-                </p>
-                <p className="opacity-90">
-                  {lang === 'uk'
-                    ? 'Посилання спрацює лише 1 раз і самознищиться одразу після відкриття.'
-                    : 'This link works only once and self-destructs immediately upon reading.'}
-                </p>
+                <p className="font-semibold">{r.replyDoneTitle}</p>
+                <p className="opacity-90">{r.replyDoneDesc}</p>
               </div>
 
               <div className="astryx-panel p-3.5 font-mono text-xs break-all select-all text-[var(--color-text-primary)]">
@@ -224,12 +319,12 @@ function RequestSecretContent() {
                 {copiedReply ? (
                   <>
                     <Check className="w-4 h-4" />
-                    <span>{lang === 'uk' ? 'Посилання скопійовано!' : 'Link copied!'}</span>
+                    <span>{r.linkCopied}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-4 h-4" />
-                    <span>{lang === 'uk' ? 'Скопіювати посилання для відповіді' : 'Copy reply link'}</span>
+                    <span>{r.copyReply}</span>
                   </>
                 )}
               </button>
@@ -247,7 +342,7 @@ function RequestSecretContent() {
         className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
-        <span>{lang === 'uk' ? 'Назад до створення нотатки' : 'Back to Create Note'}</span>
+        <span>{r.backHome}</span>
       </Link>
 
       <motion.div
@@ -258,47 +353,41 @@ function RequestSecretContent() {
         <div className="space-y-2">
           <div className="inline-flex items-center gap-1.5 astryx-badge px-2.5 py-0.5 text-xs">
             <Send className="w-3.5 h-3.5" />
-            <span>{lang === 'uk' ? 'Зворотна передача' : 'Secret Request'}</span>
+            <span>{r.badge}</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
-            {lang === 'uk' ? 'Запросити секрет у клієнта чи колеги' : 'Request a secret securely'}
+            {r.pageTitle}
           </h1>
           <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
-            {lang === 'uk'
-              ? 'Створіть персональне посилання-запит. Людина відкриє його, введе пароль або ключ і отримає одноразове зашифроване посилання для вас.'
-              : 'Generate a personalized request link so a client or teammate can safely encrypt and send you a password or key in one click.'}
+            {r.pageDesc}
           </p>
         </div>
 
         <div className="space-y-4">
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[var(--color-text-primary)]">
-              {lang === 'uk' ? 'Ваше ім’я або команда (опційно)' : 'Your name or team (optional)'}
+              {r.fromLabel}
             </label>
             <input
               type="text"
               maxLength={60}
               value={reqFrom}
               onChange={(e) => setReqFrom(e.target.value)}
-              placeholder={lang === 'uk' ? 'Наприклад: Олександр / DevOps' : 'e.g. Alex / Support Team'}
+              placeholder={r.fromPlaceholder}
               className="astryx-input w-full px-3.5 py-2.5 text-sm"
             />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[var(--color-text-primary)]">
-              {lang === 'uk' ? 'Що саме потрібно передати?' : 'What secret are you requesting?'}
+              {r.whatLabel}
             </label>
             <input
               type="text"
               maxLength={120}
               value={reqLabel}
               onChange={(e) => setReqLabel(e.target.value)}
-              placeholder={
-                lang === 'uk'
-                  ? 'Наприклад: Доступи до сервера / API ключ'
-                  : 'e.g. Staging DB password or API key'
-              }
+              placeholder={r.whatPlaceholder}
               className="astryx-input w-full px-3.5 py-2.5 text-sm"
             />
           </div>
@@ -306,7 +395,7 @@ function RequestSecretContent() {
           <div className="astryx-panel p-3.5 space-y-1.5">
             <span className="text-[11px] font-medium text-[var(--color-text-tertiary)] flex items-center gap-1.5">
               <Lock className="w-3 h-3" />
-              <span>{lang === 'uk' ? 'Готове посилання-запит:' : 'Shareable request link:'}</span>
+              <span>{r.readyLink}</span>
             </span>
             <p className="font-mono text-xs text-[var(--color-text-primary)] break-all select-all">
               {buildRequestUrl()}
@@ -325,12 +414,12 @@ function RequestSecretContent() {
             {copiedRequestUrl ? (
               <>
                 <Check className="w-4 h-4" />
-                <span>{lang === 'uk' ? 'Посилання-запит скопійовано!' : 'Request link copied!'}</span>
+                <span>{r.reqCopied}</span>
               </>
             ) : (
               <>
                 <Copy className="w-4 h-4" />
-                <span>{lang === 'uk' ? 'Скопіювати посилання-запит' : 'Copy request link'}</span>
+                <span>{r.copyReq}</span>
               </>
             )}
           </button>
@@ -338,11 +427,7 @@ function RequestSecretContent() {
 
         <div className="pt-3 border-t border-[var(--color-border)] flex items-center gap-2 text-xs text-[var(--color-text-tertiary)]">
           <Flame className="w-3.5 h-3.5 text-[var(--color-error)] shrink-0" />
-          <span>
-            {lang === 'uk'
-              ? 'Надіслані вам дані автоматично самознищаться після 1 перегляду.'
-              : 'Secrets sent back to you automatically self-destruct after 1 view.'}
-          </span>
+          <span>{r.footerNote}</span>
         </div>
       </motion.div>
     </div>

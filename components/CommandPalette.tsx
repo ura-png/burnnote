@@ -56,11 +56,98 @@ export default function CommandPalette() {
   }, [isCommandPaletteOpen]);
 
   const commands: CommandItem[] = useMemo(() => {
+    const cp = {
+      en: {
+        newNoteSub: 'Start a new encrypted self-destructing note',
+        toDark: 'Switch to dark theme',
+        toLight: 'Switch to light theme',
+        themeSub: 'Switch between light and dark appearance',
+        darkShort: 'Dark',
+        lightShort: 'Light',
+        genSub: 'Generate a strong 24-character password and copy it',
+        privacySub: 'Blur secret text on screen in public places',
+        clearTitle: 'Clear secret draft',
+        clearSub: 'Wipe current note text and reset form fields',
+        reqTitle: 'Request a secret link',
+        reqSub: 'Create a link so someone can securely send you a password or key',
+        pricingSub: 'View PRO & Enterprise limits, files up to 250 MB and flexible timers',
+        archSub: 'Browser-side AES-256-GCM encryption and permanent deletion',
+        supportTitle: 'Contact Support (burnnote.support@proton.me)',
+        supportSub: 'Feedback, billing questions, or security inquiries',
+        termsSub: 'Zero-knowledge privacy terms and user responsibilities',
+        activeShort: 'Active',
+        langEnSub: 'English interface',
+      },
+      uk: {
+        newNoteSub: 'Створити нову зашифровану самознищувану нотатку',
+        toDark: 'Увімкнути темну тему',
+        toLight: 'Увімкнути світлу тему',
+        themeSub: 'Перемикання між світлим і темним оформленням',
+        darkShort: 'Темна',
+        lightShort: 'Світла',
+        genSub: 'Згенерувати надійний 24-символьний пароль і скопіювати',
+        privacySub: 'Приховати текст на екрані від сторонніх очей',
+        clearTitle: 'Очистити чернетку',
+        clearSub: 'Стерти введений текст і скинути поля форми',
+        reqTitle: 'Запросити секрет у клієнта',
+        reqSub: 'Створити посилання-запит для зворотного отримання пароля або ключа',
+        pricingSub: 'Переглянути PRO та Enterprise: файли до 250 МБ і гнучкі таймери',
+        archSub: 'Шифрування AES-256-GCM у браузері та видалення назавжди',
+        supportTitle: 'Написати в підтримку (burnnote.support@proton.me)',
+        supportSub: 'Зворотний зв’язок, питання щодо тарифів або безпеки',
+        termsSub: 'Умови конфіденційності Zero-Knowledge та відповідальність',
+        activeShort: 'Активна',
+        langEnSub: 'Англійський інтерфейс',
+      },
+      pl: {
+        newNoteSub: 'Utwórz nową zaszyfrowaną samozacierającą się notatkę',
+        toDark: 'Przełącz na ciemny motyw',
+        toLight: 'Przełącz na jasny motyw',
+        themeSub: 'Przełącz między jasnym a ciemnym wyglądem',
+        darkShort: 'Ciemny',
+        lightShort: 'Jasny',
+        genSub: 'Wygeneruj silne 24-znakowe hasło i skopiuj do schowka',
+        privacySub: 'Rozmyj tekst na ekranie w miejscach publicznych',
+        clearTitle: 'Wyczyść szkic notatki',
+        clearSub: 'Usuń wpisany tekst i zresetuj pola formularza',
+        reqTitle: 'Poproś o sekret',
+        reqSub: 'Utwórz link, aby ktoś mógł bezpiecznie przesłać Ci hasło lub klucz',
+        pricingSub: 'Zobacz plany PRO i Enterprise: pliki do 250 MB i elastyczny czas życia',
+        archSub: 'Szyfrowanie AES-256-GCM w przeglądarce i trwałe usuwanie',
+        supportTitle: 'Kontakt ze wsparciem (burnnote.support@proton.me)',
+        supportSub: 'Opinie, pytania o płatności lub bezpieczeństwo',
+        termsSub: 'Zasady prywatności Zero-Knowledge i regulamin',
+        activeShort: 'Aktywny',
+        langEnSub: 'Interfejs w języku angielskim',
+      },
+      de: {
+        newNoteSub: 'Neue verschlüsselte selbstzerstörende Notiz erstellen',
+        toDark: 'Zum dunklen Design wechseln',
+        toLight: 'Zum hellen Design wechseln',
+        themeSub: 'Zwischen hellem und dunklem Erscheinungsbild wechseln',
+        darkShort: 'Dunkel',
+        lightShort: 'Hell',
+        genSub: 'Starkes 24-Zeichen-Passwort generieren und kopieren',
+        privacySub: 'Text auf dem Bildschirm vor fremden Blicken schützen',
+        clearTitle: 'Entwurf leeren',
+        clearSub: 'Aktuellen Notiztext löschen und Formular zurücksetzen',
+        reqTitle: 'Geheimnis anfragen',
+        reqSub: 'Link erstellen, über den Ihnen jemand sicher ein Passwort senden kann',
+        pricingSub: 'PRO- & Enterprise-Tarife, Dateien bis 250 MB und flexible Timer',
+        archSub: 'AES-256-GCM-Verschlüsselung im Browser und dauerhafte Löschung',
+        supportTitle: 'Support kontaktieren (burnnote.support@proton.me)',
+        supportSub: 'Feedback, Fragen zu Tarifen oder zur Sicherheit',
+        termsSub: 'Zero-Knowledge-Datenschutz und Nutzungsbedingungen',
+        activeShort: 'Aktiv',
+        langEnSub: 'Englische Benutzeroberfläche',
+      },
+    }[lang];
+
     return [
       {
         id: 'new-note',
         title: t.commandPalette.actionNewNote,
-        subtitle: 'Start a new zero-knowledge encrypted secret note',
+        subtitle: cp.newNoteSub,
         category: t.commandPalette.sectionActions,
         icon: <PlusCircle className="w-4 h-4" />,
         shortcut: 'Cmd+N',
@@ -75,11 +162,11 @@ export default function CommandPalette() {
       },
       {
         id: 'toggle-theme',
-        title: theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme',
-        subtitle: 'Toggle Astryx editorial light and obsidian dark appearance',
+        title: theme === 'light' ? cp.toDark : cp.toLight,
+        subtitle: cp.themeSub,
         category: t.commandPalette.sectionActions,
         icon: theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />,
-        shortcut: theme === 'light' ? 'Dark' : 'Light',
+        shortcut: theme === 'light' ? cp.darkShort : cp.lightShort,
         action: () => {
           toggleTheme();
           closeCommandPalette();
@@ -88,9 +175,7 @@ export default function CommandPalette() {
       {
         id: 'generate-password',
         title: t.commandPalette.actionGeneratePassword,
-        subtitle: copiedPass
-          ? t.commandPalette.actionCopyPasswordSuccess
-          : 'Generate 24-char crypto-secure random password & copy',
+        subtitle: copiedPass ? t.commandPalette.actionCopyPasswordSuccess : cp.genSub,
         category: t.commandPalette.sectionActions,
         icon: copiedPass ? <Check className="w-4 h-4 text-[var(--color-success)]" /> : <KeyRound className="w-4 h-4" />,
         shortcut: 'Gen',
@@ -109,10 +194,9 @@ export default function CommandPalette() {
       {
         id: 'toggle-privacy',
         title: t.commandPalette.actionTogglePrivacy,
-        subtitle: 'Protect screen from shoulder-surfing in public environments',
+        subtitle: cp.privacySub,
         category: t.commandPalette.sectionActions,
         icon: <EyeOff className="w-4 h-4" />,
-        shortcut: 'Mask',
         action: () => {
           window.dispatchEvent(new CustomEvent('burnnote:toggle-privacy'));
           closeCommandPalette();
@@ -120,8 +204,8 @@ export default function CommandPalette() {
       },
       {
         id: 'clear-draft',
-        title: 'Clear secret draft',
-        subtitle: 'Wipe current secret draft text and reset form inputs',
+        title: cp.clearTitle,
+        subtitle: cp.clearSub,
         category: t.commandPalette.sectionActions,
         icon: <Trash2 className="w-4 h-4 text-[var(--color-error)]" />,
         action: () => {
@@ -131,14 +215,10 @@ export default function CommandPalette() {
       },
       {
         id: 'request-secret',
-        title: lang === 'uk' ? 'Запросити секрет у клієнта' : 'Request a Secret Link',
-        subtitle:
-          lang === 'uk'
-            ? 'Створити посилання-запит для зворотного отримання пароля або ключа'
-            : 'Generate a secure link for someone to send you credentials',
+        title: cp.reqTitle,
+        subtitle: cp.reqSub,
         category: t.commandPalette.sectionActions,
         icon: <KeyRound className="w-4 h-4" />,
-        shortcut: 'Req',
         action: () => {
           closeCommandPalette();
           router.push('/request');
@@ -147,7 +227,7 @@ export default function CommandPalette() {
       {
         id: 'pricing',
         title: t.commandPalette.actionPricing,
-        subtitle: 'View PRO plans, 50MB files & extended TTL limits',
+        subtitle: cp.pricingSub,
         category: t.commandPalette.sectionActions,
         icon: <Zap className="w-4 h-4" />,
         shortcut: 'Pro',
@@ -159,7 +239,7 @@ export default function CommandPalette() {
       {
         id: 'architecture',
         title: t.commandPalette.actionHowItWorks,
-        subtitle: 'Принципи наскрізного шифрування та автознищення даних',
+        subtitle: cp.archSub,
         category: t.commandPalette.sectionLegal,
         icon: <Shield className="w-4 h-4" />,
         action: () => {
@@ -169,11 +249,8 @@ export default function CommandPalette() {
       },
       {
         id: 'contact-support',
-        title: lang === 'uk' ? 'Написати в підтримку (burnnote.support@proton.me)' : 'Contact Support (burnnote.support@proton.me)',
-        subtitle:
-          lang === 'uk'
-            ? 'Зворотний зв’язок, питання щодо тарифів або безпеки'
-            : 'Feedback, billing help, or security inquiries',
+        title: cp.supportTitle,
+        subtitle: cp.supportSub,
         category: t.commandPalette.sectionLegal,
         icon: <FileText className="w-4 h-4" />,
         action: () => {
@@ -184,7 +261,7 @@ export default function CommandPalette() {
       {
         id: 'terms',
         title: t.commandPalette.actionTerms,
-        subtitle: 'Legal disclaimer, zero-liability & end-user responsibilities',
+        subtitle: cp.termsSub,
         category: t.commandPalette.sectionLegal,
         icon: <FileText className="w-4 h-4" />,
         action: () => {
@@ -195,10 +272,10 @@ export default function CommandPalette() {
       {
         id: 'lang-en',
         title: `${t.commandPalette.sectionLanguage}: English (EN)`,
-        subtitle: 'Default international developer language',
+        subtitle: cp.langEnSub,
         category: t.commandPalette.sectionLanguage,
         icon: <Globe className="w-4 h-4" />,
-        shortcut: lang === 'en' ? 'Active' : undefined,
+        shortcut: lang === 'en' ? cp.activeShort : undefined,
         action: () => {
           setLang('en');
           closeCommandPalette();
@@ -210,7 +287,7 @@ export default function CommandPalette() {
         subtitle: 'Український інтерфейс',
         category: t.commandPalette.sectionLanguage,
         icon: <Globe className="w-4 h-4" />,
-        shortcut: lang === 'uk' ? 'Active' : undefined,
+        shortcut: lang === 'uk' ? cp.activeShort : undefined,
         action: () => {
           setLang('uk');
           closeCommandPalette();
@@ -222,7 +299,7 @@ export default function CommandPalette() {
         subtitle: 'Interfejs w języku polskim',
         category: t.commandPalette.sectionLanguage,
         icon: <Globe className="w-4 h-4" />,
-        shortcut: lang === 'pl' ? 'Active' : undefined,
+        shortcut: lang === 'pl' ? cp.activeShort : undefined,
         action: () => {
           setLang('pl');
           closeCommandPalette();
@@ -234,7 +311,7 @@ export default function CommandPalette() {
         subtitle: 'Deutsche Benutzeroberfläche',
         category: t.commandPalette.sectionLanguage,
         icon: <Globe className="w-4 h-4" />,
-        shortcut: lang === 'de' ? 'Active' : undefined,
+        shortcut: lang === 'de' ? cp.activeShort : undefined,
         action: () => {
           setLang('de');
           closeCommandPalette();

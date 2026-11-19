@@ -630,6 +630,10 @@ export default function CreateNoteForm() {
               <span>
                 {lang === 'uk'
                   ? 'Текст приховано — натисніть, щоб показати'
+                  : lang === 'pl'
+                  ? 'Tekst ukryty — kliknij, aby pokazać'
+                  : lang === 'de'
+                  ? 'Text verborgen — zum Anzeigen klicken'
                   : 'Text hidden — click to reveal'}
               </span>
             </div>
@@ -701,7 +705,13 @@ export default function CreateNoteForm() {
               <span className="text-[11px] text-[var(--color-text-tertiary)]">
                 (
                 {isEnterprise
-                  ? 'Enterprise: up to 250 MB'
+                  ? lang === 'uk'
+                    ? 'Enterprise: до 250 МБ'
+                    : lang === 'pl'
+                    ? 'Enterprise: do 250 MB'
+                    : lang === 'de'
+                    ? 'Enterprise: bis 250 MB'
+                    : 'Enterprise: up to 250 MB'
                   : isPro
                   ? t.form.dropzoneProLimit
                   : 'Pro / Enterprise'}
@@ -718,7 +728,14 @@ export default function CreateNoteForm() {
                   {selectedFile.name}
                 </span>
                 <span className="text-[11px] font-mono text-[var(--color-text-tertiary)]">
-                  {formatBytes(selectedFile.size)} · {lang === 'uk' ? 'Зашифровано' : 'Encrypted'}
+                  {formatBytes(selectedFile.size)} ·{' '}
+                  {lang === 'uk'
+                    ? 'Зашифровано'
+                    : lang === 'pl'
+                    ? 'Zaszyfrowano'
+                    : lang === 'de'
+                    ? 'Verschlüsselt'
+                    : 'Encrypted'}
                 </span>
               </div>
 
@@ -887,7 +904,13 @@ export default function CreateNoteForm() {
                 <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
                     <Eye className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-                    {lang === 'uk' ? 'Кількість переглядів' : 'Max views'}
+                    {lang === 'uk'
+                      ? 'Кількість переглядів'
+                      : lang === 'pl'
+                      ? 'Liczba odczytów'
+                      : lang === 'de'
+                      ? 'Maximale Aufrufe'
+                      : 'Max views'}
                   </span>
                   {!isPro && (
                     <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
@@ -906,7 +929,13 @@ export default function CreateNoteForm() {
                   className="astryx-input w-full px-3 py-2 text-xs"
                 >
                   <option value={1}>
-                    {lang === 'uk' ? '1 перегляд (знищити одразу)' : '1 view (burn on read)'}
+                    {lang === 'uk'
+                      ? '1 перегляд (знищити одразу)'
+                      : lang === 'pl'
+                      ? '1 odczyt (samozniszczenie)'
+                      : lang === 'de'
+                      ? '1 Aufruf (sofort löschen)'
+                      : '1 view (burn on read)'}
                   </option>
                   <option value={2}>2 {!isPro ? t.form.proBadgeShort : ''}</option>
                   <option value={3}>3 {!isPro ? t.form.proBadgeShort : ''}</option>

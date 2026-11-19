@@ -46,9 +46,240 @@ interface BillingStatusResponse {
 
 function PricingContent() {
   const { user, isEmailConfirmed, openAuthModal, openAccountModal, refreshUser } = useAuth();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { openTermsGate } = useModals();
   const searchParams = useSearchParams();
+
+  const p = {
+    en: {
+      loginBeforePro: 'Sign in or create an account before upgrading to Pro / Enterprise so your subscription stays tied to your profile.',
+      verifyEmailFirst: 'Please verify your email address before purchasing a paid plan.',
+      loginBeforePay: 'Sign in to your account before checkout so your subscription stays attached to you.',
+      checkoutFailed: 'Could not start crypto checkout.',
+      noInvoiceUrl: 'Payment link was not returned. Please try again.',
+      networkError: 'Network error while creating checkout.',
+      activeTier: 'Active plan:',
+      loading: 'Loading...',
+      activeBadge: 'Active',
+      verifyEmailBadge: 'Verify email',
+      guestHint: 'Sign in to upgrade to Pro or Enterprise — your subscription links directly to your account.',
+      expiresPrefix: 'Valid until:',
+      linkedTo: 'Linked to',
+      accountLabel: 'Account:',
+      crypto30Days: 'Crypto payment (USDT, BTC, ETH, LTC, TON, SOL) for 30 days',
+      signInAccount: 'Sign In',
+      refreshStatus: 'Refresh status',
+      confirmingTx: 'Confirming blockchain transaction...',
+      waitingTx: 'Waiting for payment confirmation...',
+      autoCheckDesc: 'Payment status is checked automatically every 5 seconds. Once confirmed, your plan activates automatically for 30 days.',
+      orderLabel: 'Order:',
+      checkNow: 'Check now',
+      paidTitle: 'Payment confirmed — plan activated:',
+      paidDesc: 'Your subscription is active for 30 days',
+      untilWord: 'until',
+      createSecret: 'Create secret',
+      invoiceExpired: 'Previous payment invoice expired. You can create a new one below.',
+      invoiceFailed: 'Crypto payment did not complete. Please try creating a new invoice.',
+      invoiceCancelled: 'Payment was cancelled. You can retry checkout anytime.',
+      currentBadge: 'Current',
+      activePlanBadge: 'Active plan',
+      forever: '/ forever',
+      per30Days: '/ 30 days (Crypto)',
+      freeF1: 'Up to 2,000 characters per note',
+      freeF2: 'No file attachments',
+      freeF3: '24-hour expiration · 1 view',
+      freeF4: 'Standard access speed',
+      proF1: 'Up to 100,000 characters per note',
+      proF2: 'Encrypted files up to 50 MB',
+      proF3: 'Flexible timer: 5m / 15m / 1h / 6h / 12h / 24h',
+      proF4: '1–5 views + custom password lock',
+      proF5: 'Priority speed · Unlimited notes',
+      entF1: 'Up to 500,000 characters per note',
+      entF2: 'Encrypted files up to 250 MB',
+      entF3: 'Custom expiration: 5 minutes to 72 hours',
+      entF4: '1–20 views + custom password lock',
+      entF5: 'Maximum throughput for teams',
+      creatingInvoice: 'Creating invoice...',
+      renewPro: 'Extend PRO (+30 days)',
+      payPro: 'Pay for PRO with Crypto',
+      renewEnt: 'Extend ENTERPRISE (+30 days)',
+      payEnt: 'Pay for ENTERPRISE with Crypto',
+      cryptoBannerDesc: 'Payments are processed automatically in cryptocurrency (USDT, BTC, ETH, LTC, TON, SOL) without bank cards. Your plan activates as soon as the transaction is confirmed on-chain.',
+      support: 'Support:',
+      locale: 'en-US',
+    },
+    uk: {
+      loginBeforePro: 'Увійдіть або зареєструйтеся перед оформленням Pro / Enterprise, щоб підписка збереглася за вашим акаунтом.',
+      verifyEmailFirst: 'Підтвердіть вашу електронну пошту перед оформленням платного тарифу.',
+      loginBeforePay: 'Увійдіть в акаунт перед оформленням оплати, щоб підписка збереглася за вами.',
+      checkoutFailed: 'Не вдалося розпочати крипто-оплату.',
+      noInvoiceUrl: 'Не вдалося отримати посилання на оплату. Спробуйте ще раз.',
+      networkError: 'Помилка мережі при створенні платежу.',
+      activeTier: 'Активний тариф:',
+      loading: 'Завантаження...',
+      activeBadge: 'Активний',
+      verifyEmailBadge: 'Підтвердіть пошту',
+      guestHint: 'Для оформлення Pro або Enterprise увійдіть в акаунт — підписка прив’язується до вашого профілю.',
+      expiresPrefix: 'Діє до:',
+      linkedTo: 'Прив’язано до',
+      accountLabel: 'Акаунт:',
+      crypto30Days: 'Оплата криптовалютою (USDT, BTC, ETH, LTC, TON, SOL) на 30 днів',
+      signInAccount: 'Увійти в акаунт',
+      refreshStatus: 'Оновити статус',
+      confirmingTx: 'Підтвердження транзакції в мережі...',
+      waitingTx: 'Очікування підтвердження оплати...',
+      autoCheckDesc: 'Ми автоматично перевіряємо статус оплати кожні 5 секунд. Щойно транзакція підтвердиться, обраний тариф активується на 30 днів автоматично.',
+      orderLabel: 'Замовлення:',
+      checkNow: 'Перевірити зараз',
+      paidTitle: 'Оплату підтверджено — активовано тариф:',
+      paidDesc: 'Підписку активовано на 30 днів',
+      untilWord: 'до',
+      createSecret: 'Створити секрет',
+      invoiceExpired: 'Термін дії попереднього рахунку вичерпано. Ви можете створити новий нижче.',
+      invoiceFailed: 'Платіж не завершився. Спробуйте створити новий рахунок.',
+      invoiceCancelled: 'Оплату скасовано. Ви можете повторити оформлення у будь-який момент.',
+      currentBadge: 'Поточний',
+      activePlanBadge: 'Активний тариф',
+      forever: '/ назавжди',
+      per30Days: '/ 30 днів (Крипто)',
+      freeF1: 'До 2 000 символів тексту',
+      freeF2: 'Без завантаження файлів',
+      freeF3: 'Час дії 24 год · 1 перегляд',
+      freeF4: 'Базова швидкість доступу',
+      proF1: 'До 100 000 символів на нотатку',
+      proF2: 'Зашифровані файли до 50 МБ',
+      proF3: 'Гнучкий таймер: 5 хв / 15 хв / 1 год / 6 год / 12 год / 24 год',
+      proF4: '1–5 переглядів + захист власним паролем',
+      proF5: 'Пріоритетна швидкість · Безліміт нотаток',
+      entF1: 'До 500 000 символів на нотатку',
+      entF2: 'Зашифровані файли до 250 МБ',
+      entF3: 'Гнучкий час дії: від 5 хвилин до 72 годин',
+      entF4: '1–20 переглядів + захист власним паролем',
+      entF5: 'Максимальна пропускна здатність для команд',
+      creatingInvoice: 'Створення рахунку...',
+      renewPro: 'Подовжити PRO (+30 днів)',
+      payPro: 'Оплатити PRO криптовалютою',
+      renewEnt: 'Подовжити ENTERPRISE (+30 днів)',
+      payEnt: 'Оплатити ENTERPRISE криптовалютою',
+      cryptoBannerDesc: 'Платежі обробляються автоматично в криптовалюті (USDT, BTC, ETH, LTC, TON, SOL) без прив’язки банківських карток. Підписка активується одразу після підтвердження транзакції в мережі.',
+      support: 'Підтримка:',
+      locale: 'uk-UA',
+    },
+    pl: {
+      loginBeforePro: 'Zaloguj się lub utwórz konto przed zakupem Pro / Enterprise, aby subskrypcja była przypisana do Twojego profilu.',
+      verifyEmailFirst: 'Potwierdź swój adres e-mail przed zakupem płatnego pakietu.',
+      loginBeforePay: 'Zaloguj się na konto przed płatnością, aby subskrypcja została zapisana.',
+      checkoutFailed: 'Nie udało się rozpocząć płatności kryptowalutą.',
+      noInvoiceUrl: 'Nie otrzymano linku do płatności. Spróbuj ponownie.',
+      networkError: 'Błąd sieci podczas tworzenia płatności.',
+      activeTier: 'Aktywny pakiet:',
+      loading: 'Ładowanie...',
+      activeBadge: 'Aktywny',
+      verifyEmailBadge: 'Potwierdź e-mail',
+      guestHint: 'Zaloguj się, aby przejść na Pro lub Enterprise — subskrypcja jest powiązana z Twoim kontem.',
+      expiresPrefix: 'Ważny do:',
+      linkedTo: 'Przypisano do',
+      accountLabel: 'Konto:',
+      crypto30Days: 'Płatność kryptowalutą (USDT, BTC, ETH, LTC, TON, SOL) na 30 dni',
+      signInAccount: 'Zaloguj się',
+      refreshStatus: 'Odśwież status',
+      confirmingTx: 'Potwierdzanie transakcji w sieci...',
+      waitingTx: 'Oczekiwanie na potwierdzenie płatności...',
+      autoCheckDesc: 'Status płatności jest sprawdzany automatycznie co 5 sekund. Po potwierdzeniu pakiet aktywuje się automatycznie na 30 dni.',
+      orderLabel: 'Zamówienie:',
+      checkNow: 'Sprawdź teraz',
+      paidTitle: 'Płatność potwierdzona — aktywowano pakiet:',
+      paidDesc: 'Subskrypcja jest aktywna przez 30 dni',
+      untilWord: 'do',
+      createSecret: 'Utwórz sekret',
+      invoiceExpired: 'Poprzedni rachunek wygasł. Możesz utworzyć nowy poniżej.',
+      invoiceFailed: 'Płatność nie powiodła się. Spróbuj utworzyć nowy rachunek.',
+      invoiceCancelled: 'Płatność została anulowana. Możesz spróbować ponownie w dowolnym momencie.',
+      currentBadge: 'Aktualny',
+      activePlanBadge: 'Aktywny pakiet',
+      forever: '/ na zawsze',
+      per30Days: '/ 30 dni (Krypto)',
+      freeF1: 'Do 2 000 znaków na notatkę',
+      freeF2: 'Brak załączników plików',
+      freeF3: 'Czas życia 24 godz. · 1 odczyt',
+      freeF4: 'Standardowa prędkość dostępu',
+      proF1: 'Do 100 000 znaków na notatkę',
+      proF2: 'Zaszyfrowane pliki do 50 MB',
+      proF3: 'Elastyczny czas: 5 min / 15 min / 1 godz. / 6 godz. / 12 godz. / 24 godz.',
+      proF4: '1–5 odczytów + ochrona własnym hasłem',
+      proF5: 'Priorytetowa prędkość · Nielimitowane notatki',
+      entF1: 'Do 500 000 znaków na notatkę',
+      entF2: 'Zaszyfrowane pliki do 250 MB',
+      entF3: 'Dowolny czas życia: od 5 minut do 72 godzin',
+      entF4: '1–20 odczytów + ochrona własnym hasłem',
+      entF5: 'Maksymalna przepustowość dla zespołów',
+      creatingInvoice: 'Tworzenie płatności...',
+      renewPro: 'Przedłuż PRO (+30 dni)',
+      payPro: 'Opłać PRO kryptowalutą',
+      renewEnt: 'Przedłuż ENTERPRISE (+30 dni)',
+      payEnt: 'Opłać ENTERPRISE kryptowalutą',
+      cryptoBannerDesc: 'Płatności są przetwarzane automatycznie w kryptowalutach (USDT, BTC, ETH, LTC, TON, SOL) bez kart bankowych. Pakiet aktywuje się natychmiast po potwierdzeniu w sieci.',
+      support: 'Wsparcie:',
+      locale: 'pl-PL',
+    },
+    de: {
+      loginBeforePro: 'Melden Sie sich an oder erstellen Sie ein Konto, bevor Sie Pro / Enterprise buchen, damit Ihr Abo Ihrem Profil zugeordnet bleibt.',
+      verifyEmailFirst: 'Bitte bestätigen Sie Ihre E-Mail-Adresse vor dem Kauf eines kostenpflichtigen Tarifs.',
+      loginBeforePay: 'Melden Sie sich vor der Zahlung an, damit das Abonnement gespeichert bleibt.',
+      checkoutFailed: 'Krypto-Zahlung konnte nicht gestartet werden.',
+      noInvoiceUrl: 'Zahlungslink konnte nicht abgerufen werden. Bitte versuchen Sie es erneut.',
+      networkError: 'Netzwerkfehler beim Erstellen der Zahlung.',
+      activeTier: 'Aktiver Tarif:',
+      loading: 'Wird geladen...',
+      activeBadge: 'Aktiv',
+      verifyEmailBadge: 'E-Mail bestätigen',
+      guestHint: 'Melden Sie sich an, um auf Pro oder Enterprise upzugraden — das Abo wird mit Ihrem Konto verknüpft.',
+      expiresPrefix: 'Gültig bis:',
+      linkedTo: 'Verknüpft mit',
+      accountLabel: 'Konto:',
+      crypto30Days: 'Krypto-Zahlung (USDT, BTC, ETH, LTC, TON, SOL) für 30 Tage',
+      signInAccount: 'Anmelden',
+      refreshStatus: 'Status aktualisieren',
+      confirmingTx: 'Blockchain-Transaktion wird bestätigt...',
+      waitingTx: 'Warten auf Zahlungsbestätigung...',
+      autoCheckDesc: 'Der Zahlungsstatus wird alle 5 Sekunden automatisch geprüft. Nach Bestätigung wird Ihr Tarif automatisch für 30 Tage aktiviert.',
+      orderLabel: 'Bestellung:',
+      checkNow: 'Jetzt prüfen',
+      paidTitle: 'Zahlung bestätigt — Tarif aktiviert:',
+      paidDesc: 'Ihr Abonnement ist für 30 Tage aktiv',
+      untilWord: 'bis',
+      createSecret: 'Notiz erstellen',
+      invoiceExpired: 'Die vorherige Rechnung ist abgelaufen. Sie können unten eine neue erstellen.',
+      invoiceFailed: 'Die Krypto-Zahlung wurde nicht abgeschlossen. Bitte versuchen Sie es erneut.',
+      invoiceCancelled: 'Zahlung wurde abgebrochen. Sie können es jederzeit erneut versuchen.',
+      currentBadge: 'Aktuell',
+      activePlanBadge: 'Aktiver Tarif',
+      forever: '/ dauerhaft',
+      per30Days: '/ 30 Tage (Krypto)',
+      freeF1: 'Bis zu 2.000 Zeichen pro Notiz',
+      freeF2: 'Keine Dateianhänge',
+      freeF3: '24 Std. Laufzeit · 1 Aufruf',
+      freeF4: 'Standard-Zugriffsgeschwindigkeit',
+      proF1: 'Bis zu 100.000 Zeichen pro Notiz',
+      proF2: 'Verschlüsselte Dateien bis 50 MB',
+      proF3: 'Flexible Laufzeit: 5 Min / 15 Min / 1 Std / 6 Std / 12 Std / 24 Std',
+      proF4: '1–5 Aufrufe + eigener Passwortschutz',
+      proF5: 'Prioritäre Geschwindigkeit · Unbegrenzte Notizen',
+      entF1: 'Bis zu 500.000 Zeichen pro Notiz',
+      entF2: 'Verschlüsselte Dateien bis 250 MB',
+      entF3: 'Flexible Laufzeit: 5 Minuten bis 72 Stunden',
+      entF4: '1–20 Aufrufe + eigener Passwortschutz',
+      entF5: 'Maximale Kapazität für Teams',
+      creatingInvoice: 'Zahlung wird erstellt...',
+      renewPro: 'PRO verlängern (+30 Tage)',
+      payPro: 'PRO mit Krypto bezahlen',
+      renewEnt: 'ENTERPRISE verlängern (+30 Tage)',
+      payEnt: 'ENTERPRISE mit Krypto bezahlen',
+      cryptoBannerDesc: 'Zahlungen werden automatisch in Kryptowährungen (USDT, BTC, ETH, LTC, TON, SOL) ohne Bankkarte verarbeitet. Ihr Tarif wird direkt nach der Netzwerkbestätigung aktiviert.',
+      support: 'Support:',
+      locale: 'de-DE',
+    },
+  }[lang];
 
   const billingParam = searchParams.get('billing');
   const orderIdParam = searchParams.get('order_id');
@@ -105,15 +336,12 @@ function PricingContent() {
 
     // Require authenticated & email-verified account so paid plan stays linked to `user_id`
     if (!user) {
-      openAuthModal(
-        'login',
-        'Увійдіть або зареєструйтеся перед оформленням Pro / Enterprise, щоб підписка збереглася за вашим акаунтом.'
-      );
+      openAuthModal('login', p.loginBeforePro);
       return;
     }
 
     if (!isEmailConfirmed) {
-      setCheckoutError('Підтвердіть вашу електронну пошту перед оформленням платного тарифу.');
+      setCheckoutError(p.verifyEmailFirst);
       openAccountModal();
       return;
     }
@@ -131,15 +359,12 @@ function PricingContent() {
 
       if (!res.ok || !data?.success) {
         if (data?.authRequired) {
-          openAuthModal(
-            'login',
-            'Увійдіть в акаунт перед оформленням оплати, щоб підписка збереглася за вами.'
-          );
+          openAuthModal('login', p.loginBeforePay);
           setCheckoutLoadingPlan(null);
           return;
         }
         if (data?.emailVerificationRequired) {
-          setCheckoutError(data?.error || 'Підтвердіть вашу електронну пошту перед оформленням оплати.');
+          setCheckoutError(data?.error || p.verifyEmailFirst);
           openAccountModal();
           setCheckoutLoadingPlan(null);
           return;
@@ -149,7 +374,7 @@ function PricingContent() {
           setCheckoutLoadingPlan(null);
           return;
         }
-        setCheckoutError(data?.error || 'Не вдалося ініціювати крипто-оплату.');
+        setCheckoutError(data?.error || p.checkoutFailed);
         setCheckoutLoadingPlan(null);
         return;
       }
@@ -159,10 +384,10 @@ function PricingContent() {
         return;
       }
 
-      setCheckoutError('Не отримано URL інвойсу від NOWPayments.');
+      setCheckoutError(p.noInvoiceUrl);
       setCheckoutLoadingPlan(null);
     } catch (err: any) {
-      setCheckoutError(err?.message || 'Помилка мережі при створенні інвойсу.');
+      setCheckoutError(err?.message || p.networkError);
       setCheckoutLoadingPlan(null);
     }
   };
@@ -171,7 +396,7 @@ function PricingContent() {
     ? billingStatus.subscription.plan
     : 'free';
   const activeExpiresAt = billingStatus?.subscription?.expiresAt
-    ? new Date(billingStatus.subscription.expiresAt).toLocaleString('uk-UA', {
+    ? new Date(billingStatus.subscription.expiresAt).toLocaleString(p.locale, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
@@ -223,9 +448,9 @@ function PricingContent() {
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-[var(--color-text-secondary)]">Активний тариф:</span>
+              <span className="text-[var(--color-text-secondary)]">{p.activeTier}</span>
               {isLoadingStatus ? (
-                <span className="text-[var(--color-text-tertiary)]">Завантаження...</span>
+                <span className="text-[var(--color-text-tertiary)]">{p.loading}</span>
               ) : (
                 <span className="font-semibold uppercase text-[var(--color-text-primary)]">
                   {activeDbPlan}
@@ -233,21 +458,21 @@ function PricingContent() {
               )}
               {!isLoadingStatus && activeDbPlan !== 'free' && (
                 <span className="px-2 py-0.5 rounded-full astryx-badge-success text-[11px] font-semibold">
-                  Active
+                  {p.activeBadge}
                 </span>
               )}
               {user && !isEmailConfirmed && (
                 <span className="px-2 py-0.5 rounded-full astryx-badge-warning text-[11px] font-medium">
-                  Підтвердіть email
+                  {p.verifyEmailBadge}
                 </span>
               )}
             </div>
             <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
               {!user
-                ? 'Для оформлення Pro або Enterprise увійдіть в акаунт — підписка прив’язується до вашого профілю.'
+                ? p.guestHint
                 : activeDbPlan !== 'free' && activeExpiresAt
-                ? `Діє до: ${activeExpiresAt} · Прив’язано до ${user.email}`
-                : `Акаунт: ${user.email} · Оплата криптовалютою (USDT, BTC, ETH, LTC, TON, SOL) на 30 днів`}
+                ? `${p.expiresPrefix} ${activeExpiresAt} · ${p.linkedTo} ${user.email}`
+                : `${p.accountLabel} ${user.email} · ${p.crypto30Days}`}
             </p>
           </div>
         </div>
@@ -259,7 +484,7 @@ function PricingContent() {
               onClick={() => openAuthModal('login')}
               className="astryx-btn-primary h-9 px-4 text-xs"
             >
-              Увійти в акаунт
+              {p.signInAccount}
             </button>
           ) : (
             <button
@@ -269,7 +494,7 @@ function PricingContent() {
               className="astryx-btn-secondary h-9 px-3.5 text-xs disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>Оновити статус</span>
+              <span>{p.refreshStatus}</span>
             </button>
           )}
         </div>
@@ -284,23 +509,18 @@ function PricingContent() {
               <div className="flex items-center gap-1.5 text-sm font-semibold">
                 <Clock className="w-4 h-4" />
                 <span>
-                  {invoiceStatus === 'confirming'
-                    ? 'Підтвердження транзакції в блокчейні (confirming)...'
-                    : 'Очікування підтвердження оплати (pending)...'}
+                  {invoiceStatus === 'confirming' ? p.confirmingTx : p.waitingTx}
                 </span>
               </div>
               <p className="text-xs leading-relaxed opacity-90">
-                Ми автоматично перевіряємо статус IPN-вебхука NOWPayments кожні 5 секунд. Щойно
-                транзакція отримає статус <code className="font-mono font-semibold">finished</code>,
-                тариф{' '}
+                {p.autoCheckDesc}{' '}
                 <strong className="uppercase">
-                  {billingStatus?.latestInvoice?.plan || planParam || 'PRO'}
-                </strong>{' '}
-                активується на 30 днів автоматично.
+                  ({billingStatus?.latestInvoice?.plan || planParam || 'PRO'})
+                </strong>
               </p>
               {(billingStatus?.latestInvoice?.orderId || orderIdParam) && (
                 <p className="text-[11px] font-mono opacity-80">
-                  Order ID: {billingStatus?.latestInvoice?.orderId || orderIdParam}
+                  {p.orderLabel} {billingStatus?.latestInvoice?.orderId || orderIdParam}
                 </p>
               )}
             </div>
@@ -313,7 +533,7 @@ function PricingContent() {
             className="astryx-btn-secondary h-9 px-4 text-xs shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>Перевірити зараз</span>
+            <span>{p.checkNow}</span>
           </button>
         </div>
       )}
@@ -324,17 +544,17 @@ function PricingContent() {
             <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="text-sm font-semibold">
-                Крипто-оплату підтверджено — тариф {activeDbPlan.toUpperCase()} активовано
+                {p.paidTitle} {activeDbPlan.toUpperCase()}
               </p>
               <p className="text-xs opacity-90">
-                Підписку збережено в базі даних та активовано на 30 днів
-                {activeExpiresAt ? ` (до ${activeExpiresAt})` : ''}.
+                {p.paidDesc}
+                {activeExpiresAt ? ` (${p.untilWord} ${activeExpiresAt})` : ''}.
               </p>
             </div>
           </div>
           <Link href="/" className="astryx-btn-primary h-10 px-5 text-xs shrink-0">
             <Flame className="w-3.5 h-3.5" />
-            <span>Створити секрет</span>
+            <span>{p.createSecret}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -345,10 +565,10 @@ function PricingContent() {
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>
             {invoiceStatus === 'expired'
-              ? 'Термін дії попереднього крипто-інвойсу вичерпано. Ви можете створити новий інвойс нижче.'
+              ? p.invoiceExpired
               : invoiceStatus === 'failed'
-              ? 'Крипто-платіж не завершився (failed). Спробуйте створити новий інвойс.'
-              : 'Оплату було скасовано. Ви можете повторити оформлення у будь-який момент.'}
+              ? p.invoiceFailed
+              : p.invoiceCancelled}
           </span>
         </div>
       )}
@@ -371,14 +591,14 @@ function PricingContent() {
                   {t.pricing.freeTitle}
                 </span>
                 {activeDbPlan === 'free' && (
-                  <span className="astryx-badge px-2.5 py-0.5 text-[10px]">Поточний</span>
+                  <span className="astryx-badge px-2.5 py-0.5 text-[10px]">{p.currentBadge}</span>
                 )}
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-4xl font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
                   $0
                 </span>
-                <span className="text-xs text-[var(--color-text-tertiary)]">/ назавжди</span>
+                <span className="text-xs text-[var(--color-text-tertiary)]">{p.forever}</span>
               </div>
               <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
                 {t.pricing.freeDesc}
@@ -388,19 +608,19 @@ function PricingContent() {
             <div className="pt-5 border-t border-[var(--color-border)] space-y-3 text-sm">
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>До 2 000 символів тексту</span>
+                <span>{p.freeF1}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-tertiary)]">
                 <Check className="w-4 h-4 text-[var(--color-text-disabled)] shrink-0 mt-0.5" />
-                <span>Без завантаження файлів</span>
+                <span>{p.freeF2}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Час життя 24 год · 1 перегляд</span>
+                <span>{p.freeF3}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Базова швидкість доступу</span>
+                <span>{p.freeF4}</span>
               </div>
             </div>
           </div>
@@ -413,7 +633,7 @@ function PricingContent() {
         {/* 2. PRO PLAN (Featured — Crisp Accent Border) */}
         <div className="astryx-surface p-6 sm:p-7 flex flex-col justify-between space-y-6 relative border-2 border-[var(--color-accent)]">
           <div className="absolute -top-3 left-6 px-3 py-0.5 rounded-full bg-[var(--color-accent)] text-[var(--color-on-accent)] text-[11px] font-semibold">
-            {activeDbPlan === 'pro' ? 'Активний тариф' : t.pricing.proPopularBadge}
+            {activeDbPlan === 'pro' ? p.activePlanBadge : t.pricing.proPopularBadge}
           </div>
 
           <div className="space-y-5">
@@ -426,7 +646,7 @@ function PricingContent() {
                 <span className="text-4xl font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
                   ${PLAN_LIMITS.PRO.priceMonthlyUsd.toFixed(2)}
                 </span>
-                <span className="text-xs text-[var(--color-text-tertiary)]">/ 30 днів (Crypto)</span>
+                <span className="text-xs text-[var(--color-text-tertiary)]">{p.per30Days}</span>
               </div>
               <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
                 {t.pricing.proDesc}
@@ -436,23 +656,23 @@ function PricingContent() {
             <div className="pt-5 border-t border-[var(--color-border)] space-y-3 text-sm">
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>До 100 000 символів на нотатку</span>
+                <span>{p.proF1}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Зашифровані файли до 50 MB</span>
+                <span>{p.proF2}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Гнучкий таймер: 5m / 15m / 1h / 6h / 12h / 24h</span>
+                <span>{p.proF3}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>1–5 переглядів + захист власним паролем</span>
+                <span>{p.proF4}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Пріоритетна швидкість · Безліміт нотаток</span>
+                <span>{p.proF5}</span>
               </div>
             </div>
           </div>
@@ -466,15 +686,11 @@ function PricingContent() {
             {checkoutLoadingPlan === 'pro' ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Створення інвойсу...</span>
+                <span>{p.creatingInvoice}</span>
               </>
             ) : (
               <>
-                <span>
-                  {activeDbPlan === 'pro'
-                    ? 'Подовжити PRO (+30 днів)'
-                    : 'Оплатити PRO криптовалютою'}
-                </span>
+                <span>{activeDbPlan === 'pro' ? p.renewPro : p.payPro}</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </>
             )}
@@ -489,7 +705,7 @@ function PricingContent() {
         >
           {activeDbPlan === 'enterprise' && (
             <div className="absolute -top-3 left-6 px-3 py-0.5 rounded-full bg-[var(--color-brand)] text-white text-[11px] font-semibold">
-              Активний тариф
+              {p.activePlanBadge}
             </div>
           )}
 
@@ -503,7 +719,7 @@ function PricingContent() {
                 <span className="text-4xl font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
                   ${PLAN_LIMITS.ENTERPRISE.priceMonthlyUsd.toFixed(2)}
                 </span>
-                <span className="text-xs text-[var(--color-text-tertiary)]">/ 30 днів (Crypto)</span>
+                <span className="text-xs text-[var(--color-text-tertiary)]">{p.per30Days}</span>
               </div>
               <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
                 {t.pricing.entDesc}
@@ -513,23 +729,23 @@ function PricingContent() {
             <div className="pt-5 border-t border-[var(--color-border)] space-y-3 text-sm">
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>До 500 000 символів на нотатку</span>
+                <span>{p.entF1}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Зашифровані файли до 250 MB</span>
+                <span>{p.entF2}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Кастомний час життя: від 5 хвилин до 72 годин</span>
+                <span>{p.entF3}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>1–20 переглядів + захист власним паролем</span>
+                <span>{p.entF4}</span>
               </div>
               <div className="flex items-start gap-2.5 text-[var(--color-text-primary)]">
                 <Check className="w-4 h-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                <span>Максимальна пропускна здатність для команд</span>
+                <span>{p.entF5}</span>
               </div>
             </div>
           </div>
@@ -543,15 +759,11 @@ function PricingContent() {
             {checkoutLoadingPlan === 'enterprise' ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Створення інвойсу...</span>
+                <span>{p.creatingInvoice}</span>
               </>
             ) : (
               <>
-                <span>
-                  {activeDbPlan === 'enterprise'
-                    ? 'Подовжити ENTERPRISE (+30 днів)'
-                    : 'Оплатити ENTERPRISE криптовалютою'}
-                </span>
+                <span>{activeDbPlan === 'enterprise' ? p.renewEnt : p.payEnt}</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </>
             )}
@@ -569,14 +781,12 @@ function PricingContent() {
             {t.pricing.archGuaranteeTitle}
           </h4>
           <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
-            Платежі обробляються автоматично в криптовалюті (USDT, BTC, ETH, LTC, TON, SOL) без
-            прив&apos;язки банківських карток. Підписка активується одразу після підтвердження
-            транзакції в мережі.
+            {p.cryptoBannerDesc}
           </p>
         </div>
         <Link href="/" className="astryx-btn-secondary h-9 px-4 text-xs shrink-0">
           <Flame className="w-3.5 h-3.5" />
-          <span>{t.pricing.createNoteBtn || 'Create Note'}</span>
+          <span>{t.pricing.createNoteBtn}</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>
@@ -591,7 +801,7 @@ function PricingContent() {
             href="mailto:burnnote.support@proton.me"
             className="text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
           >
-            Підтримка:{' '}
+            {p.support}{' '}
             <span className="font-mono underline underline-offset-4">burnnote.support@proton.me</span>
           </a>
         </div>
@@ -633,7 +843,7 @@ export default function PricingPage() {
       fallback={
         <div className="max-w-5xl mx-auto py-16 flex items-center justify-center gap-2 text-xs text-[var(--color-text-secondary)]">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Завантаження тарифів BurnNote...</span>
+          <span>BurnNote...</span>
         </div>
       }
     >

@@ -67,7 +67,7 @@ export default function Footer() {
               className="astryx-btn-secondary h-9 px-3.5 text-xs"
             >
               <Command className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-              <span>Command Palette</span>
+              <span>{t.nav.commandPaletteBtn}</span>
               <kbd className="px-1.5 py-0.5 rounded-full bg-[var(--color-background-muted)] text-[10px] font-mono text-[var(--color-text-secondary)]">
                 ⌘K
               </kbd>

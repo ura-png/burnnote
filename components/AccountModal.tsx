@@ -113,12 +113,28 @@ export default function AccountModal() {
               {isEmailConfirmed ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full astryx-badge-success text-[11px] font-medium">
                   <MailCheck className="w-3 h-3" />
-                  <span>{lang === 'uk' ? 'Пошту підтверджено' : 'Email verified'}</span>
+                  <span>
+                    {lang === 'uk'
+                      ? 'Пошту підтверджено'
+                      : lang === 'pl'
+                      ? 'E-mail potwierdzony'
+                      : lang === 'de'
+                      ? 'E-Mail bestätigt'
+                      : 'Email verified'}
+                  </span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full astryx-badge-warning text-[11px] font-medium">
                   <AlertTriangle className="w-3 h-3" />
-                  <span>{lang === 'uk' ? 'Пошта не підтверджена' : 'Email unverified'}</span>
+                  <span>
+                    {lang === 'uk'
+                      ? 'Пошта не підтверджена'
+                      : lang === 'pl'
+                      ? 'E-mail niepotwierdzony'
+                      : lang === 'de'
+                      ? 'E-Mail unbestätigt'
+                      : 'Email unverified'}
+                  </span>
                 </span>
               )}
             </div>
@@ -134,6 +150,10 @@ export default function AccountModal() {
               <p className="leading-relaxed">
                 {lang === 'uk'
                   ? 'Підтвердіть вашу електронну пошту, щоб активувати тарифи Pro / Enterprise та розширені ліміти.'
+                  : lang === 'pl'
+                  ? 'Potwierdź swój adres e-mail, aby aktywować plany Pro / Enterprise oraz rozszerzone limity.'
+                  : lang === 'de'
+                  ? 'Bitte bestätigen Sie Ihre E-Mail-Adresse, um Pro- / Enterprise-Tarife und erweiterte Limits zu aktivieren.'
                   : 'Please verify your email address to activate Pro / Enterprise plans and extended limits.'}
               </p>
               <button
@@ -143,7 +163,15 @@ export default function AccountModal() {
                 className="astryx-btn-secondary h-8 px-3.5 text-xs"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isResending ? 'animate-spin' : ''}`} />
-                <span>{lang === 'uk' ? 'Надіслати лист повторно' : 'Resend verification email'}</span>
+                <span>
+                  {lang === 'uk'
+                    ? 'Надіслати лист повторно'
+                    : lang === 'pl'
+                    ? 'Wyślij ponownie e-mail weryfikacyjny'
+                    : lang === 'de'
+                    ? 'Bestätigungs-E-Mail erneut senden'
+                    : 'Resend verification email'}
+                </span>
               </button>
               {resendState && <p className="text-[11px] opacity-90">{resendState}</p>}
             </div>
@@ -263,7 +291,13 @@ export default function AccountModal() {
           </div>
 
           <div className="pt-3 border-t border-[var(--color-border)] text-center text-[11px] text-[var(--color-text-tertiary)]">
-            {lang === 'uk' ? 'Питання щодо оплати чи акаунту? Напишіть на ' : 'Need help with billing or your account? Email '}
+            {lang === 'uk'
+              ? 'Питання щодо оплати чи акаунту? Напишіть на '
+              : lang === 'pl'
+              ? 'Pytania dotyczące płatności lub konta? Napisz na '
+              : lang === 'de'
+              ? 'Fragen zu Abrechnung oder Konto? Schreiben Sie an '
+              : 'Need help with billing or your account? Email '}
             <a
               href="mailto:burnnote.support@proton.me"
               className="font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline underline-offset-2"

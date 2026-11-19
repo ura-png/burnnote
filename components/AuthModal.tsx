@@ -177,6 +177,10 @@ export default function AuthModal() {
               {isReset
                 ? lang === 'uk'
                   ? 'Відновлення пароля'
+                  : lang === 'pl'
+                  ? 'Resetowanie hasła'
+                  : lang === 'de'
+                  ? 'Passwort zurücksetzen'
                   : 'Reset password'
                 : isLogin
                 ? t.auth.loginTitle
@@ -186,6 +190,10 @@ export default function AuthModal() {
               {isReset
                 ? lang === 'uk'
                   ? 'Введіть вашу пошту, щоб отримати посилання для скидання пароля.'
+                  : lang === 'pl'
+                  ? 'Wpisz adres e-mail, aby otrzymać link do resetowania hasła.'
+                  : lang === 'de'
+                  ? 'Geben Sie Ihre E-Mail-Adresse ein, um einen Link zum Zurücksetzen zu erhalten.'
                   : 'Enter your email address to receive a password reset link.'
                 : isLogin
                 ? t.auth.loginSubtitle
@@ -210,7 +218,13 @@ export default function AuthModal() {
               <div className="relative flex items-center py-1">
                 <div className="flex-1 border-t border-[var(--color-border)]" />
                 <span className="px-3 text-[11px] text-[var(--color-text-tertiary)]">
-                  {lang === 'uk' ? 'або через пошту' : 'or with email'}
+                  {lang === 'uk'
+                    ? 'або через пошту'
+                    : lang === 'pl'
+                    ? 'lub przez e-mail'
+                    : lang === 'de'
+                    ? 'oder per E-Mail'
+                    : 'or with email'}
                 </span>
                 <div className="flex-1 border-t border-[var(--color-border)]" />
               </div>
@@ -242,6 +256,10 @@ export default function AuthModal() {
               <span>
                 {lang === 'uk'
                   ? 'Надіслати лист підтвердження повторно'
+                  : lang === 'pl'
+                  ? 'Wyślij ponownie e-mail weryfikacyjny'
+                  : lang === 'de'
+                  ? 'Bestätigungs-E-Mail erneut senden'
                   : 'Resend verification email'}
               </span>
             </button>
@@ -282,7 +300,13 @@ export default function AuthModal() {
                       }}
                       className="text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
                     >
-                      {lang === 'uk' ? 'Забули пароль?' : 'Forgot password?'}
+                      {lang === 'uk'
+                        ? 'Забули пароль?'
+                        : lang === 'pl'
+                        ? 'Nie pamiętasz hasła?'
+                        : lang === 'de'
+                        ? 'Passwort vergessen?'
+                        : 'Forgot password?'}
                     </button>
                   )}
                 </div>
@@ -330,6 +354,10 @@ export default function AuthModal() {
                     {isReset
                       ? lang === 'uk'
                         ? 'Надіслати посилання'
+                        : lang === 'pl'
+                        ? 'Wyślij link resetujący'
+                        : lang === 'de'
+                        ? 'Link senden'
                         : 'Send reset link'
                       : isLogin
                       ? t.auth.submitLogin

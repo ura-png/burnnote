@@ -263,14 +263,30 @@ export default function CreatedNoteModal({
               {liveStatus === 'BURNED'
                 ? lang === 'uk'
                   ? `Нотатку прочитано та знищено${burnedAtTime ? ` о ${burnedAtTime}` : ''}`
-                  : `Note read & permanently burned${burnedAtTime ? ` at ${burnedAtTime}` : ''}`
+                  : lang === 'pl'
+                  ? `Notatka odczytana i usunięta${burnedAtTime ? ` o ${burnedAtTime}` : ''}`
+                  : lang === 'de'
+                  ? `Notiz gelesen und gelöscht${burnedAtTime ? ` um ${burnedAtTime}` : ''}`
+                  : `Note read & permanently deleted${burnedAtTime ? ` at ${burnedAtTime}` : ''}`
                 : lang === 'uk'
                 ? 'Статус: Очікує прочитання'
+                : lang === 'pl'
+                ? 'Status: Oczekuje na odczyt'
+                : lang === 'de'
+                ? 'Status: Wartet auf Aufruf'
                 : 'Status: Waiting to be opened'}
             </span>
             {liveStatus === 'ACTIVE' && (
               <span className="text-[11px] text-[var(--color-text-secondary)] ml-2 font-mono">
-                ({lang === 'uk' ? `залишилось переглядів: ${viewsRemaining}` : `${viewsRemaining} view(s) left`})
+                (
+                {lang === 'uk'
+                  ? `залишилось переглядів: ${viewsRemaining}`
+                  : lang === 'pl'
+                  ? `pozostało odczytów: ${viewsRemaining}`
+                  : lang === 'de'
+                  ? `verbleibende Aufrufe: ${viewsRemaining}`
+                  : `${viewsRemaining} view(s) left`}
+                )
               </span>
             )}
           </div>
@@ -284,7 +300,15 @@ export default function CreatedNoteModal({
             className="astryx-btn-secondary h-7 px-3 text-[11px] disabled:opacity-50"
           >
             <RefreshCw className={`w-3 h-3 ${isCheckingStatus ? 'animate-spin' : ''}`} />
-            <span>{lang === 'uk' ? 'Перевірити статус' : 'Check status'}</span>
+            <span>
+              {lang === 'uk'
+                ? 'Перевірити статус'
+                : lang === 'pl'
+                ? 'Sprawdź status'
+                : lang === 'de'
+                ? 'Status prüfen'
+                : 'Check status'}
+            </span>
           </button>
         )}
       </div>
@@ -375,7 +399,13 @@ export default function CreatedNoteModal({
                     {publicUrlPart}••••••••••••••••••••••••••••
                   </span>
                   <span className="text-[10px] text-[var(--color-success-text)] shrink-0">
-                    {lang === 'uk' ? 'Захищено' : 'Protected'}
+                    {lang === 'uk'
+                      ? 'Захищено'
+                      : lang === 'pl'
+                      ? 'Chronione'
+                      : lang === 'de'
+                      ? 'Geschützt'
+                      : 'Protected'}
                   </span>
                 </motion.div>
               )}
@@ -415,7 +445,15 @@ export default function CreatedNoteModal({
               className="w-3.5 h-3.5 rounded accent-[var(--color-accent)]"
             />
             <Timer className="w-3.5 h-3.5" />
-            <span>{lang === 'uk' ? 'Очистити буфер через 30с' : 'Auto-clear in 30s'}</span>
+            <span>
+              {lang === 'uk'
+                ? 'Очистити буфер через 30с'
+                : lang === 'pl'
+                ? 'Wyczyść schowek za 30s'
+                : lang === 'de'
+                ? 'Zwischenablage in 30s leeren'
+                : 'Auto-clear in 30s'}
+            </span>
           </label>
         </div>
 
@@ -432,7 +470,13 @@ export default function CreatedNoteModal({
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-medium">
                     <Timer className="w-3.5 h-3.5" />
-                    {lang === 'uk' ? 'Очищення буфера обміну через' : 'Clearing clipboard in'}{' '}
+                    {lang === 'uk'
+                      ? 'Очищення буфера обміну через'
+                      : lang === 'pl'
+                      ? 'Czyszczenie schowka za'
+                      : lang === 'de'
+                      ? 'Zwischenablage wird geleert in'
+                      : 'Clearing clipboard in'}{' '}
                     <strong className="font-mono">{clipboardCountdown}s</strong>
                   </span>
                   <button
@@ -441,7 +485,13 @@ export default function CreatedNoteModal({
                     className="inline-flex items-center gap-1 text-[var(--color-error-text)] hover:underline font-semibold"
                   >
                     <Trash2 className="w-3 h-3" />
-                    {lang === 'uk' ? 'Очистити зараз' : 'Clear now'}
+                    {lang === 'uk'
+                      ? 'Очистити зараз'
+                      : lang === 'pl'
+                      ? 'Wyczyść teraz'
+                      : lang === 'de'
+                      ? 'Jetzt leeren'
+                      : 'Clear now'}
                   </button>
                 </div>
                 <div className="w-full h-1 bg-[var(--color-background-surface)] rounded-full overflow-hidden">
@@ -463,7 +513,13 @@ export default function CreatedNoteModal({
             >
               <ShieldCheck className="w-4 h-4" />
               <span>
-                {lang === 'uk' ? 'Буфер обміну очищено.' : 'Clipboard cleared.'}
+                {lang === 'uk'
+                  ? 'Буфер обміну очищено.'
+                  : lang === 'pl'
+                  ? 'Schowek został wyczyszczony.'
+                  : lang === 'de'
+                  ? 'Zwischenablage geleert.'
+                  : 'Clipboard cleared.'}
               </span>
             </motion.div>
           )}
