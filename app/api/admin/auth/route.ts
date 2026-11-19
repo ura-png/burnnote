@@ -4,6 +4,7 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { getAuthenticatedSupabaseUser } from '@/lib/supabase-server';
+import { recordAutonomousThreatStrike } from '@/app/actions';
 import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_TTL_SECONDS,
@@ -117,9 +118,10 @@ export async function POST(req: NextRequest) {
 
   // 1. Strict login rate limit (5 attempts / 15m via Upstash Redis)
   if (!(await checkAdminLoginLimit(ip))) {
-    await writeAdminAudit('anonymous', 'ADMIN_LOGIN_LOCKOUT', ip, `Admin login locked out for IP ${ip}`);
+    await recordAutonomousThreatStrike(ip, 'ADMIN_BREACH', true);
+    await writeAdminAudit('anonymous', 'ADMIN_LOGIN_LOCKOUT', ip, `Admin login locked out & auto-banned IP ${ip} for 24h`);
     return NextResponse.json(
-      { success: false, error: 'Забагато спроб входу. Зачекайте 15 хвилин (429).' },
+      { success: false, error: 'Забагато спроб входу. Вашу IP-адресу автоматично заблоковано системою захисту (429).' },
       { status: 429, headers: { 'Retry-After': '900', 'Cache-Control': 'no-store' } }
     );
   }
@@ -195,6 +197,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!authenticatedAdminId || !authenticatedEmail) {
+    await recordAutonomousThreatStrike(ip, 'RATE_LIMIT', false);
     await writeAdminAudit(
       email || 'anonymous',
       'UNAUTHORIZED_ADMIN_ATTEMPT',

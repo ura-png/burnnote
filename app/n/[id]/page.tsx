@@ -78,6 +78,7 @@ export default function ViewNotePage() {
   const [postReadSeconds, setPostReadSeconds] = useState<number | null>(null);
   const [initialPostReadSeconds, setInitialPostReadSeconds] = useState<number>(300);
   const [isBurningAnimation, setIsBurningAnimation] = useState(false);
+  const [isScreenBlurred, setIsScreenBlurred] = useState(false);
 
   const hasCheckedRef = useRef(false);
   const activeKeyRef = useRef<string | null>(null);
@@ -358,7 +359,7 @@ export default function ViewNotePage() {
     }
   };
 
-  // Keyboard shortcut listener: Ctrl+Enter to decrypt, Esc to burn
+  // Keyboard shortcut listener: Ctrl+Enter to decrypt, Esc to burn, plus Anti-Screenshot / Window-Blur shield
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -373,9 +374,31 @@ export default function ViewNotePage() {
           triggerBurnSequence();
         }
       }
+      if (stage === 'REVEALED' && (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey))) {
+        setIsScreenBlurred(true);
+      }
     };
+
+    const handleWindowBlur = () => {
+      if (stage === 'REVEALED') {
+        setIsScreenBlurred(true);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (stage === 'REVEALED' && document.hidden) {
+        setIsScreenBlurred(true);
+      }
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', handleWindowBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [stage, encryptionKey, password, metadata, triggerBurnSequence]);
 
   const handleCopyText = async () => {
@@ -740,6 +763,20 @@ export default function ViewNotePage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setIsScreenBlurred(!isScreenBlurred)}
+                  className="astryx-btn-secondary h-8 px-3 text-xs"
+                >
+                  {isScreenBlurred
+                    ? lang === 'uk'
+                      ? 'Показати'
+                      : 'Unblur'
+                    : lang === 'uk'
+                    ? 'Сховати'
+                    : 'Blur'}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setIsCodeMode(!isCodeMode)}
                   className="astryx-btn-secondary h-8 px-3 text-xs"
                 >
@@ -775,33 +812,59 @@ export default function ViewNotePage() {
               </div>
             </div>
 
-            {isCodeMode ? (
-              <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] overflow-hidden font-mono text-xs">
-                <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)] text-[11px] text-[var(--color-text-secondary)]">
-                  <span className="flex items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
-                    <Code2 className="w-3.5 h-3.5" />
-                    decrypted_secret.env
-                  </span>
-                  <span>{decryptedContent ? decryptedContent.split('\n').length : 0} lines</span>
-                </div>
-                <div className="flex overflow-x-auto p-4 leading-relaxed">
-                  <div className="pr-4 select-none text-right text-[var(--color-text-tertiary)] border-r border-[var(--color-border)] min-w-[2.2rem]">
-                    {(decryptedContent || '').split('\n').map((_, i) => (
-                      <div key={i}>{i + 1}</div>
-                    ))}
+            <div className="relative">
+              <div
+                style={{
+                  filter: isScreenBlurred ? 'blur(9px)' : 'none',
+                  userSelect: isScreenBlurred ? 'none' : 'auto',
+                }}
+                className="transition-all duration-150"
+              >
+                {isCodeMode ? (
+                  <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] overflow-hidden font-mono text-xs">
+                    <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)] text-[11px] text-[var(--color-text-secondary)]">
+                      <span className="flex items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
+                        <Code2 className="w-3.5 h-3.5" />
+                        decrypted_secret.env
+                      </span>
+                      <span>{decryptedContent ? decryptedContent.split('\n').length : 0} lines</span>
+                    </div>
+                    <div className="flex overflow-x-auto p-4 leading-relaxed">
+                      <div className="pr-4 select-none text-right text-[var(--color-text-tertiary)] border-r border-[var(--color-border)] min-w-[2.2rem]">
+                        {(decryptedContent || '').split('\n').map((_, i) => (
+                          <div key={i}>{i + 1}</div>
+                        ))}
+                      </div>
+                      <pre className="pl-4 font-mono text-[var(--color-text-primary)] text-xs whitespace-pre select-text overflow-x-auto flex-1 font-normal">
+                        {decryptedContent || t.view.noTextContent}
+                      </pre>
+                    </div>
                   </div>
-                  <pre className="pl-4 font-mono text-[var(--color-text-primary)] text-xs whitespace-pre select-text overflow-x-auto flex-1 font-normal">
-                    {decryptedContent || t.view.noTextContent}
-                  </pre>
+                ) : (
+                  <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] p-5">
+                    <pre className="font-mono text-sm text-[var(--color-text-primary)] whitespace-pre-wrap break-words leading-relaxed select-text font-normal">
+                      {decryptedContent || t.view.noTextContent}
+                    </pre>
+                  </div>
+                )}
+              </div>
+
+              {isScreenBlurred && (
+                <div
+                  onClick={() => setIsScreenBlurred(false)}
+                  className="absolute inset-0 flex items-center justify-center rounded-[12px] bg-[var(--color-background-surface)]/75 backdrop-blur-[2px] cursor-pointer"
+                >
+                  <div className="astryx-btn-secondary h-10 px-4 text-xs shadow-md">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'uk'
+                        ? 'Екран автоматично приховано — натисніть, щоб показати'
+                        : 'Screen auto-masked on focus loss — click to reveal'}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] p-5">
-                <pre className="font-mono text-sm text-[var(--color-text-primary)] whitespace-pre-wrap break-words leading-relaxed select-text font-normal">
-                  {decryptedContent || t.view.noTextContent}
-                </pre>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           {/* Attached File */}

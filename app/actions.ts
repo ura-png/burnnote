@@ -192,6 +192,11 @@ if (
 
 // Blocked IP Registry (Abuse Prevention — Upstash Redis + In-Memory fallback)
 const inMemoryBlockedIps = new Set<string>();
+const inMemoryIpStrikes = new Map<string, { count: number; resetAt: number }>();
+let inMemoryGlobalThreatSpikes: number[] = [];
+let inMemoryShieldMode: 'AUTO' | 'FORCE_ON' | 'FORCE_OFF' = 'AUTO';
+let inMemoryAutoShieldUntil = 0;
+
 const inMemoryAdminAuditLogs: Array<{
   id: string;
   admin_id: string;
@@ -210,6 +215,147 @@ async function isIpBlocked(ip: string): Promise<boolean> {
     } catch {}
   }
   return false;
+}
+
+/**
+ * Autonomous Self-Defense Engine (IPS):
+ * 1. Records security strikes per IP (Rate-Limit 429, Bruteforce Lockout, Admin Breach).
+ *    If an IP accumulates >= 3 strikes within 10 minutes (or 1 severe admin breach),
+ *    it is automatically banned globally for 24h in Upstash Redis (`burnnote:blocked_ip:<ip>`).
+ * 2. Tracks global attack wave intensity across all IPs (`burnnote:shield:global_spikes`).
+ *    If >= 15 attack events occur within 5 minutes, automatically engages Under-Attack Shield
+ *    for 15 minutes (`burnnote:shield:auto_until`), throttling anonymous guest creation while
+ *    keeping authenticated users and note decryption 100% uninterrupted.
+ */
+export async function recordAutonomousThreatStrike(
+  ip: string,
+  reason: 'RATE_LIMIT' | 'BRUTEFORCE_LOCKOUT' | 'ADMIN_BREACH',
+  immediateBan = false
+): Promise<{ ipAutoBanned: boolean; autoShieldTriggered: boolean }> {
+  let ipAutoBanned = false;
+  let autoShieldTriggered = false;
+  const cleanIp = (ip || '').trim();
+  if (!cleanIp || cleanIp === '127.0.0.1' || cleanIp === '::1') {
+    return { ipAutoBanned: false, autoShieldTriggered: false };
+  }
+
+  const strikeWeight = immediateBan || reason === 'ADMIN_BREACH' ? 3 : 1;
+
+  // 1. Per-IP Strike Counter -> Auto-Ban at >= 3 strikes within 10 minutes
+  if (redisClient) {
+    try {
+      const strikeKey = `burnnote:shield:strikes:${cleanIp}`;
+      const currentStrikes = await redisClient.incrby(strikeKey, strikeWeight);
+      if (currentStrikes <= strikeWeight) {
+        await redisClient.expire(strikeKey, 600); // 10 min window
+      }
+      if (currentStrikes >= 3) {
+        ipAutoBanned = true;
+        inMemoryBlockedIps.add(cleanIp);
+        await Promise.all([
+          redisClient.set(`burnnote:blocked_ip:${cleanIp}`, '1', { ex: 24 * 60 * 60 }),
+          redisClient.sadd('burnnote:blocked_ips_set', cleanIp),
+        ]);
+      }
+    } catch {}
+  } else {
+    const now = Date.now();
+    const rec = inMemoryIpStrikes.get(cleanIp);
+    const nextCount = !rec || now > rec.resetAt ? strikeWeight : rec.count + strikeWeight;
+    inMemoryIpStrikes.set(cleanIp, { count: nextCount, resetAt: now + 10 * 60 * 1000 });
+    if (nextCount >= 3) {
+      ipAutoBanned = true;
+      inMemoryBlockedIps.add(cleanIp);
+    }
+  }
+
+  // 2. Global Wave Detector -> Auto Under-Attack Mode at >= 12 spikes within 5 minutes
+  const shieldDurationSec = 15 * 60; // 15 minutes automatic shield
+  if (redisClient) {
+    try {
+      const globalKey = 'burnnote:shield:global_spikes';
+      const totalSpikes = await redisClient.incr(globalKey);
+      if (totalSpikes === 1) {
+        await redisClient.expire(globalKey, 300); // 5 min window
+      }
+      if (totalSpikes >= 12) {
+        const autoUntilMs = Date.now() + shieldDurationSec * 1000;
+        inMemoryAutoShieldUntil = autoUntilMs;
+        await redisClient.set('burnnote:shield:auto_until', String(autoUntilMs), {
+          ex: shieldDurationSec,
+        });
+        autoShieldTriggered = true;
+      }
+    } catch {}
+  } else {
+    const now = Date.now();
+    inMemoryGlobalThreatSpikes = inMemoryGlobalThreatSpikes.filter((ts) => now - ts < 5 * 60 * 1000);
+    inMemoryGlobalThreatSpikes.push(now);
+    if (inMemoryGlobalThreatSpikes.length >= 12) {
+      inMemoryAutoShieldUntil = now + shieldDurationSec * 1000;
+      autoShieldTriggered = true;
+    }
+  }
+
+  if (ipAutoBanned && isSupabaseConfigured()) {
+    supabaseAdmin
+      .from('security_logs')
+      .insert({
+        ip_address: cleanIp,
+        action: 'AUTO_IP_BANNED',
+        details: `Автономний щит автоматично заблокував IP ${cleanIp} на 24 год (причина: ${reason}).`,
+      })
+      .then(() => {}, () => {});
+  }
+
+  return { ipAutoBanned, autoShieldTriggered };
+}
+
+export interface DefenseShieldState {
+  mode: 'AUTO' | 'FORCE_ON' | 'FORCE_OFF';
+  isUnderAttackActive: boolean;
+  autoTriggeredUntil: string | null;
+  globalSpikesLast5m: number;
+}
+
+async function getDefenseShieldState(): Promise<DefenseShieldState> {
+  let mode: 'AUTO' | 'FORCE_ON' | 'FORCE_OFF' = inMemoryShieldMode;
+  let autoUntilMs = inMemoryAutoShieldUntil;
+  let globalSpikes = inMemoryGlobalThreatSpikes.filter((ts) => Date.now() - ts < 5 * 60 * 1000).length;
+
+  if (redisClient) {
+    try {
+      const [storedMode, storedUntil, storedSpikes] = await Promise.all([
+        redisClient.get('burnnote:shield:mode'),
+        redisClient.get('burnnote:shield:auto_until'),
+        redisClient.get('burnnote:shield:global_spikes'),
+      ]);
+      if (storedMode === 'AUTO' || storedMode === 'FORCE_ON' || storedMode === 'FORCE_OFF') {
+        mode = storedMode;
+        inMemoryShieldMode = storedMode;
+      }
+      if (storedUntil) {
+        const parsed = Number(storedUntil);
+        if (Number.isFinite(parsed)) autoUntilMs = parsed;
+      }
+      if (storedSpikes) {
+        const parsedSpikes = Number(storedSpikes);
+        if (Number.isFinite(parsedSpikes)) globalSpikes = parsedSpikes;
+      }
+    } catch {}
+  }
+
+  const now = Date.now();
+  const isAutoActive = autoUntilMs > now;
+  const isUnderAttackActive =
+    mode === 'FORCE_ON' ? true : mode === 'FORCE_OFF' ? false : isAutoActive;
+
+  return {
+    mode,
+    isUnderAttackActive,
+    autoTriggeredUntil: isAutoActive ? new Date(autoUntilMs).toISOString() : null,
+    globalSpikesLast5m: globalSpikes,
+  };
 }
 
 // Fallback in-memory rate limiter (keyed by bucket:identifier)
@@ -363,7 +509,23 @@ export async function createBurnNoteAction(data: {
     };
   }
 
-  // Authoritative server-side plan check directly from DB (`subscriptions` + `profiles`)
+  // 2B. Autonomous Defense Shield (Under-Attack Mode Check)
+  // When active (either auto-triggered by a flood wave or manually forced ON by admin),
+  // anonymous unauthenticated guests are throttled to 3 notes/min to stop botnet DB flooding,
+  // while authenticated users & Pro/Enterprise accounts continue with full normal limits.
+  const shieldState = await getDefenseShieldState();
+  if (shieldState.isUnderAttackActive && !effectiveUserId) {
+    const underAttackAllowed = checkFallbackRateLimit(`shield_anon:${ip}`, 3, 60_000);
+    if (!underAttackAllowed) {
+      await recordAutonomousThreatStrike(ip, 'RATE_LIMIT');
+      return {
+        success: false,
+        rateLimited: true,
+        error:
+          'Система активного захисту відбиває атаку ботів. Для створення нотаток без черги увійдіть у свій акаунт або зачекайте 1 хвилину.',
+      };
+    }
+  }
   // Enforce confirmed Supabase Auth email before enabling Pro/Enterprise limits
   let activeTier: PlanType = 'FREE';
   if (isSupabaseConfigured() && effectiveUserId && isEmailConfirmed) {
@@ -398,6 +560,7 @@ export async function createBurnNoteAction(data: {
   }
 
   if (!isAllowed) {
+    await recordAutonomousThreatStrike(ip, 'RATE_LIMIT');
     if (isSupabaseConfigured()) {
       supabaseAdmin
         .from('security_logs')
@@ -760,6 +923,7 @@ export async function consumeNoteAction(
   }
 
   if (!consumeIpAllowed || !consumeNoteAllowed) {
+    await recordAutonomousThreatStrike(ip, 'RATE_LIMIT');
     if (isSupabaseConfigured()) {
       supabaseAdmin
         .from('security_logs')
@@ -806,6 +970,7 @@ export async function consumeNoteAction(
       });
 
       if (bruteResult.locked) {
+        await recordAutonomousThreatStrike(ip, 'BRUTEFORCE_LOCKOUT');
         return {
           success: false,
           locked: true,
@@ -1324,6 +1489,7 @@ export interface AdminTelemetry {
   recentAuditLogs?: AdminAuditLogEntry[];
   activeNotesList?: AdminActiveNoteInfo[];
   recentInvoices?: AdminInvoiceInfo[];
+  defenseShield?: DefenseShieldState;
   securityPosture?: {
     ipAllowlistEnabled: boolean;
     mfaTotpEnabled: boolean;
@@ -1666,6 +1832,8 @@ export async function getAdminTelemetryAction(): Promise<{
     environment: process.env.NODE_ENV || 'production',
   };
 
+  const defenseShield = await getDefenseShieldState();
+
   return {
     success: true,
     telemetry: {
@@ -1683,6 +1851,7 @@ export async function getAdminTelemetryAction(): Promise<{
       recentAuditLogs,
       activeNotesList,
       recentInvoices,
+      defenseShield,
       securityPosture,
       supabaseHealth,
       redisHealth,
@@ -2263,6 +2432,139 @@ export async function adminClearSecurityLogsAction(): Promise<{
 
   await recordAdminAuditLog(adminSession, 'ADMIN_CLEAR_SECURITY_LOGS', 'all');
   return { success: true };
+}
+
+/**
+ * Admin Action: Set Autonomous Defense Shield Mode ('AUTO' | 'FORCE_ON' | 'FORCE_OFF')
+ */
+export async function adminSetDefenseShieldModeAction(
+  mode: 'AUTO' | 'FORCE_ON' | 'FORCE_OFF'
+): Promise<{ success: boolean; shield?: DefenseShieldState; error?: string }> {
+  const adminSession = await getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+
+  if (!['AUTO', 'FORCE_ON', 'FORCE_OFF'].includes(mode)) {
+    return { success: false, error: 'Невалідний режим захисного щита.' };
+  }
+
+  inMemoryShieldMode = mode;
+  if (mode === 'FORCE_OFF') {
+    inMemoryAutoShieldUntil = 0;
+  }
+
+  if (redisClient) {
+    try {
+      await redisClient.set('burnnote:shield:mode', mode);
+      if (mode === 'FORCE_OFF') {
+        await redisClient.del('burnnote:shield:auto_until');
+        await redisClient.del('burnnote:shield:global_spikes');
+      }
+    } catch {}
+  }
+
+  await recordAdminAuditLog(adminSession, `ADMIN_SHIELD_MODE_${mode}`, mode);
+  const shield = await getDefenseShieldState();
+  return { success: true, shield };
+}
+
+/**
+ * Admin Action: Manually approve/activate a pending NOWPayments invoice (+30 days)
+ */
+export async function adminApproveInvoiceAction(
+  invoiceId: string
+): Promise<{ success: boolean; error?: string }> {
+  const adminSession = await getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+
+  if (!isSupabaseConfigured()) {
+    return { success: false, error: 'База даних Supabase недоступна.' };
+  }
+
+  const cleanId = (invoiceId || '').trim();
+  if (!cleanId) {
+    return { success: false, error: 'Невалідний ID інвойсу.' };
+  }
+
+  try {
+    const { data: invoice, error: fetchErr } = await supabaseAdmin
+      .from('payment_invoices')
+      .select('*')
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (fetchErr || !invoice) {
+      return { success: false, error: 'Інвойс не знайдено.' };
+    }
+
+    if (invoice.status === 'finished') {
+      return { success: true };
+    }
+
+    const nowIso = new Date().toISOString();
+    const { error: updErr } = await supabaseAdmin
+      .from('payment_invoices')
+      .update({
+        status: 'finished',
+        updated_at: nowIso,
+      })
+      .eq('id', cleanId);
+
+    if (updErr) {
+      return { success: false, error: updErr.message };
+    }
+
+    const { data: existingSub } = await supabaseAdmin
+      .from('subscriptions')
+      .select('plan, status, expires_at, user_id')
+      .eq('user_token_hash', invoice.user_token_hash)
+      .maybeSingle();
+
+    const nowMs = Date.now();
+    const existingExpMs =
+      existingSub?.status === 'active' && existingSub?.expires_at
+        ? new Date(existingSub.expires_at).getTime()
+        : 0;
+    const baseMs = existingExpMs > nowMs ? existingExpMs : nowMs;
+    const newExpiresAt = new Date(baseMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const linkedUserId = invoice.user_id || existingSub?.user_id || null;
+
+    await supabaseAdmin.from('subscriptions').upsert(
+      {
+        user_token_hash: invoice.user_token_hash,
+        user_id: linkedUserId,
+        plan: invoice.plan,
+        status: 'active',
+        expires_at: newExpiresAt,
+        updated_at: nowIso,
+      },
+      { onConflict: 'user_token_hash' }
+    );
+
+    if (linkedUserId) {
+      await supabaseAdmin.from('profiles').upsert(
+        {
+          id: linkedUserId,
+          plan: String(invoice.plan).toLowerCase(),
+          plan_expires_at: newExpiresAt,
+          updated_at: nowIso,
+        },
+        { onConflict: 'id' }
+      );
+    }
+
+    await recordAdminAuditLog(
+      adminSession,
+      'ADMIN_MANUAL_APPROVE_INVOICE',
+      `${invoice.order_id || cleanId} (${String(invoice.plan).toUpperCase()})`
+    );
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Помилка ручного підтвердження інвойсу.' };
+  }
 }
 
 /**

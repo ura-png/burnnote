@@ -41,6 +41,8 @@ import {
   adminForceBurnNoteAction,
   adminGrantPlanByEmailAction,
   adminClearSecurityLogsAction,
+  adminSetDefenseShieldModeAction,
+  adminApproveInvoiceAction,
   type AdminTelemetry,
 } from '@/app/actions';
 import { type PlanType, type BillingCycle } from '@/lib/auth-and-subscription';
@@ -65,6 +67,8 @@ export default function SecurityTerminalClient() {
   const [grantCycle, setGrantCycle] = useState<BillingCycle>('MONTHLY');
   const [isGrantingByEmail, setIsGrantingByEmail] = useState<boolean>(false);
   const [burningNoteId, setBurningNoteId] = useState<string | null>(null);
+  const [isUpdatingShield, setIsUpdatingShield] = useState<boolean>(false);
+  const [approvingInvoiceId, setApprovingInvoiceId] = useState<string | null>(null);
 
   const [telemetry, setTelemetry] = useState<AdminTelemetry>({
     activeNotes: 0,
@@ -206,6 +210,44 @@ export default function SecurityTerminalClient() {
       }
     } finally {
       setIsGrantingByEmail(false);
+    }
+  };
+
+  const handleSetShieldMode = async (mode: 'AUTO' | 'FORCE_ON' | 'FORCE_OFF') => {
+    setIsUpdatingShield(true);
+    setAdminActionNotice(null);
+    try {
+      const res = await adminSetDefenseShieldModeAction(mode);
+      if (res.success) {
+        setAdminActionNotice(
+          mode === 'FORCE_ON'
+            ? 'Щит «Під атакою» примусово УВІМКНЕНО (обмеження для анонімних гостей).'
+            : mode === 'FORCE_OFF'
+            ? 'Щит «Під атакою» примусово ВИМКНЕНО.'
+            : 'Автономний режим самозахисту (AUTO IPS) активовано.'
+        );
+        await fetchTelemetry();
+      } else {
+        setAdminActionNotice(res.error || 'Помилка зміни режиму щита.');
+      }
+    } finally {
+      setIsUpdatingShield(false);
+    }
+  };
+
+  const handleApproveInvoice = async (invoiceId: string) => {
+    setApprovingInvoiceId(invoiceId);
+    setAdminActionNotice(null);
+    try {
+      const res = await adminApproveInvoiceAction(invoiceId);
+      if (res.success) {
+        setAdminActionNotice('Інвойс успішно підтверджено вручну — підписку активовано на +30 днів!');
+        await fetchTelemetry();
+      } else {
+        setAdminActionNotice(res.error || 'Не вдалося підтвердити інвойс.');
+      }
+    } finally {
+      setApprovingInvoiceId(null);
     }
   };
 
@@ -426,6 +468,66 @@ export default function SecurityTerminalClient() {
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'OVERVIEW' && (
         <div className="space-y-4 sm:space-y-6">
+          {/* Autonomous Self-Defense Shield Control Strip */}
+          <div className="astryx-surface p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-[var(--color-border-emphasized)]">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[var(--color-success)]" />
+                <span className="text-sm font-semibold text-[var(--color-text-primary)]">
+                  Автономний самозахист (Autonomous Threat Shield)
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                    telemetry.defenseShield?.isUnderAttackActive
+                      ? 'astryx-badge-danger'
+                      : 'astryx-badge-success'
+                  }`}
+                >
+                  {telemetry.defenseShield?.isUnderAttackActive
+                    ? 'UNDER-ATTACK SHIELD ACTIVE'
+                    : 'NORMAL · AUTO-GUARD'}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                Автоматично банить IP на 24 год після 3 порушень або спроби злому адмінки, а при хвилі
+                атак (&ge;12 спалахів/5хв) сам вмикає захисний щит для анонімних ботів.{' '}
+                <span className="font-mono text-[11px] text-[var(--color-text-tertiary)]">
+                  Спалахів за 5 хв: {telemetry.defenseShield?.globalSpikesLast5m || 0}
+                </span>
+              </p>
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] text-xs self-start md:self-center shrink-0">
+              {(
+                [
+                  { id: 'AUTO', label: 'Авто (IPS)' },
+                  { id: 'FORCE_ON', label: 'Щит ON' },
+                  { id: 'FORCE_OFF', label: 'Щит OFF' },
+                ] as const
+              ).map((m) => {
+                const currentMode = telemetry.defenseShield?.mode || 'AUTO';
+                const active = currentMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={isUpdatingShield}
+                    onClick={() => handleSetShieldMode(m.id)}
+                    className={`px-3 py-1 rounded-full text-xs transition-all ${
+                      active
+                        ? m.id === 'FORCE_ON'
+                          ? 'bg-[var(--color-error)] text-white font-semibold shadow-sm'
+                          : 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
+                        : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div className="astryx-surface p-3.5 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-3.5">
               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] sm:rounded-[12px] bg-[var(--color-background-muted)] flex items-center justify-center text-[var(--color-text-primary)] shrink-0">
@@ -1030,6 +1132,23 @@ export default function SecurityTerminalClient() {
                       <span>ID: {inv.providerPaymentId || '—'}</span>
                       <span>{new Date(inv.createdAt).toLocaleDateString()}</span>
                     </div>
+                    {inv.status !== 'FINISHED' && (
+                      <div className="pt-1.5 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={approvingInvoiceId === inv.id}
+                          onClick={() => handleApproveInvoice(inv.id)}
+                          className="astryx-btn-secondary h-7 px-3 text-[11px] text-[var(--color-success-text)] disabled:opacity-50"
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>
+                            {approvingInvoiceId === inv.id
+                              ? 'Активація...'
+                              : 'Активувати вручну (+30д)'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
