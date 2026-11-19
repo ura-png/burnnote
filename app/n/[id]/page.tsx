@@ -20,7 +20,13 @@ import {
   Code2,
   Cpu,
 } from 'lucide-react';
-import { decryptNote, hashPassword, hashPasswordLegacy, decryptFile } from '@/lib/security-and-crypto';
+import {
+  decryptNote,
+  hashPassword,
+  hashPasswordLegacy,
+  decryptFile,
+  decryptFileFromArrayBuffer,
+} from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
 import { formatBytes, formatTimeRemaining } from '@/lib/utils';
 import BurnAnimation from '@/components/BurnAnimation';
@@ -57,11 +63,14 @@ export default function ViewNotePage() {
   const [decryptedContent, setDecryptedContent] = useState<string>('');
   const [isCodeMode, setIsCodeMode] = useState(false);
   const [attachedFile, setAttachedFile] = useState<{
+    storage?: 'supabase' | 'inline';
     name: string;
     type: string;
     size: number;
-    data: string;
+    data?: string;
   } | null>(null);
+  const [isDownloadingFile, setIsDownloadingFile] = useState(false);
+  const [fileBurnedInStorage, setFileBurnedInStorage] = useState(false);
 
   const [copied, setCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -71,6 +80,7 @@ export default function ViewNotePage() {
 
   const hasCheckedRef = useRef(false);
   const activeKeyRef = useRef<string | null>(null);
+  const fileAccessRef = useRef<{ token: string; isFinalView: boolean; burned: boolean } | null>(null);
 
   const wipeEphemeralStorage = useCallback(() => {
     try {
@@ -85,13 +95,34 @@ export default function ViewNotePage() {
     }
   }, [noteId]);
 
-  // Auto-clear sessionStorage when closing tab / hiding page
+  const burnStorageFileIfFinal = useCallback((useBeacon: boolean = false) => {
+    const access = fileAccessRef.current;
+    if (!access || !access.isFinalView || access.burned) return;
+    access.burned = true;
+    setFileBurnedInStorage(true);
+    const payload = JSON.stringify({ token: access.token });
+    if (useBeacon && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      try {
+        navigator.sendBeacon('/api/files/burn', new Blob([payload], { type: 'text/plain' }));
+        return;
+      } catch {}
+    }
+    fetch('/api/files/burn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  }, []);
+
+  // Auto-clear sessionStorage AND burn Storage blob when closing tab / hiding page
   useEffect(() => {
     if (!noteId) return;
     const handleTabClose = () => {
       try {
         sessionStorage.removeItem(`burnnote_key_${noteId}`);
       } catch {}
+      burnStorageFileIfFinal(true);
     };
     window.addEventListener('beforeunload', handleTabClose);
     window.addEventListener('pagehide', handleTabClose);
@@ -100,7 +131,7 @@ export default function ViewNotePage() {
       window.removeEventListener('pagehide', handleTabClose);
       handleTabClose();
     };
-  }, [noteId]);
+  }, [noteId, burnStorageFileIfFinal]);
 
   useEffect(() => {
     if (!noteId) return;
@@ -156,21 +187,23 @@ export default function ViewNotePage() {
     checkStatus();
   }, [noteId]);
 
-  // Astrix Ash Dissolution burn sequence -> /burned
+  // Astrix Ash Dissolution burn sequence -> /burned (also immediately burns Storage blob)
   const triggerBurnSequence = useCallback(() => {
     if (isBurningAnimation) return;
+    burnStorageFileIfFinal(false);
     setIsBurningAnimation(true);
     setTimeout(() => {
       setDecryptedContent('');
       setAttachedFile(null);
       setEncryptionKey(null);
       activeKeyRef.current = null;
+      fileAccessRef.current = null;
       wipeEphemeralStorage();
       setIsBurningAnimation(false);
       setStage('BURNED');
       router.replace('/burned');
     }, 750);
-  }, [isBurningAnimation, router, wipeEphemeralStorage]);
+  }, [isBurningAnimation, router, wipeEphemeralStorage, burnStorageFileIfFinal]);
 
   // Screen burn countdown timer after reading
   useEffect(() => {
@@ -251,6 +284,14 @@ export default function ViewNotePage() {
         throw new Error('Ciphertext payload missing.');
       }
 
+      if ((result as any).fileDownloadToken) {
+        fileAccessRef.current = {
+          token: (result as any).fileDownloadToken,
+          isFinalView: Boolean((result as any).isFinalView ?? true),
+          burned: false,
+        };
+      }
+
       const rawDecrypted = await decryptNote(result.ciphertext, activeKey);
 
       try {
@@ -260,8 +301,18 @@ export default function ViewNotePage() {
           if (parsed.isCodeSnippet) {
             setIsCodeMode(true);
           }
-          if (parsed.file) {
-            setAttachedFile(parsed.file);
+          if (parsed.fileMeta && parsed.fileMeta.storage === 'supabase') {
+            setAttachedFile({
+              storage: 'supabase',
+              name: parsed.fileMeta.name,
+              type: parsed.fileMeta.type,
+              size: parsed.fileMeta.size,
+            });
+          } else if (parsed.file) {
+            setAttachedFile({
+              storage: 'inline',
+              ...parsed.file,
+            });
           }
           if (typeof parsed.burnAfterReadTimer === 'number' && parsed.burnAfterReadTimer > 0) {
             setPostReadSeconds(parsed.burnAfterReadTimer);
@@ -312,28 +363,76 @@ export default function ViewNotePage() {
   };
 
   const handleDownloadFile = async () => {
-    if (!attachedFile) return;
+    if (!attachedFile || isDownloadingFile) return;
     const activeKey = encryptionKey || activeKeyRef.current;
+
+    setIsDownloadingFile(true);
     try {
       let blob: Blob;
-      if (activeKey) {
-        try {
-          blob = await decryptFile(attachedFile.data, activeKey, attachedFile.type);
-        } catch {
-          const binaryString = atob(attachedFile.data);
+
+      // Path A: Supabase Storage Signed Download URL (Pro 50MB / Enterprise 250MB)
+      if (attachedFile.storage === 'supabase') {
+        const access = fileAccessRef.current;
+        if (!access || access.burned) {
+          alert('Зашифрований файл уже знищено зі сховища.');
+          return;
+        }
+        if (!activeKey) {
+          alert(t.view.keyMissingTitle);
+          return;
+        }
+
+        // 1. Exchange HMAC consume token for 60s private Signed Download URL
+        const dlRes = await fetch('/api/files/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: access.token }),
+        });
+        const dlJson = await dlRes.json().catch(() => ({}));
+        if (!dlRes.ok || !dlJson.success || !dlJson.signedUrl) {
+          throw new Error(dlJson.error || 'Signed download URL unavailable.');
+        }
+
+        // 2. Fetch encrypted binary blob directly from Supabase Storage
+        const blobRes = await fetch(dlJson.signedUrl);
+        if (!blobRes.ok) {
+          throw new Error('Failed to fetch encrypted blob from Storage.');
+        }
+        const encryptedArrayBuffer = await blobRes.arrayBuffer();
+
+        // 3. Decrypt locally in browser via AES-256-GCM
+        blob = await decryptFileFromArrayBuffer(
+          encryptedArrayBuffer,
+          activeKey,
+          attachedFile.type
+        );
+
+        // 4. Immediately obliterate blob from Storage if this was the final view
+        if (access.isFinalView) {
+          burnStorageFileIfFinal(false);
+        }
+      } else {
+        // Path B: Legacy inline Base64 attachment (backwards compatibility)
+        const inlineData = attachedFile.data || '';
+        if (activeKey) {
+          try {
+            blob = await decryptFile(inlineData, activeKey, attachedFile.type);
+          } catch {
+            const binaryString = atob(inlineData);
+            const bytes = new Uint8Array(binaryString.length);
+            for (let i = 0; i < binaryString.length; i++) {
+              bytes[i] = binaryString.charCodeAt(i);
+            }
+            blob = new Blob([bytes], { type: attachedFile.type });
+          }
+        } else {
+          const binaryString = atob(inlineData);
           const bytes = new Uint8Array(binaryString.length);
           for (let i = 0; i < binaryString.length; i++) {
             bytes[i] = binaryString.charCodeAt(i);
           }
           blob = new Blob([bytes], { type: attachedFile.type });
         }
-      } else {
-        const binaryString = atob(attachedFile.data);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-        blob = new Blob([bytes], { type: attachedFile.type });
       }
 
       const sanitizedFileName = (attachedFile.name || 'decrypted-file')
@@ -350,6 +449,8 @@ export default function ViewNotePage() {
       URL.revokeObjectURL(url);
     } catch {
       alert(t.view.fileDownloadError);
+    } finally {
+      setIsDownloadingFile(false);
     }
   };
 
@@ -674,10 +775,17 @@ export default function ViewNotePage() {
 
               <button
                 onClick={handleDownloadFile}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg astrix-btn-primary font-mono text-xs transition-colors"
+                disabled={isDownloadingFile || (attachedFile.storage === 'supabase' && fileBurnedInStorage)}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg astrix-btn-primary font-mono text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>{t.view.saveFileBtn}</span>
+                <span>
+                  {isDownloadingFile
+                    ? 'Decrypting...'
+                    : attachedFile.storage === 'supabase' && fileBurnedInStorage
+                    ? 'Downloaded & Purged'
+                    : t.view.saveFileBtn}
+                </span>
               </button>
             </div>
           )}

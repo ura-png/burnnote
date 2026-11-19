@@ -13,6 +13,7 @@ import {
   consumeNoteSchema,
   authSchema,
   paymentSchema,
+  fileUploadUrlSchema,
 } from '@/lib/validations';
 
 // In-Memory fallback store for development when database is unreachable or using demo keys
@@ -22,11 +23,18 @@ import {
   verifyPasswordPbkdf2,
   ADMIN_SESSION_COOKIE,
   TERMS_COOKIE_NAME,
+  STORAGE_BUCKET,
+  isValidStorageFilePath,
   verifyAdminSession,
   signTermsToken,
   verifyTermsToken,
+  signFileUploadProof,
+  verifyFileUploadProof,
+  signFileAccessToken,
+  verifyFileAccessToken,
   type AdminSessionPayload,
 } from '@/lib/crypto-server';
+import { deleteStorageFile, cleanupExpiredNotesAndFiles } from '@/lib/storage-server';
 
 interface InMemNote {
   id: string;
@@ -352,6 +360,8 @@ export async function createBurnNoteAction(data: {
   clientIp?: string;
   filePath?: string | null;
   fileSizeBytes?: number | null;
+  preAllocatedNoteId?: string | null;
+  uploadProofToken?: string | null;
 }) {
   const ip = data.clientIp || getClientIp();
 
@@ -498,8 +508,8 @@ export async function createBurnNoteAction(data: {
       };
     }
   } else {
-    // Paid plan payload & file size checks (base64 overhead ~1.37x + text chars)
-    if (cleanData.fileSizeBytes && cleanData.fileSizeBytes > planLimits.maxFileSizeBytes) {
+    // Paid plan payload & file size checks (+64B allowance for BNF3 magic + IV + GCM tag)
+    if (cleanData.fileSizeBytes && cleanData.fileSizeBytes > planLimits.maxFileSizeBytes + 64) {
       const maxMb = Math.round(planLimits.maxFileSizeBytes / (1024 * 1024));
       return {
         success: false,
@@ -513,6 +523,39 @@ export async function createBurnNoteAction(data: {
         error: `Перевищено максимальний обсяг даних для тарифу ${activeTier}.`,
       };
     }
+  }
+
+  // Verify signed Storage upload proof when attaching a Supabase Storage blob (`notes/<noteId>/<randomId>.bin`)
+  let resolvedNoteId = nanoid(32);
+  let resolvedFilePath: string | null = cleanData.filePath || null;
+  let resolvedFileSizeBytes: number | null =
+    typeof cleanData.fileSizeBytes === 'number' && cleanData.fileSizeBytes > 0
+      ? cleanData.fileSizeBytes
+      : null;
+
+  if (cleanData.uploadProofToken) {
+    const proof = verifyFileUploadProof(cleanData.uploadProofToken);
+    if (!proof) {
+      return {
+        success: false,
+        error: 'Термін дії підпису завантаження файлу вичерпано або він недійсний. Спробуйте ще раз.',
+      };
+    }
+    if (cleanData.filePath && cleanData.filePath !== proof.filePath) {
+      return { success: false, error: 'Невідповідність шляху завантаженого файлу.' };
+    }
+    if (cleanData.preAllocatedNoteId && cleanData.preAllocatedNoteId !== proof.noteId) {
+      return { success: false, error: 'Невідповідність ідентифікатора нотатки для файлу.' };
+    }
+    resolvedNoteId = proof.noteId;
+    resolvedFilePath = proof.filePath;
+    resolvedFileSizeBytes = proof.fileSizeBytes;
+  } else if (resolvedFilePath && resolvedFilePath.startsWith('notes/')) {
+    // Reject forged storage paths without server-signed upload proof
+    return {
+      success: false,
+      error: 'Заборонено вказувати шлях у сховищі без валідного підпису завантаження.',
+    };
   }
 
   // Credit Deduction for Free Logged-in Users
@@ -533,7 +576,7 @@ export async function createBurnNoteAction(data: {
     } catch {}
   }
 
-  const noteId = nanoid(32);
+  const noteId = resolvedNoteId;
   const effectiveViews = resolvedMaxViews;
   const effectiveHours = cleanData.expiresInHours;
   const expiresAt = new Date(Date.now() + effectiveHours * 60 * 60 * 1000).toISOString();
@@ -547,10 +590,10 @@ export async function createBurnNoteAction(data: {
         max_views: effectiveViews,
         expires_at: expiresAt,
         password_hash: cleanData.passwordHash || null,
-        file_path: cleanData.filePath || null,
+        file_path: resolvedFilePath,
       };
-      if (typeof cleanData.fileSizeBytes === 'number' && cleanData.fileSizeBytes > 0) {
-        insertPayload.file_size_bytes = cleanData.fileSizeBytes;
+      if (resolvedFileSizeBytes !== null) {
+        insertPayload.file_size_bytes = resolvedFileSizeBytes;
       }
 
       let { error } = await supabaseAdmin.from('notes').insert(insertPayload);
@@ -670,6 +713,9 @@ export async function getNoteMetadataAction(noteId: string) {
 
     if (new Date(note.expires_at) < new Date()) {
       await supabaseAdmin.from('notes').delete().eq('id', noteId);
+      if (isValidStorageFilePath(note.file_path)) {
+        await deleteStorageFile(note.file_path);
+      }
       return { exists: false, error: 'Термін дії нотатки вичерпано.' };
     }
 
@@ -904,6 +950,9 @@ export async function consumeNoteAction(
 
       if (new Date(note.expires_at) < new Date()) {
         await supabaseAdmin.from('notes').delete().eq('id', noteId);
+        if (isValidStorageFilePath(note.file_path)) {
+          await deleteStorageFile(note.file_path);
+        }
         return { success: false, message: 'Термін дії нотатки вичерпано.' };
       }
 
@@ -914,32 +963,50 @@ export async function consumeNoteAction(
         await supabaseAdmin.from('notes').update({ views_count: note.views_count + 1 }).eq('id', noteId);
       }
 
+      const fileDownloadToken = isValidStorageFilePath(note.file_path)
+        ? signFileAccessToken({ noteId, filePath: note.file_path, isFinalView: willBurn })
+        : undefined;
+
       return {
         success: true,
         ciphertext: note.ciphertext,
         filePath: note.file_path,
         passwordHash: note.password_hash,
         status: willBurn ? 'BURNED' : 'READ',
+        isFinalView: willBurn,
+        fileDownloadToken,
         viewsRemaining: Math.max(0, note.max_views - (note.views_count + 1)),
       };
     }
 
     const result = data[0];
 
-    // New atomic RPC format (migration_stage2.sql): out_status / out_ciphertext
+    // New atomic RPC format (migration_stage2/stage5): out_status / out_ciphertext / out_file_path
     if ('out_status' in result) {
       if (result.out_status === 'NOT_FOUND') {
         return { success: false, message: 'Нотатку не знайдено або вже знищено.' };
       }
       if (result.out_status === 'EXPIRED') {
+        // Immediately delete expired blob from private bucket `burnnote-files`
+        if (isValidStorageFilePath(result.out_file_path)) {
+          await deleteStorageFile(result.out_file_path);
+        }
         return { success: false, message: 'Термін дії нотатки вичерпано.' };
       }
+
+      const isFinalView = result.out_status === 'BURNED';
+      const fileDownloadToken = isValidStorageFilePath(result.out_file_path)
+        ? signFileAccessToken({ noteId, filePath: result.out_file_path, isFinalView })
+        : undefined;
+
       return {
         success: true,
         ciphertext: result.out_ciphertext,
         filePath: result.out_file_path,
         passwordHash: result.out_password_hash,
         status: result.out_status as 'BURNED' | 'READ',
+        isFinalView,
+        fileDownloadToken,
         viewsRemaining: Math.max(0, (result.out_max_views ?? 1) - (result.out_views_count ?? 1)),
       };
     }
@@ -2043,4 +2110,315 @@ export async function claimDailyCreditsAction(): Promise<{
   });
 
   return { success: true, credits: newCredits, message: 'Вам нараховано +25 Burn-кредитів!' };
+}
+
+// ==============================================================================
+// Stage 5 — Supabase Storage Encrypted File Actions (50 MB Pro / 250 MB Ent)
+// ==============================================================================
+
+/**
+ * Generate a short-lived Signed Upload URL for private bucket `burnnote-files`.
+ * Strictly enforces:
+ * - IP Blocklist
+ * - Server-side Terms Gate
+ * - Active paid plan: FREE forbidden, PRO <= 50 MB, ENTERPRISE <= 250 MB
+ * - Tiered Upstash Rate Limit
+ * - Isolated path `notes/<noteId>/<randomId>.bin` + HMAC uploadProofToken
+ */
+export async function createSignedFileUploadUrlAction(input: {
+  fileSizeBytes: number;
+  clientIp?: string;
+}): Promise<{
+  success: boolean;
+  status?: number;
+  noteId?: string;
+  filePath?: string;
+  signedUrl?: string;
+  token?: string;
+  uploadProofToken?: string;
+  termsRequired?: boolean;
+  rateLimited?: boolean;
+  error?: string;
+}> {
+  const ip = input.clientIp || getClientIp();
+
+  // 1. IP Blocklist check
+  if (await isIpBlocked(ip)) {
+    return {
+      success: false,
+      status: 403,
+      error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403 Blocked).',
+    };
+  }
+
+  // 2. Validate size payload
+  const parsed = fileUploadUrlSchema.safeParse({ fileSizeBytes: input.fileSizeBytes });
+  if (!parsed.success) {
+    return {
+      success: false,
+      status: 400,
+      error: parsed.error.issues.map((i) => i.message).join('; '),
+    };
+  }
+  const { fileSizeBytes } = parsed.data;
+
+  // 3. Verify User Session + Terms Gate
+  let userSession: UserSession | null = null;
+  let hasValidTermsCookie = false;
+  try {
+    const cookieStore = cookies();
+    const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (sessionToken) {
+      userSession = verifySessionPayload(sessionToken);
+    }
+    const termsToken = cookieStore.get(TERMS_COOKIE_NAME)?.value;
+    hasValidTermsCookie = verifyTermsToken(termsToken);
+  } catch {}
+
+  // Refresh latest plan from Supabase DB so expired/downgraded plans cannot bypass
+  if (userSession && isSupabaseConfigured()) {
+    try {
+      const { data: dbUser } = await supabaseAdmin
+        .from('users')
+        .select('plan, subscription_status, plan_expires_at, billing_cycle')
+        .eq('id', userSession.id)
+        .single();
+      if (dbUser) {
+        userSession = {
+          ...userSession,
+          plan: dbUser.plan as PlanType,
+          subscriptionStatus: dbUser.subscription_status,
+          planExpiresAt: dbUser.plan_expires_at,
+          billingCycle: (dbUser.billing_cycle || 'MONTHLY') as BillingCycle,
+        };
+      }
+    } catch {}
+  }
+
+  if (!hasValidTermsCookie && !userSession) {
+    return {
+      success: false,
+      status: 403,
+      termsRequired: true,
+      error: 'Необхідно підтвердити Умови використання (Terms Gate) перед завантаженням файлів.',
+    };
+  }
+
+  // 4. Enforce plan tier (FREE forbidden, PRO max 50 MB, ENTERPRISE max 250 MB)
+  const activeTier: PlanType = isPlanActive(userSession) && userSession ? userSession.plan : 'FREE';
+  const planLimits = PLAN_LIMITS[activeTier];
+
+  if (activeTier === 'FREE' || planLimits.maxFileSizeBytes <= 0) {
+    return {
+      success: false,
+      status: 403,
+      error: 'Завантаження зашифрованих файлів заборонено для тарифу FREE. Оновіться до PRO (50 МБ) або ENTERPRISE (250 МБ).',
+    };
+  }
+
+  // Allow +64B for BNF3 binary magic (4B) + IV (12B) + AES-GCM auth tag (16B)
+  if (fileSizeBytes > planLimits.maxFileSizeBytes + 64) {
+    const maxMb = Math.round(planLimits.maxFileSizeBytes / (1024 * 1024));
+    return {
+      success: false,
+      status: 413,
+      error: `Файл перевищує ліміт вашого тарифу ${activeTier} (макс. ${maxMb} МБ).`,
+    };
+  }
+
+  // 5. Tiered Upstash Rate Limit
+  const rlIdentifier = `upload:${userSession?.id || ip}`;
+  const activeLimiter =
+    activeTier === 'ENTERPRISE' ? createEnterpriseRatelimit : createProRatelimit;
+  const fallbackLimit = activeTier === 'ENTERPRISE' ? 180 : 60;
+
+  let isAllowed = true;
+  if (activeLimiter) {
+    try {
+      const { success } = await activeLimiter.limit(rlIdentifier);
+      isAllowed = success;
+    } catch {
+      isAllowed = checkFallbackRateLimit(rlIdentifier, fallbackLimit);
+    }
+  } else {
+    isAllowed = checkFallbackRateLimit(rlIdentifier, fallbackLimit);
+  }
+
+  if (!isAllowed) {
+    return {
+      success: false,
+      status: 429,
+      rateLimited: true,
+      error: 'Забагато запитів на завантаження файлів. Зачекайте 1 хвилину (429).',
+    };
+  }
+
+  if (!isSupabaseConfigured()) {
+    return {
+      success: false,
+      status: 503,
+      error: 'Supabase Storage не налаштовано на сервері.',
+    };
+  }
+
+  // 6. Allocate strict storage path: notes/<noteId>/<randomId>.bin
+  const noteId = nanoid(32);
+  const randomId = nanoid(16);
+  const filePath = `notes/${noteId}/${randomId}.bin`;
+
+  const { data, error } = await supabaseAdmin.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUploadUrl(filePath);
+
+  if (error || !data?.signedUrl) {
+    return {
+      success: false,
+      status: 500,
+      error:
+        'Не вдалося створити Signed Upload URL (переконайтеся, що виконано docs/migration_stage5_storage.sql): ' +
+        (error?.message || 'Storage error'),
+    };
+  }
+
+  const uploadProofToken = signFileUploadProof({
+    noteId,
+    filePath,
+    fileSizeBytes,
+  });
+
+  return {
+    success: true,
+    status: 200,
+    noteId,
+    filePath,
+    signedUrl: data.signedUrl,
+    token: data.token,
+    uploadProofToken,
+  };
+}
+
+/**
+ * Generate a short-lived (60s) Signed Download URL for an encrypted blob in `burnnote-files`.
+ * Requires a valid HMAC-signed fileDownloadToken issued ONLY after successful consume_note.
+ */
+export async function getSignedFileDownloadUrlAction(
+  accessToken: string,
+  clientIp?: string
+): Promise<{
+  success: boolean;
+  status?: number;
+  signedUrl?: string;
+  expiresInSeconds?: number;
+  error?: string;
+}> {
+  const ip = clientIp || getClientIp();
+
+  if (await isIpBlocked(ip)) {
+    return { success: false, status: 403, error: 'IP заблоковано системою безпеки (403).' };
+  }
+
+  // Enforce Consume IP rate limit (20/min)
+  let allowed = true;
+  if (consumeIpRatelimit) {
+    try {
+      const { success } = await consumeIpRatelimit.limit(`file_dl:${ip}`);
+      allowed = success;
+    } catch {
+      allowed = checkFallbackRateLimit(`file_dl:${ip}`, 20);
+    }
+  } else {
+    allowed = checkFallbackRateLimit(`file_dl:${ip}`, 20);
+  }
+  if (!allowed) {
+    return { success: false, status: 429, error: 'Забагато запитів на завантаження файлу (429).' };
+  }
+
+  const verified = verifyFileAccessToken(accessToken);
+  if (!verified) {
+    return {
+      success: false,
+      status: 401,
+      error: 'Токен доступу до файлу недійсний або термін його дії вичерпано.',
+    };
+  }
+
+  if (!isSupabaseConfigured()) {
+    return { success: false, status: 503, error: 'Supabase Storage недоступний.' };
+  }
+
+  const expiresInSeconds = 60;
+  const { data, error } = await supabaseAdmin.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUrl(verified.filePath, expiresInSeconds);
+
+  if (error || !data?.signedUrl) {
+    return {
+      success: false,
+      status: 404,
+      error: 'Зашифрований файл уже знищено або не знайдено у сховищі.',
+    };
+  }
+
+  return {
+    success: true,
+    status: 200,
+    signedUrl: data.signedUrl,
+    expiresInSeconds,
+  };
+}
+
+/**
+ * Immediately obliterate a burned note's encrypted blob from private bucket `burnnote-files`.
+ * Only permitted when the HMAC token proves consume_note completed the final view (`isFinalView === true`).
+ */
+export async function burnStorageFileAction(
+  accessToken: string
+): Promise<{ success: boolean; deleted?: boolean; error?: string }> {
+  const verified = verifyFileAccessToken(accessToken);
+  if (!verified) {
+    return { success: false, error: 'Недійсний токен знищення файлу.' };
+  }
+  if (!verified.isFinalView) {
+    // Multi-view note still has remaining views — do not delete blob yet
+    return { success: true, deleted: false };
+  }
+
+  const deleted = await deleteStorageFile(verified.filePath);
+  if (deleted && isSupabaseConfigured()) {
+    supabaseAdmin
+      .from('security_logs')
+      .insert({
+        ip_address: getClientIp(),
+        action: 'STORAGE_FILE_BURNED',
+        details: `Зашифрований файл [${verified.noteId.slice(0, 8)}...] остаточно видалено з bucket ${STORAGE_BUCKET}.`,
+      })
+      .then(() => {}, () => {});
+  }
+
+  return { success: true, deleted };
+}
+
+/**
+ * Admin Action: Purge all expired notes & orphaned blobs in `burnnote-files` (audited in admin_audit_logs)
+ */
+export async function adminCleanupExpiredAction(): Promise<{
+  success: boolean;
+  purgedNotes?: number;
+  deletedExpiredFiles?: number;
+  deletedOrphanFiles?: number;
+  error?: string;
+}> {
+  const adminSession = getAdminSession();
+  if (!adminSession) {
+    return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+
+  const result = await cleanupExpiredNotesAndFiles();
+  await recordAdminAuditLog(
+    adminSession,
+    'ADMIN_STORAGE_CLEANUP',
+    `notes:${result.purgedNotes},expiredFiles:${result.deletedExpiredFiles},orphans:${result.deletedOrphanFiles}`
+  );
+
+  return { success: true, ...result };
 }

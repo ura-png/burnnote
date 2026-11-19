@@ -41,6 +41,7 @@ import {
   adminUpdateUserPlanAction,
   adminBlockIpAction,
   adminUnblockIpAction,
+  adminCleanupExpiredAction,
   type AdminTelemetry 
 } from '@/app/actions';
 import { type PlanType } from '@/lib/auth-and-subscription';
@@ -143,6 +144,19 @@ export default function SecurityTerminalClient() {
       await fetchTelemetry();
     } else {
       setAdminActionNotice(res.error || 'Failed to unblock IP.');
+    }
+  };
+
+  const handleCleanupStorage = async () => {
+    setAdminActionNotice(null);
+    const res = await adminCleanupExpiredAction();
+    if (res.success) {
+      setAdminActionNotice(
+        `Storage cleanup complete: ${res.purgedNotes || 0} expired notes, ${res.deletedExpiredFiles || 0} expired blobs, ${res.deletedOrphanFiles || 0} orphaned blobs removed.`
+      );
+      await fetchTelemetry();
+    } else {
+      setAdminActionNotice(res.error || 'Storage cleanup failed.');
     }
   };
 
@@ -780,7 +794,16 @@ export default function SecurityTerminalClient() {
                 </div>
                 <div className="flex items-center justify-between py-1">
                   <span className="text-zinc-400">Encrypted File Storage</span>
-                  <span className="text-cyan-400">{formatBytes(telemetry.totalFileBytes || 0)} • 2h Strict Admin TTL</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-cyan-400">{formatBytes(telemetry.totalFileBytes || 0)}</span>
+                    <button
+                      type="button"
+                      onClick={handleCleanupStorage}
+                      className="px-2 py-0.5 rounded bg-cyan-950/60 hover:bg-cyan-900/60 border border-cyan-500/30 text-cyan-300 text-[10px] font-mono transition-colors"
+                    >
+                      Purge Expired
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

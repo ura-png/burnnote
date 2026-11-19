@@ -3,6 +3,15 @@ import crypto from 'crypto';
 export const ADMIN_SESSION_COOKIE = 'burnnote_admin_session';
 export const TERMS_COOKIE_NAME = 'burnnote_terms_accepted';
 export const ADMIN_SESSION_TTL_SECONDS = 2 * 60 * 60; // 2 hours (Spec 5.1)
+export const STORAGE_BUCKET = 'burnnote-files';
+
+const STORAGE_FILE_PATH_REGEX = /^notes\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{8,64}\.bin$/;
+
+export function isValidStorageFilePath(filePath: string | null | undefined): filePath is string {
+  if (!filePath || typeof filePath !== 'string') return false;
+  if (filePath.includes('..') || filePath.includes('\\')) return false;
+  return STORAGE_FILE_PATH_REGEX.test(filePath);
+}
 
 function getSigningSecret(): string {
   return (process.env.ADMIN_SECRET_KEY || 'burnnote_secure_session_secret_key_9918').trim();
@@ -193,4 +202,104 @@ export function verifyTotpCode(secretBase32: string, code: string): boolean {
     return false;
   }
   return false;
+}
+
+export interface FileUploadProofPayload {
+  noteId: string;
+  filePath: string;
+  fileSizeBytes: number;
+  exp: number;
+}
+
+/**
+ * Sign a short-lived (10 min) upload proof binding a pre-allocated noteId + storage path
+ */
+export function signFileUploadProof(input: {
+  noteId: string;
+  filePath: string;
+  fileSizeBytes: number;
+}): string {
+  const payload: FileUploadProofPayload = {
+    ...input,
+    exp: Date.now() + 10 * 60 * 1000,
+  };
+  const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', `upload:${getSigningSecret()}`)
+    .update(b64)
+    .digest('hex');
+  return `${b64}.${sig}`;
+}
+
+/**
+ * Verify upload proof token (constant-time HMAC + path format + expiry)
+ */
+export function verifyFileUploadProof(token: string | null | undefined): FileUploadProofPayload | null {
+  if (!token) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [b64, sig] = parts;
+    const expected = crypto
+      .createHmac('sha256', `upload:${getSigningSecret()}`)
+      .update(b64)
+      .digest('hex');
+    if (!safeTimingCompare(expected, sig)) return null;
+    const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as FileUploadProofPayload;
+    if (!parsed.exp || Date.now() > parsed.exp) return null;
+    if (!isValidStorageFilePath(parsed.filePath)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export interface FileAccessTokenPayload {
+  noteId: string;
+  filePath: string;
+  isFinalView: boolean;
+  exp: number;
+}
+
+/**
+ * Sign a short-lived (3 min) file access token issued ONLY after successful consume_note
+ */
+export function signFileAccessToken(input: {
+  noteId: string;
+  filePath: string;
+  isFinalView: boolean;
+}): string {
+  const payload: FileAccessTokenPayload = {
+    ...input,
+    exp: Date.now() + 3 * 60 * 1000,
+  };
+  const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', `file_access:${getSigningSecret()}`)
+    .update(b64)
+    .digest('hex');
+  return `${b64}.${sig}`;
+}
+
+/**
+ * Verify a file access token (used for Signed Download URL & Burn endpoints)
+ */
+export function verifyFileAccessToken(token: string | null | undefined): FileAccessTokenPayload | null {
+  if (!token) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [b64, sig] = parts;
+    const expected = crypto
+      .createHmac('sha256', `file_access:${getSigningSecret()}`)
+      .update(b64)
+      .digest('hex');
+    if (!safeTimingCompare(expected, sig)) return null;
+    const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as FileAccessTokenPayload;
+    if (!parsed.exp || Date.now() > parsed.exp) return null;
+    if (!isValidStorageFilePath(parsed.filePath)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }

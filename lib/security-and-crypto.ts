@@ -309,7 +309,106 @@ export async function hashPasswordLegacy(password: string): Promise<string> {
 }
 
 /**
- * Encrypt a file (up to 50MB) client-side with AES-256-GCM
+ * Binary magic header for v3 Supabase Storage encrypted file blobs: "BNF3" (4 bytes)
+ * Binary format: [4B "BNF3"][12B random IV][AES-256-GCM ciphertext + 16B auth tag]
+ * Zero Base64 overhead — supports files up to 250 MB directly via Signed Upload URLs.
+ */
+const BNF3_MAGIC = new Uint8Array([0x42, 0x4e, 0x46, 0x33]); // "BNF3"
+
+/**
+ * Encrypt a file (up to 250 MB) client-side with AES-256-GCM into a raw binary Blob.
+ * The key stays strictly inside #key=... in the browser and never touches the server.
+ */
+export async function encryptFileToBlob(
+  file: File,
+  encryptionKeyBase64: string
+): Promise<{
+  encryptedBlob: Blob;
+  encryptedSizeBytes: number;
+  fileName: string;
+  fileType: string;
+  fileSize: number;
+}> {
+  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
+    throw new Error("Web Crypto API is only available in browser environments.");
+  }
+
+  const fileBuffer = await file.arrayBuffer();
+  const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
+
+  const key = await window.crypto.subtle.importKey(
+    "raw",
+    rawKeyBytes as any,
+    { name: "AES-GCM" },
+    false,
+    ["encrypt"]
+  );
+
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const encryptedBuffer = await window.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: iv as any },
+    key,
+    fileBuffer as any
+  );
+
+  const encryptedBlob = new Blob([BNF3_MAGIC, iv, new Uint8Array(encryptedBuffer)], {
+    type: "application/octet-stream",
+  });
+
+  return {
+    encryptedBlob,
+    encryptedSizeBytes: encryptedBlob.size,
+    fileName: file.name,
+    fileType: file.type || "application/octet-stream",
+    fileSize: file.size,
+  };
+}
+
+/**
+ * Decrypt a binary encrypted ArrayBuffer downloaded from Supabase Storage Signed URL.
+ * Supports both BNF3 header ([4B "BNF3"][12B IV][cipher]) and raw ([12B IV][cipher]).
+ */
+export async function decryptFileFromArrayBuffer(
+  buffer: ArrayBuffer,
+  encryptionKeyBase64: string,
+  fileType: string
+): Promise<Blob> {
+  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
+    throw new Error("Web Crypto API is only available in browser environments.");
+  }
+
+  const bytes = new Uint8Array(buffer);
+  const hasBnf3Magic =
+    bytes.length > 16 &&
+    bytes[0] === BNF3_MAGIC[0] &&
+    bytes[1] === BNF3_MAGIC[1] &&
+    bytes[2] === BNF3_MAGIC[2] &&
+    bytes[3] === BNF3_MAGIC[3];
+
+  const offset = hasBnf3Magic ? 4 : 0;
+  const iv = bytes.slice(offset, offset + 12);
+  const cipherBytes = bytes.slice(offset + 12);
+
+  const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
+  const key = await window.crypto.subtle.importKey(
+    "raw",
+    rawKeyBytes as any,
+    { name: "AES-GCM" },
+    false,
+    ["decrypt"]
+  );
+
+  const decryptedBuffer = await window.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: iv as any },
+    key,
+    cipherBytes as any
+  );
+
+  return new Blob([decryptedBuffer], { type: fileType || "application/octet-stream" });
+}
+
+/**
+ * Legacy Base64 file encryption (kept for backwards compatibility with small inline files)
  */
 export async function encryptFile(
   file: File,

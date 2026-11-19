@@ -22,7 +22,7 @@ import {
   Check,
   Code2
 } from 'lucide-react';
-import { encryptNote, hashPassword, encryptFile, generateMasterKey, generateSecurePassword } from '@/lib/security-and-crypto';
+import { encryptNote, hashPassword, encryptFileToBlob, generateMasterKey, generateSecurePassword } from '@/lib/security-and-crypto';
 import { createBurnNoteAction } from '@/app/actions';
 import { formatBytes } from '@/lib/utils';
 import CreatedNoteModal from './CreatedNoteModal';
@@ -52,6 +52,7 @@ export default function CreateNoteForm() {
   // Status & states
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [encryptionStatus, setEncryptionStatus] = useState<string>('');
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Result state
@@ -212,8 +213,37 @@ export default function CreateNoteForm() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [content, selectedFile, isSubmitting, enablePassword, password, confirmPassword, expiresInHours, burnAfterReadSeconds, isCodeSnippet, maxViews]);
 
+  const uploadEncryptedBlobToSignedUrl = (
+    signedUrl: string,
+    blob: Blob,
+    onProgress: (pct: number) => void
+  ): Promise<void> => {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', signedUrl, true);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('x-upsert', 'false');
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress(100);
+          resolve();
+        } else {
+          reject(new Error(`Storage upload failed (HTTP ${xhr.status}).`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error uploading encrypted blob to Storage.'));
+      xhr.send(blob);
+    });
+  };
+
   const executeSubmit = async () => {
     setErrorMessage(null);
+    setUploadProgress(null);
 
     if (!content.trim() && !selectedFile) {
       setErrorMessage(t.form.emptyContentError);
@@ -245,37 +275,78 @@ export default function CreateNoteForm() {
       setIsSubmitting(true);
       setEncryptionStatus(t.form.statusGeneratingKey);
 
-      // 1. Generate a single master key for all note assets
+      // 1. Generate a single master key for all note assets (stays only in #key= fragment)
       const masterKey = await generateMasterKey();
 
-      let attachedFilePayload: {
+      let fileMetaPayload: {
+        storage: 'supabase';
         name: string;
         type: string;
         size: number;
-        data: string;
+        encryptedSize: number;
       } | null = null;
+      let storageNoteId: string | undefined = undefined;
+      let storageFilePath: string | undefined = undefined;
+      let storageFileSizeBytes: number | undefined = undefined;
+      let uploadProofToken: string | undefined = undefined;
 
       if (selectedFile) {
+        // 1A. Encrypt file locally as raw binary AES-256-GCM blob (zero Base64 bloat)
         setEncryptionStatus(t.form.statusEncryptingFile);
-        const encryptedFileResult = await encryptFile(selectedFile, masterKey);
-        attachedFilePayload = {
+        const encryptedFileResult = await encryptFileToBlob(selectedFile, masterKey);
+
+        // 1B. Request short-lived Signed Upload URL from server (enforces plan, Terms Gate, Upstash RL)
+        setEncryptionStatus('Authorizing encrypted Storage slot...');
+        const uploadRes = await fetch('/api/files/upload-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileSizeBytes: encryptedFileResult.encryptedSizeBytes }),
+        });
+        const uploadJson = await uploadRes.json().catch(() => ({}));
+
+        if (!uploadRes.ok || !uploadJson.success || !uploadJson.signedUrl) {
+          if (uploadJson.termsRequired) {
+            openTermsGate();
+          }
+          throw new Error(uploadJson.error || 'Failed to obtain encrypted Storage upload URL.');
+        }
+
+        // 1C. Upload encrypted binary blob DIRECTLY to Supabase Storage (bypasses Vercel 4.5MB limit)
+        setUploadProgress(0);
+        setEncryptionStatus('Uploading encrypted blob (0%)...');
+        await uploadEncryptedBlobToSignedUrl(
+          uploadJson.signedUrl,
+          encryptedFileResult.encryptedBlob,
+          (pct) => {
+            setUploadProgress(pct);
+            setEncryptionStatus(`Uploading encrypted blob (${pct}%)...`);
+          }
+        );
+
+        storageNoteId = uploadJson.noteId;
+        storageFilePath = uploadJson.filePath;
+        storageFileSizeBytes = encryptedFileResult.encryptedSizeBytes;
+        uploadProofToken = uploadJson.uploadProofToken;
+
+        fileMetaPayload = {
+          storage: 'supabase',
           name: encryptedFileResult.fileName,
           type: encryptedFileResult.fileType,
           size: encryptedFileResult.fileSize,
-          data: encryptedFileResult.encryptedBase64,
+          encryptedSize: encryptedFileResult.encryptedSizeBytes,
         };
       }
 
-      // 2. Build complete payload containing text, code mode, metadata, and encrypted file
+      // 2. Build lightweight payload (file binary is already in Storage; only encrypted metadata goes in DB)
       const payloadToEncrypt = {
         text: content,
         isCodeSnippet,
         timestamp: new Date().toISOString(),
         burnAfterReadTimer: burnAfterReadSeconds,
-        file: attachedFilePayload,
+        fileMeta: fileMetaPayload,
       };
 
-      // 3. Encrypt the entire payload ONCE with the unified master key
+      // 3. Encrypt the note JSON with the unified master key (v3:<iv>:<cipher>)
       const { ciphertext } = await encryptNote(JSON.stringify(payloadToEncrypt), masterKey);
 
       let passwordHash: string | undefined = undefined;
@@ -291,8 +362,10 @@ export default function CreateNoteForm() {
         maxViews: Number(maxViews),
         expiresInHours: Number(expiresInHours),
         passwordHash,
-        filePath: selectedFile ? selectedFile.name : undefined,
-        fileSizeBytes: selectedFile ? selectedFile.size : undefined,
+        filePath: storageFilePath,
+        fileSizeBytes: storageFileSizeBytes,
+        preAllocatedNoteId: storageNoteId,
+        uploadProofToken,
       });
 
       if (!response.success || !response.noteId) {
@@ -328,6 +401,7 @@ export default function CreateNoteForm() {
     } finally {
       setIsSubmitting(false);
       setEncryptionStatus('');
+      setUploadProgress(null);
     }
   };
 
@@ -571,24 +645,41 @@ export default function CreateNoteForm() {
             </div>
           </div>
         ) : (
-          <div className="flex items-center justify-between p-2.5 px-3.5 rounded-xl bg-[#0D0E15] border border-[#00F0FF]/30 text-xs font-mono">
-            <div className="flex items-center gap-2.5 overflow-hidden">
-              <Paperclip className="w-4 h-4 text-[#00F0FF] shrink-0" />
-              <span className="text-zinc-200 font-medium truncate max-w-[280px] sm:max-w-md">
-                {selectedFile.name}
-              </span>
-              <span className="text-[11px] text-zinc-500">
-                ({formatBytes(selectedFile.size)})
-              </span>
-            </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between p-2.5 px-3.5 rounded-xl bg-[#0D0E15] border border-[#00F0FF]/30 text-xs font-mono">
+              <div className="flex items-center gap-2.5 overflow-hidden">
+                <Paperclip className="w-4 h-4 text-[#00F0FF] shrink-0" />
+                <span className="text-zinc-200 font-medium truncate max-w-[280px] sm:max-w-md">
+                  {selectedFile.name}
+                </span>
+                <span className="text-[11px] text-zinc-500">
+                  ({formatBytes(selectedFile.size)}) • Direct Zero-Knowledge Storage
+                </span>
+              </div>
 
-            <button
-              type="button"
-              onClick={handleRemoveFile}
-              className="p-1 rounded text-zinc-400 hover:text-[#FF2E54] hover:bg-[#FF2E54]/10 transition-colors"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleRemoveFile}
+                className="p-1 rounded text-zinc-400 hover:text-[#FF2E54] hover:bg-[#FF2E54]/10 transition-colors disabled:opacity-40"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {uploadProgress !== null && (
+              <div className="space-y-1 font-mono">
+                <div className="flex items-center justify-between text-[10px] text-[#00F0FF]">
+                  <span>AES-256-GCM Binary Upload → Private Storage</span>
+                  <span>{uploadProgress}%</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#00F0FF] to-[#00FF87] transition-all duration-150"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

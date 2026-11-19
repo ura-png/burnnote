@@ -11,6 +11,8 @@ import { z } from 'zod';
 
 const PASSWORD_HASH_REGEX = /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$\d{5,7}\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
 
+const STORAGE_PATH_REGEX = /^notes\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{8,64}\.bin$/;
+
 // Note Creation Validation
 export const createNoteSchema = z.object({
   ciphertext: z
@@ -35,14 +37,36 @@ export const createNoteSchema = z.object({
     .nullable(),
   filePath: z
     .string()
-    .max(255, 'Filename is too long.')
-    .refine((val) => !val.includes('..') && !val.includes('/') && !val.includes('\\'), {
-      message: 'Filename contains forbidden path traversal characters.',
-    })
+    .max(255, 'Filename/path is too long.')
+    .refine(
+      (val) =>
+        STORAGE_PATH_REGEX.test(val) ||
+        (!val.includes('..') && !val.includes('/') && !val.includes('\\')),
+      {
+        message: 'File path contains forbidden path traversal characters.',
+      }
+    )
     .optional()
     .nullable(),
-  fileSizeBytes: z.number().int().min(0).max(262_144_000).optional().nullable(),
+  fileSizeBytes: z.number().int().min(0).max(262_200_000).optional().nullable(),
+  preAllocatedNoteId: z
+    .string()
+    .min(8)
+    .max(64)
+    .regex(/^[a-zA-Z0-9_-]+$/)
+    .optional()
+    .nullable(),
+  uploadProofToken: z.string().max(512).optional().nullable(),
   clientIp: z.string().max(45).optional(),
+});
+
+// Signed File Upload URL Request Validation
+export const fileUploadUrlSchema = z.object({
+  fileSizeBytes: z
+    .number()
+    .int()
+    .min(1, 'File size must be at least 1 byte.')
+    .max(262_200_000, 'File size exceeds maximum Enterprise limit (250 MB).'),
 });
 
 // Note Retrieval & Preview Check Validation

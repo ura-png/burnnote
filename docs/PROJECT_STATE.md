@@ -95,15 +95,33 @@
 
 ---
 
+## [2026-11-19 16:52] — Task: Stage 5 (Step 1) — Supabase Storage Encrypted File Attachments (50 MB Pro / 250 MB Enterprise)
+
+- **Змінені файли:** `docs/migration_stage5_storage.sql` (створено), `lib/crypto-server.ts`, `lib/storage-server.ts` (створено), `lib/validations.ts`, `lib/security-and-crypto.ts`, `app/actions.ts`, `app/api/files/upload-url/route.ts` (створено), `app/api/files/download/route.ts` (створено), `app/api/files/burn/route.ts` (створено), `app/api/cron/cleanup/route.ts` (створено), `components/CreateNoteForm.tsx`, `app/n/[id]/page.tsx`, `components/SecurityTerminalClient.tsx`, `vercel.json` (створено), `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Підготовлено SQL-міграцію `docs/migration_stage5_storage.sql`: приватний bucket `burnnote-files` (`public = false`, `250 MB`, `application/octet-stream`), RLS тільки для `service_role`, оновлена атомарна RPC `consume_note` (повертає `out_file_path` також при `EXPIRED` для миттєвого видалення), атомарна RPC `purge_expired_notes()`
+  - Реалізовано `POST /api/files/upload-url` (`createSignedFileUploadUrlAction`): перевірка IP blocklist, Terms Gate, активного тарифу (`FREE` → `403`, `PRO` ≤ `50 MB`, `ENTERPRISE` ≤ `250 MB`), Upstash rate limit; видає Signed Upload URL у шлях `notes/<noteId>/<randomId>.bin` + HMAC `uploadProofToken`
+  - Реалізовано `POST /api/files/download` (`getSignedFileDownloadUrlAction`): приймає лише HMAC-підписаний `fileDownloadToken` (видається виключно після успішного `consume_note`) і видає приватний 60-секундний Signed Download URL
+  - Реалізовано `POST /api/files/burn` (`burnStorageFileAction`): миттєво видаляє blob із `burnnote-files` після фінального завантаження, натискання «BURN & WIPE NOW», завершення таймера або закриття вкладки (`navigator.sendBeacon`)
+  - Переведено клієнтське шифрування файлів у бінарний формат `BNF3` (`[4B BNF3][12B IV][AES-256-GCM]`, 0% Base64 overhead) у `encryptFileToBlob` / `decryptFileFromArrayBuffer` із прямим завантаженням у Supabase Storage (обхід ліміту 4.5 MB на Vercel) та прогрес-баром `0–100%`
+  - Додано очищення прострочених нотаток і «сирітських» файлів (`lib/storage-server.ts`, `GET/POST /api/cron/cleanup`, `vercel.json` щоденний cron + кнопка `Purge Expired` в адмін-панелі з аудитом у `admin_audit_logs`)
+- **Поточний статус:** ✅ Build Success (`npm run build` — 15/15 маршрутів) — готово до виконання `docs/migration_stage5_storage.sql` у Supabase та локального `git push origin main`
+- **Наступні кроки:**
+  1. Виконати `docs/migration_stage5_storage.sql` у Supabase SQL Editor (створити приватний bucket `burnnote-files` та оновити RPC)
+  2. Виконати локальний `git push origin main` для деплою на Vercel
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |
 |-----------|--------|---------------|
-| Next.js | ✅ | 14.2.35 (`next build` PASS — 11 routes) |
-| Supabase | ✅ | Міграція `migration_stage2.sql` застосована і перевірена LIVE (`admin_audit_logs` + `notes` + атомарна RPC `consume_note` `FOR UPDATE`) |
-| Upstash Redis | ✅ | Tiered Rate Limits (15/60/180 create, 20 consume, 10 serial probe) + IP Blocklist |
+| Next.js | ✅ | 14.2.35 (`npm run build` PASS — 15 routes) |
+| Supabase DB & Storage | 🔄 | Stage 2 LIVE; виконати `docs/migration_stage5_storage.sql` для bucket `burnnote-files` + `purge_expired_notes()` |
+| Encrypted File Attachments | ✅ | Direct AES-256-GCM binary (`BNF3`) → Signed Upload/Download URLs (`PRO 50MB`, `ENT 250MB`), авто-видалення при Burn/Expire + Cron cleanup |
+| Upstash Redis | ✅ | Tiered Rate Limits (15/60/180 create/upload, 20 consume, 10 serial probe) + IP Blocklist |
 | Terms Gate | ✅ | Серверна перевірка через підписаний HttpOnly cookie `burnnote_terms_accepted` |
-| Crypto Format | ✅ | AES-256-GCM `v3:<iv>:<cipher>` + PBKDF2-SHA256 `600,000` iter + per-note salt |
+| Crypto Format | ✅ | AES-256-GCM `v3:<iv>:<cipher>` + `BNF3` binary blobs + PBKDF2-SHA256 `600,000` iter + per-note salt |
 | Plan Limits | ✅ | FREE (2k / 0MB / 24h / 1v), PRO (100k / 50MB / 24h / 1-5v), ENT (500k / 250MB / 72h / 1-20v) |
 | Admin Security | ✅ | `/admin` видалено; `/security/gate` + `/api/admin/auth` (2h HttpOnly Strict, Role, TOTP MFA, IP Allowlist, Audit Logs) |
 | UI Astrix Redesign | ✅ | Завершено: `#090A0F`/`#0D0E15`, `#00FF87`/`#00F0FF`/`#FF2E54`, `/created`, `/burned`, Astrix Shield Gate, auto-clear clipboard 30s |
