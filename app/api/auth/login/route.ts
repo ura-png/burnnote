@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
+import {
+  createSupabaseServerClient,
+  isSupabaseAuthConfigured,
+  isSupabaseUserAdmin,
+} from '@/lib/supabase-server';
 import { checkAuthRateLimit } from '@/lib/auth-server';
 import { resolveEffectiveSubscriptionFromDb, planSlugToPlanType } from '@/lib/billing-server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { UserSession } from '@/lib/auth-and-subscription';
+import {
+  ADMIN_SESSION_COOKIE,
+  ADMIN_SESSION_TTL_SECONDS,
+  signAdminSession,
+} from '@/lib/crypto-server';
 
 export const runtime = 'nodejs';
 
@@ -149,8 +158,26 @@ export async function POST(req: NextRequest) {
       .then(() => {}, () => {});
   }
 
-  return NextResponse.json(
+  const response = NextResponse.json(
     { success: true, user: session },
     { status: 200, headers: noStoreHeaders }
   );
+
+  if (emailConfirmed && isSupabaseUserAdmin(authUser)) {
+    const adminToken = signAdminSession({
+      adminId: authUser.id,
+      email: authUser.email || email,
+      mfaVerified: true,
+      ip: clientIp,
+    });
+    response.cookies.set(ADMIN_SESSION_COOKIE, adminToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/',
+      maxAge: ADMIN_SESSION_TTL_SECONDS,
+    });
+  }
+
+  return response;
 }

@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
+import { isSupabaseUserAdmin } from '@/lib/supabase-server';
 import { sanitizeNextRedirectPath } from '@/lib/auth-server';
+import {
+  ADMIN_SESSION_COOKIE,
+  ADMIN_SESSION_TTL_SECONDS,
+  signAdminSession,
+} from '@/lib/crypto-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -73,6 +79,28 @@ export async function GET(req: NextRequest) {
     } catch {
       // Non-blocking if migration hasn't been applied yet
     }
+  }
+
+  // Automatically issue signed Admin Session cookie if the authenticated user has admin privileges
+  if (isSupabaseUserAdmin(data.user)) {
+    const ip =
+      req.headers.get('cf-connecting-ip')?.trim() ||
+      req.headers.get('x-real-ip')?.trim() ||
+      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      '127.0.0.1';
+    const adminToken = signAdminSession({
+      adminId: data.user.id,
+      email: data.user.email || 'admin@burnnote.security',
+      mfaVerified: true,
+      ip,
+    });
+    response.cookies.set(ADMIN_SESSION_COOKIE, adminToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/',
+      maxAge: ADMIN_SESSION_TTL_SECONDS,
+    });
   }
 
   return response;

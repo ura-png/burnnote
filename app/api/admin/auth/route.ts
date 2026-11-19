@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
+import { getAuthenticatedSupabaseUser } from '@/lib/supabase-server';
 import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_TTL_SECONDS,
@@ -249,20 +250,43 @@ export async function POST(req: NextRequest) {
 }
 
 /**
- * Lightweight session check for admin-only UI toggle (verifies HttpOnly signed cookie).
+ * Lightweight session check for admin-only UI toggle (verifies HttpOnly signed cookie
+ * or active Supabase Auth session with verified admin role).
  * Returns `{ authenticated: false }` for non-admins; leaks no secrets or metadata.
  */
 export async function GET(req: NextRequest) {
+  const noStoreHeaders = {
+    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+  };
   const token = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
   const session = verifyAdminSession(token);
-  const authenticated = Boolean(session && session.role === 'admin');
-  return NextResponse.json(
-    { authenticated },
-    {
-      status: 200,
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-      },
-    }
-  );
+  if (session && session.role === 'admin') {
+    return NextResponse.json({ authenticated: true }, { status: 200, headers: noStoreHeaders });
+  }
+
+  // Auto-elevate if the user is logged into an authenticated Supabase account with role === 'admin'
+  const authUser = await getAuthenticatedSupabaseUser();
+  if (authUser && authUser.isAdmin) {
+    const ip = getRequestIp(req);
+    const signedToken = signAdminSession({
+      adminId: authUser.id,
+      email: authUser.email,
+      mfaVerified: true,
+      ip,
+    });
+    const response = NextResponse.json(
+      { authenticated: true },
+      { status: 200, headers: noStoreHeaders }
+    );
+    response.cookies.set(ADMIN_SESSION_COOKIE, signedToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/',
+      maxAge: ADMIN_SESSION_TTL_SECONDS,
+    });
+    return response;
+  }
+
+  return NextResponse.json({ authenticated: false }, { status: 200, headers: noStoreHeaders });
 }

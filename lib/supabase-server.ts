@@ -6,7 +6,23 @@ export interface AuthenticatedSupabaseUser {
   email: string;
   emailConfirmed: boolean;
   authProvider: string;
+  isAdmin: boolean;
   createdAt: string | null;
+}
+
+export function isSupabaseUserAdmin(user: {
+  email?: string | null;
+  app_metadata?: Record<string, any> | null;
+}): boolean {
+  if (!user) return false;
+  if (user.app_metadata?.role === 'admin') return true;
+  const email = (user.email || '').trim().toLowerCase();
+  if (!email) return false;
+  const allowedEmails = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return allowedEmails.includes(email);
 }
 
 function isValidHttpUrl(value: string): boolean {
@@ -96,6 +112,7 @@ export async function getAuthenticatedSupabaseUser(): Promise<AuthenticatedSupab
       email: user.email || '',
       emailConfirmed,
       authProvider: provider,
+      isAdmin: emailConfirmed && isSupabaseUserAdmin(user),
       createdAt: user.created_at || null,
     };
   } catch {

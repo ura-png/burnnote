@@ -40,7 +40,7 @@ export default function Navbar() {
     return () => {
       active = false;
     };
-  }, [pathname]);
+  }, [pathname, user?.id]);
 
   const isOnAdminPage = pathname?.startsWith('/security');
 

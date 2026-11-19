@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
-import { USER_SESSION_COOKIE } from '@/lib/crypto-server';
+import { ADMIN_SESSION_COOKIE, USER_SESSION_COOKIE } from '@/lib/crypto-server';
 
 export const runtime = 'nodejs';
 
@@ -22,5 +22,6 @@ export async function POST() {
     }
   );
   response.cookies.delete(USER_SESSION_COOKIE);
+  response.cookies.delete(ADMIN_SESSION_COOKIE);
   return response;
 }

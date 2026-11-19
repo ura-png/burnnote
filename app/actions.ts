@@ -969,9 +969,10 @@ export async function consumeNoteAction(
 }
 
 /**
- * Hardened Admin Authorization Guard (verifies signed 2h HttpOnly session with role === 'admin')
+ * Hardened Admin Authorization Guard (verifies signed 2h HttpOnly session
+ * OR active Supabase Auth session with verified server-side role === 'admin')
  */
-function getAdminSession(): AdminSessionPayload | null {
+async function getAdminSession(): Promise<AdminSessionPayload | null> {
   try {
     const cookieStore = cookies();
     const sessionToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
@@ -979,14 +980,29 @@ function getAdminSession(): AdminSessionPayload | null {
     if (verified && verified.role === 'admin') {
       return verified;
     }
-    return null;
-  } catch {
-    return null;
-  }
+  } catch {}
+
+  try {
+    const authUser = await getAuthenticatedSupabaseUser();
+    if (authUser && authUser.isAdmin) {
+      const now = Date.now();
+      return {
+        adminId: authUser.id,
+        email: authUser.email,
+        role: 'admin',
+        mfaVerified: true,
+        ip: getClientIp(),
+        iat: now,
+        exp: now + 2 * 60 * 60 * 1000,
+      };
+    }
+  } catch {}
+
+  return null;
 }
 
-function isUserAdmin(): boolean {
-  return getAdminSession() !== null;
+async function isUserAdmin(): Promise<boolean> {
+  return (await getAdminSession()) !== null;
 }
 
 /**
@@ -1027,7 +1043,7 @@ async function recordAdminAuditLog(
  */
 export async function logoutAdminAction() {
   try {
-    const adminSession = getAdminSession();
+    const adminSession = await getAdminSession();
     if (adminSession) {
       await recordAdminAuditLog(adminSession, 'ADMIN_LOGOUT', adminSession.email);
     }
@@ -1048,7 +1064,7 @@ export async function adminUpdateUserPlanAction(input: {
   plan: PlanType;
   billingCycle?: BillingCycle;
 }): Promise<{ success: boolean; error?: string }> {
-  const adminSession = getAdminSession();
+  const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
@@ -1113,7 +1129,7 @@ export async function adminUpdateUserPlanAction(input: {
  * Admin Action: Block an abusive IP address for 24h (Spec 5.2 Abuse Prevention)
  */
 export async function adminBlockIpAction(targetIp: string): Promise<{ success: boolean; error?: string }> {
-  const adminSession = getAdminSession();
+  const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
@@ -1137,7 +1153,7 @@ export async function adminBlockIpAction(targetIp: string): Promise<{ success: b
  * Admin Action: Unblock a previously blocked IP address
  */
 export async function adminUnblockIpAction(targetIp: string): Promise<{ success: boolean; error?: string }> {
-  const adminSession = getAdminSession();
+  const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
@@ -1157,7 +1173,7 @@ export async function adminUnblockIpAction(targetIp: string): Promise<{ success:
  * Fetch initial logs for the /security dashboard (Admin Only)
  */
 export async function getRecentSecurityLogsAction() {
-  if (!isUserAdmin()) {
+  if (!(await isUserAdmin())) {
     return { success: false, logs: [], error: 'Доступ заборонено (403 Forbidden).' };
   }
 
@@ -1183,7 +1199,7 @@ export async function getRecentSecurityLogsAction() {
  * Trigger security telemetry test event from dashboard (Admin Only)
  */
 export async function createSecurityPingAction(actionType: string, details: string) {
-  if (!isUserAdmin()) {
+  if (!(await isUserAdmin())) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
 
@@ -1310,7 +1326,7 @@ export async function getAdminTelemetryAction(): Promise<{
   telemetry?: AdminTelemetry;
   error?: string;
 }> {
-  if (!isUserAdmin()) {
+  if (!(await isUserAdmin())) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
 
@@ -1615,6 +1631,7 @@ export async function logoutUserAction(): Promise<{ success: boolean }> {
     }
     const cookieStore = cookies();
     cookieStore.delete(USER_SESSION_COOKIE);
+    cookieStore.delete(ADMIN_SESSION_COOKIE);
     return { success: true };
   } catch {
     return { success: false };
@@ -1994,7 +2011,7 @@ export async function adminCleanupExpiredAction(): Promise<{
   deletedOrphanFiles?: number;
   error?: string;
 }> {
-  const adminSession = getAdminSession();
+  const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
