@@ -21,6 +21,7 @@ import {
   Timer,
   Flame,
   RefreshCw,
+  ChevronDown,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { getNoteMetadataAction } from '@/app/actions';
@@ -51,6 +52,7 @@ export default function CreatedNoteModal({
 }: CreatedNoteModalProps) {
   const { t, lang } = useLanguage();
   const [copied, setCopied] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState(true);
 
@@ -210,7 +212,7 @@ export default function CreatedNoteModal({
     >
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--color-border)] pb-5">
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full astryx-badge-success text-xs font-medium">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{t.modal.zeroKnowledgeDispatched}</span>
@@ -218,12 +220,6 @@ export default function CreatedNoteModal({
           <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
             {t.modal.readyToShareTitle}
           </h2>
-          <p className="text-xs text-[var(--color-text-secondary)] font-mono">
-            {t.modal.idPrefix}{' '}
-            <span className="text-[var(--color-text-primary)] font-medium select-all">{noteId}</span>
-            {' · '}
-            {maxViews === 1 ? t.modal.oneViewMax : `${maxViews} views max`}
-          </p>
         </div>
 
         <button
@@ -246,85 +242,8 @@ export default function CreatedNoteModal({
         </div>
       )}
 
-      {/* Live Burn Receipt Status Bar */}
-      <div
-        className={`p-3.5 rounded-[12px] flex flex-wrap items-center justify-between gap-2.5 text-xs ${
-          liveStatus === 'BURNED' ? 'astryx-badge-danger' : 'astryx-panel'
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          {liveStatus === 'BURNED' ? (
-            <Flame className="w-4 h-4 shrink-0 text-[var(--color-error)]" />
-          ) : (
-            <span className="w-2 h-2 rounded-full bg-[var(--color-success)] animate-pulse shrink-0" />
-          )}
-          <div>
-            <span className="font-semibold text-[var(--color-text-primary)]">
-              {liveStatus === 'BURNED'
-                ? lang === 'uk'
-                  ? `Нотатку прочитано та знищено${burnedAtTime ? ` о ${burnedAtTime}` : ''}`
-                  : lang === 'pl'
-                  ? `Notatka odczytana i usunięta${burnedAtTime ? ` o ${burnedAtTime}` : ''}`
-                  : lang === 'de'
-                  ? `Notiz gelesen und gelöscht${burnedAtTime ? ` um ${burnedAtTime}` : ''}`
-                  : `Note read & permanently deleted${burnedAtTime ? ` at ${burnedAtTime}` : ''}`
-                : lang === 'uk'
-                ? 'Статус: Очікує прочитання'
-                : lang === 'pl'
-                ? 'Status: Oczekuje na odczyt'
-                : lang === 'de'
-                ? 'Status: Wartet auf Aufruf'
-                : 'Status: Waiting to be opened'}
-            </span>
-            {liveStatus === 'ACTIVE' && (
-              <span className="text-[11px] text-[var(--color-text-secondary)] ml-2 font-mono">
-                (
-                {lang === 'uk'
-                  ? `залишилось переглядів: ${viewsRemaining}`
-                  : lang === 'pl'
-                  ? `pozostało odczytów: ${viewsRemaining}`
-                  : lang === 'de'
-                  ? `verbleibende Aufrufe: ${viewsRemaining}`
-                  : `${viewsRemaining} view(s) left`}
-                )
-              </span>
-            )}
-          </div>
-        </div>
-
-        {liveStatus === 'ACTIVE' && (
-          <button
-            type="button"
-            disabled={isCheckingStatus}
-            onClick={checkLiveReceiptStatus}
-            className="astryx-btn-secondary h-7 px-3 text-[11px] disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3 h-3 ${isCheckingStatus ? 'animate-spin' : ''}`} />
-            <span>
-              {lang === 'uk'
-                ? 'Перевірити статус'
-                : lang === 'pl'
-                ? 'Sprawdź status'
-                : lang === 'de'
-                ? 'Status prüfen'
-                : 'Check status'}
-            </span>
-          </button>
-        )}
-      </div>
-
-      {/* Secret Link Card with Privacy Reveal */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="flex items-center gap-1.5 font-semibold text-[var(--color-text-primary)]">
-            <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-            {t.modal.decryptionLinkTitle}
-          </span>
-          <span className="text-[11px] text-[var(--color-text-secondary)]">
-            {t.modal.keyNeverReachesServer}
-          </span>
-        </div>
-
+      {/* Primary Hero: Secret Link + Prominent Copy CTA */}
+      <div className="space-y-3.5">
         <div className="astryx-panel p-4 space-y-3">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="text-[var(--color-success-text)] font-medium flex items-center gap-1.5">
@@ -372,7 +291,7 @@ export default function CreatedNoteModal({
             </button>
           </div>
 
-          <div className="relative overflow-hidden rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] px-3.5 py-2.5 font-mono text-xs sm:text-sm">
+          <div className="relative overflow-hidden rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] px-3.5 py-3 font-mono text-xs sm:text-sm">
             <AnimatePresence mode="wait">
               {isKeyRevealed ? (
                 <motion.div
@@ -413,31 +332,32 @@ export default function CreatedNoteModal({
           </div>
         </div>
 
-        {/* Copy Encrypted Link CTA + Auto-Clear Clipboard 30s */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className={`flex-1 h-11 px-5 text-sm ${
-              copied
-                ? 'rounded-full bg-[var(--color-success)] text-white font-semibold inline-flex items-center justify-center gap-2 transition-colors'
-                : 'astryx-btn-primary'
-            }`}
-          >
-            {copied ? (
-              <>
-                <Check className="w-4 h-4 stroke-[2.5]" />
-                <span>{t.modal.copiedBtn}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-4 h-4" />
-                <span>{t.modal.copyLinkBtn}</span>
-              </>
-            )}
-          </button>
+        {/* Hero Copy CTA */}
+        <button
+          type="button"
+          onClick={handleCopy}
+          className={`w-full h-12 px-5 text-sm ${
+            copied
+              ? 'rounded-full bg-[var(--color-success)] text-white font-semibold inline-flex items-center justify-center gap-2 transition-colors'
+              : 'astryx-btn-primary'
+          }`}
+        >
+          {copied ? (
+            <>
+              <Check className="w-4 h-4 stroke-[2.5]" />
+              <span>{t.modal.copiedBtn}</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-4 h-4" />
+              <span>{t.modal.copyLinkBtn}</span>
+            </>
+          )}
+        </button>
 
-          <label className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-full bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] text-xs text-[var(--color-text-secondary)] cursor-pointer select-none hover:text-[var(--color-text-primary)] transition-colors">
+        {/* Quiet Auto-Clear Toggle + Live Status Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+          <label className="inline-flex items-center gap-2 text-[var(--color-text-secondary)] cursor-pointer select-none hover:text-[var(--color-text-primary)] transition-colors">
             <input
               type="checkbox"
               checked={autoClearEnabled}
@@ -452,9 +372,43 @@ export default function CreatedNoteModal({
                 ? 'Wyczyść schowek za 30s'
                 : lang === 'de'
                 ? 'Zwischenablage in 30s leeren'
-                : 'Auto-clear in 30s'}
+                : 'Auto-clear clipboard in 30s'}
             </span>
           </label>
+
+          <div className="inline-flex items-center gap-2">
+            {liveStatus === 'BURNED' ? (
+              <span className="inline-flex items-center gap-1.5 text-[var(--color-error-text)] font-medium">
+                <Flame className="w-3.5 h-3.5" />
+                {lang === 'uk'
+                  ? `Прочитано та знищено${burnedAtTime ? ` о ${burnedAtTime}` : ''}`
+                  : lang === 'pl'
+                  ? `Odczytano i usunięto${burnedAtTime ? ` o ${burnedAtTime}` : ''}`
+                  : lang === 'de'
+                  ? `Gelesen & gelöscht${burnedAtTime ? ` um ${burnedAtTime}` : ''}`
+                  : `Read & deleted${burnedAtTime ? ` at ${burnedAtTime}` : ''}`}
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={isCheckingStatus}
+                onClick={checkLiveReceiptStatus}
+                className="inline-flex items-center gap-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors disabled:opacity-50"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-success)] animate-pulse" />
+                <span>
+                  {lang === 'uk'
+                    ? 'Очікує прочитання'
+                    : lang === 'pl'
+                    ? 'Oczekuje na odczyt'
+                    : lang === 'de'
+                    ? 'Wartet auf Aufruf'
+                    : 'Waiting to be opened'}
+                </span>
+                <RefreshCw className={`w-3 h-3 ${isCheckingStatus ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Live Auto-Clear Clipboard Countdown Bar */}
@@ -526,124 +480,158 @@ export default function CreatedNoteModal({
         </AnimatePresence>
       </div>
 
-      {/* Metadata Summary Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="astryx-panel p-3 text-center">
-          <span className="block text-[11px] text-[var(--color-text-tertiary)]">
-            {t.modal.limitBadge}
-          </span>
-          <span className="text-xs font-semibold text-[var(--color-error-text)]">
-            {maxViews === 1 ? t.modal.oneViewBurn : `${maxViews} views`}
-          </span>
-        </div>
-
-        <div className="astryx-panel p-3 text-center">
-          <span className="block text-[11px] text-[var(--color-text-tertiary)]">
-            {t.modal.ttlBadge}
-          </span>
-          <span className="text-xs font-semibold text-[var(--color-text-primary)] font-mono">
-            {expiresInHours < 1
-              ? `${Math.round(expiresInHours * 60)} ${t.modal.minSuffix}`
-              : `${expiresInHours} ${t.modal.hoursShortSuffix}`}
-          </span>
-        </div>
-
-        <div className="astryx-panel p-3 text-center">
-          <span className="block text-[11px] text-[var(--color-text-tertiary)]">
-            {t.modal.passwordBadge}
-          </span>
-          <span
-            className={`text-xs font-semibold ${
-              hasPassword ? 'text-[var(--color-success-text)]' : 'text-[var(--color-text-tertiary)]'
-            }`}
-          >
-            {hasPassword ? t.modal.passwordSet : t.modal.noneStatus}
-          </span>
-        </div>
-
-        <div className="astryx-panel p-3 text-center">
-          <span className="block text-[11px] text-[var(--color-text-tertiary)]">
-            {t.modal.fileBadge}
-          </span>
-          <span
-            className={`text-xs font-semibold ${
-              hasFile ? 'text-[var(--color-brand-text)]' : 'text-[var(--color-text-tertiary)]'
-            }`}
-          >
-            {hasFile ? t.modal.aes256File : t.modal.noneStatus}
-          </span>
-        </div>
-      </div>
-
-      {/* Action Buttons: QR Code & Open Preview */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Collapsible Secondary Section: Details, QR & Limits */}
+      <div className="border-t border-[var(--color-border)] pt-4 space-y-4">
         <button
           type="button"
-          onClick={() => setShowQR(!showQR)}
-          className="astryx-btn-secondary h-9 px-4 text-xs"
+          onClick={() => setShowDetails((prev) => !prev)}
+          aria-expanded={showDetails}
+          className="w-full flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
         >
-          <QrCode className="w-3.5 h-3.5" />
-          <span>{showQR ? t.modal.hideQrBtn : t.modal.showQrBtn}</span>
+          <span className="inline-flex items-center gap-2">
+            <QrCode className="w-3.5 h-3.5" />
+            <span>
+              {lang === 'uk'
+                ? 'Деталі, QR-код та параметри'
+                : lang === 'pl'
+                ? 'Szczegóły, kod QR i limity'
+                : lang === 'de'
+                ? 'Details, QR-Code & Einstellungen'
+                : 'Details, QR code & limits'}
+            </span>
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 transition-transform duration-150 ${showDetails ? 'rotate-180' : ''}`}
+          />
         </button>
 
-        <a
-          href={fullNoteUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
-        >
-          <span>{t.modal.openInNewTab}</span>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </a>
-      </div>
+        <AnimatePresence>
+          {showDetails && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="overflow-hidden space-y-4"
+            >
+              {/* Metadata Summary Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="astryx-panel p-3 text-center">
+                  <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+                    {t.modal.limitBadge}
+                  </span>
+                  <span className="text-xs font-semibold text-[var(--color-error-text)]">
+                    {maxViews === 1 ? t.modal.oneViewBurn : `${maxViews} ${t.modal.viewsSuffix}`}
+                  </span>
+                </div>
 
-      {/* QR Code Drawer */}
-      <AnimatePresence>
-        {showQR && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="astryx-panel p-5 flex flex-col sm:flex-row items-center gap-6 justify-center">
-              <div className="p-3 bg-white rounded-[12px] border border-[var(--color-border)] shadow-sm">
-                <QRCodeSVG
-                  id="note-qr-code"
-                  value={fullNoteUrl}
-                  size={148}
-                  level="M"
-                  includeMargin={false}
-                />
+                <div className="astryx-panel p-3 text-center">
+                  <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+                    {t.modal.ttlBadge}
+                  </span>
+                  <span className="text-xs font-semibold text-[var(--color-text-primary)] font-mono">
+                    {expiresInHours < 1
+                      ? `${Math.round(expiresInHours * 60)} ${t.modal.minSuffix}`
+                      : `${expiresInHours} ${t.modal.hoursShortSuffix}`}
+                  </span>
+                </div>
+
+                <div className="astryx-panel p-3 text-center">
+                  <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+                    {t.modal.passwordBadge}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold ${
+                      hasPassword ? 'text-[var(--color-success-text)]' : 'text-[var(--color-text-tertiary)]'
+                    }`}
+                  >
+                    {hasPassword ? t.modal.passwordSet : t.modal.noneStatus}
+                  </span>
+                </div>
+
+                <div className="astryx-panel p-3 text-center">
+                  <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+                    {t.modal.fileBadge}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold ${
+                      hasFile ? 'text-[var(--color-brand-text)]' : 'text-[var(--color-text-tertiary)]'
+                    }`}
+                  >
+                    {hasFile ? t.modal.aes256File : t.modal.noneStatus}
+                  </span>
+                </div>
               </div>
 
-              <div className="space-y-2 text-center sm:text-left">
-                <h4 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                  {t.modal.scanCameraTitle}
-                </h4>
-                <p className="text-xs text-[var(--color-text-secondary)] max-w-xs leading-relaxed">
-                  {t.modal.scanCameraDesc}
-                </p>
+              {/* Action Buttons: QR Code & Open Preview */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <button
-                  onClick={handleDownloadQR}
-                  className="astryx-btn-secondary h-8 px-3.5 text-xs mt-1"
+                  type="button"
+                  onClick={() => setShowQR(!showQR)}
+                  className="astryx-btn-secondary h-9 px-4 text-xs"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{t.modal.downloadQrBtn}</span>
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>{showQR ? t.modal.hideQrBtn : t.modal.showQrBtn}</span>
                 </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
-      {/* Zero-Knowledge Lock Notice */}
-      <div className="p-4 rounded-[12px] astryx-badge-danger flex items-start gap-3">
-        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-        <div className="text-xs space-y-1">
-          <p className="font-semibold">{t.modal.zkGuaranteeTitle}</p>
-          <p className="leading-relaxed opacity-90">{t.modal.zkGuaranteeDesc}</p>
-        </div>
+                <a
+                  href={fullNoteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+                >
+                  <span>{t.modal.openInNewTab}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+
+              {/* QR Code Drawer */}
+              <AnimatePresence>
+                {showQR && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="astryx-panel p-5 flex flex-col sm:flex-row items-center gap-6 justify-center">
+                      <div className="p-3 bg-white rounded-[12px] border border-[var(--color-border)] shadow-sm">
+                        <QRCodeSVG
+                          id="note-qr-code"
+                          value={fullNoteUrl}
+                          size={148}
+                          level="M"
+                          includeMargin={false}
+                        />
+                      </div>
+
+                      <div className="space-y-2 text-center sm:text-left">
+                        <h4 className="text-sm font-semibold text-[var(--color-text-primary)]">
+                          {t.modal.scanCameraTitle}
+                        </h4>
+                        <p className="text-xs text-[var(--color-text-secondary)] max-w-xs leading-relaxed">
+                          {t.modal.scanCameraDesc}
+                        </p>
+                        <button
+                          onClick={handleDownloadQR}
+                          className="astryx-btn-secondary h-8 px-3.5 text-xs mt-1"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{t.modal.downloadQrBtn}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Zero-Knowledge Lock Notice */}
+              <div className="astryx-panel p-3.5 flex items-start gap-2.5 text-xs text-[var(--color-text-secondary)]">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[var(--color-text-tertiary)]" />
+                <p className="leading-relaxed">{t.modal.zkGuaranteeDesc}</p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </motion.div>
   );

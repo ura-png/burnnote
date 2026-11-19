@@ -102,8 +102,9 @@ function PricingContent() {
       creatingInvoice: 'Creating invoice...',
       renewPro: 'Extend PRO (+30 days)',
       payPro: 'Pay for PRO with Crypto',
-      renewEnt: 'Extend ENTERPRISE (+30 days)',
-      payEnt: 'Pay for ENTERPRISE with Crypto',
+      renewEnt: 'Extend Business (+30 days)',
+      payEnt: 'Pay for Business with Crypto',
+      planNames: { free: 'Free', pro: 'PRO', enterprise: 'Business' },
       cryptoBannerDesc: 'Payments are processed automatically in cryptocurrency (USDT, BTC, ETH, LTC, TON, SOL) without bank cards. Your plan activates as soon as the transaction is confirmed on-chain.',
       support: 'Support:',
       locale: 'en-US',
@@ -159,8 +160,9 @@ function PricingContent() {
       creatingInvoice: 'Створення рахунку...',
       renewPro: 'Подовжити PRO (+30 днів)',
       payPro: 'Оплатити PRO криптовалютою',
-      renewEnt: 'Подовжити ENTERPRISE (+30 днів)',
-      payEnt: 'Оплатити ENTERPRISE криптовалютою',
+      renewEnt: 'Подовжити Бізнес (+30 днів)',
+      payEnt: 'Оплатити Бізнес криптовалютою',
+      planNames: { free: 'Безкоштовний', pro: 'PRO', enterprise: 'Бізнес' },
       cryptoBannerDesc: 'Платежі обробляються автоматично в криптовалюті (USDT, BTC, ETH, LTC, TON, SOL) без прив’язки банківських карток. Підписка активується одразу після підтвердження транзакції в мережі.',
       support: 'Підтримка:',
       locale: 'uk-UA',
@@ -216,8 +218,9 @@ function PricingContent() {
       creatingInvoice: 'Tworzenie płatności...',
       renewPro: 'Przedłuż PRO (+30 dni)',
       payPro: 'Opłać PRO kryptowalutą',
-      renewEnt: 'Przedłuż ENTERPRISE (+30 dni)',
-      payEnt: 'Opłać ENTERPRISE kryptowalutą',
+      renewEnt: 'Przedłuż Biznes (+30 dni)',
+      payEnt: 'Opłać Biznes kryptowalutą',
+      planNames: { free: 'Darmowy', pro: 'PRO', enterprise: 'Biznes' },
       cryptoBannerDesc: 'Płatności są przetwarzane automatycznie w kryptowalutach (USDT, BTC, ETH, LTC, TON, SOL) bez kart bankowych. Pakiet aktywuje się natychmiast po potwierdzeniu w sieci.',
       support: 'Wsparcie:',
       locale: 'pl-PL',
@@ -273,8 +276,9 @@ function PricingContent() {
       creatingInvoice: 'Zahlung wird erstellt...',
       renewPro: 'PRO verlängern (+30 Tage)',
       payPro: 'PRO mit Krypto bezahlen',
-      renewEnt: 'ENTERPRISE verlängern (+30 Tage)',
-      payEnt: 'ENTERPRISE mit Krypto bezahlen',
+      renewEnt: 'Business verlängern (+30 Tage)',
+      payEnt: 'Business mit Krypto bezahlen',
+      planNames: { free: 'Kostenlos', pro: 'PRO', enterprise: 'Business' },
       cryptoBannerDesc: 'Zahlungen werden automatisch in Kryptowährungen (USDT, BTC, ETH, LTC, TON, SOL) ohne Bankkarte verarbeitet. Ihr Tarif wird direkt nach der Netzwerkbestätigung aktiviert.',
       support: 'Support:',
       locale: 'de-DE',
@@ -452,8 +456,8 @@ function PricingContent() {
               {isLoadingStatus ? (
                 <span className="text-[var(--color-text-tertiary)]">{p.loading}</span>
               ) : (
-                <span className="font-semibold uppercase text-[var(--color-text-primary)]">
-                  {activeDbPlan}
+                <span className="font-semibold text-[var(--color-text-primary)]">
+                  {p.planNames[activeDbPlan]}
                 </span>
               )}
               {!isLoadingStatus && activeDbPlan !== 'free' && (
@@ -544,7 +548,7 @@ function PricingContent() {
             <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="text-sm font-semibold">
-                {p.paidTitle} {activeDbPlan.toUpperCase()}
+                {p.paidTitle} {p.planNames[activeDbPlan]}
               </p>
               <p className="text-xs opacity-90">
                 {p.paidDesc}
