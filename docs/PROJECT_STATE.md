@@ -117,7 +117,7 @@
 | Компонент | Статус | Версія/Деталі |
 |-----------|--------|---------------|
 | Next.js | ✅ | 14.2.35 (`npm run build` PASS — 15 routes) |
-| Supabase DB & Storage | 🔄 | Stage 2 LIVE; виконати `docs/migration_stage5_storage.sql` для bucket `burnnote-files` + `purge_expired_notes()` |
+| Supabase DB & Storage | ✅ | Stage 2 + Stage 5 (`migration_stage5_storage.sql`) перевірено LIVE 7/7 PASS (`burnnote-files` private 250MB, `consume_note`, `purge_expired_notes`) |
 | Encrypted File Attachments | ✅ | Direct AES-256-GCM binary (`BNF3`) → Signed Upload/Download URLs (`PRO 50MB`, `ENT 250MB`), авто-видалення при Burn/Expire + Cron cleanup |
 | Upstash Redis | ✅ | Tiered Rate Limits (15/60/180 create/upload, 20 consume, 10 serial probe) + IP Blocklist |
 | Terms Gate | ✅ | Серверна перевірка через підписаний HttpOnly cookie `burnnote_terms_accepted` |
