@@ -348,14 +348,15 @@ function getAuthLimiter(kind: AuthRateLimitKind): Ratelimit | null {
 
   try {
     if (!authRedisClient) {
-      authRedisClient = new Redis({ url, token });
+      authRedisClient = new Redis({ url, token, retry: false });
     }
     const cfg = AUTH_LIMIT_CONFIG[kind];
     const limiter = new Ratelimit({
       redis: authRedisClient,
       limiter: Ratelimit.slidingWindow(cfg.max, cfg.windowStr),
       prefix: `burnnote:rl:auth:${kind}`,
-      analytics: true,
+      analytics: false,
+      timeout: 800,
     });
     authLimiters[kind] = limiter;
     return limiter;

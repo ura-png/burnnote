@@ -31,7 +31,7 @@ export const supabaseAdmin = createClient(safeUrl, safeKey, {
     fetch: (url, options) => {
       return fetch(url, {
         ...options,
-        signal: options?.signal || AbortSignal.timeout(1500),
+        signal: options?.signal || AbortSignal.timeout(8000),
       });
     },
   },

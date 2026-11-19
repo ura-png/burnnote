@@ -462,6 +462,22 @@
 
 ---
 
+## [2026-11-19 23:16] — Task: Fix Note Decryption Hang (Upstash Redis Retry/Timeout Circuit Breaker), Fix Key-Missing Flash & Ukrainian UI Polish
+
+- **Змінені файли:** `app/actions.ts`, `lib/auth-server.ts`, `lib/billing-server.ts`, `app/api/admin/auth/route.ts`, `lib/supabase-admin.ts`, `app/n/[id]/page.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що знайдено та виправлено:**
+  1. **[CRITICAL BUG FIX] Зависання на «Знищення запису на сервері та розшифрування…» (18.3с timeout):**
+     - Діагностика показала, що клієнт `@upstash/redis` без `retry: false` при недоступності/таймауті хоста Upstash робив 5 повторних спроб з експоненційним очікуванням на **кожен** із 5 послідовних Redis-запитів усередині `consumeNoteAction`, що давало ~18–20 секунд зависання та обрив Serverless-функції на Vercel.
+     - Додано `retry: false`, `timeout: 800ms` для всіх Upstash Ratelimit та швидкий **60-секундний Circuit Breaker** (`withRedisTimeout` / `isRedisHealthy`) із миттєвим перемиканням на локальний fallback, а також збільшено таймаут `supabaseAdmin` з `1500ms` до `8000ms` на випадок холодного старту БД. Швидкість `consume` впала з **18 303 ms до 236 ms**.
+  2. **[BUG FIX] Хибний спалах «Неповне або пошкоджене посилання» при відкритті `/n/[id]#key=...`:**
+     - У `app/n/[id]/page.tsx` cleanup-функція `useEffect` викликала `handleTabClose()` при ремаунті компонента (React StrictMode), стираючи ключ із `sessionStorage` до того, як читач натискав кнопку, а парсер не реагував на `hashchange` та нестандартний `URLSearchParams`. Прибрано виклик `handleTabClose()` із cleanup-ефекту (залишено лише на реальних `beforeunload`/`pagehide`) та додано стійкий `extractKeyFromBrowser()` + `hashchange`.
+  3. **Полірування української локалізації:**
+     - Замінено `згорають назавжди` → `зникають назавжди`.
+     - Прибрано англіцизми в українській версії: `Burn on Read` → `1 перегляд · самознищення` / `1 перегляд (знищити після прочитання)`, `TTL: 24год` → `Час дії: 24 год` (з пробілом), `Current` → `Поточний`, `Active Plan` → `Активний тариф`.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, local consume benchmark `236ms`, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |

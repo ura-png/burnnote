@@ -377,12 +377,13 @@ function initBillingRatelimit(): Ratelimit | null {
     return null;
   }
   try {
-    const redis = new Redis({ url, token });
+    const redis = new Redis({ url, token, retry: false });
     billingCheckoutRatelimit = new Ratelimit({
       redis,
       limiter: Ratelimit.slidingWindow(10, '1 m'),
       prefix: 'burnnote:rl:billing:checkout',
-      analytics: true,
+      analytics: false,
+      timeout: 800,
     });
     return billingCheckoutRatelimit;
   } catch {

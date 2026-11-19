@@ -750,8 +750,8 @@ export default function CreateNoteForm() {
             <span>
               {t.form.ttlTag}{' '}
               {expiresInHours < 1
-                ? `${Math.round(expiresInHours * 60)}${t.modal.minSuffix}`
-                : `${expiresInHours}${t.modal.hoursShortSuffix}`}
+                ? `${Math.round(expiresInHours * 60)} ${t.modal.minSuffix}`
+                : `${expiresInHours} ${t.modal.hoursShortSuffix}`}
             </span>
           </button>
 

@@ -60,16 +60,16 @@ const inMemoryBruteForceMap = new Map<string, { count: number; lockedUntil: numb
 async function checkAntiBruteforce(noteId: string, ip: string): Promise<{ locked: boolean; remainingAttempts: number }> {
   const lockKey = `burnnote:brute:${noteId}:${ip}`;
 
-  // 1. Check Redis if available
-  if (redisClient) {
-    try {
-      const attemptsStr = await redisClient.get(lockKey);
-      const attempts = attemptsStr ? parseInt(String(attemptsStr), 10) : 0;
+  // 1. Check Redis if healthy (fast-fail circuit breaker)
+  if (isRedisHealthy()) {
+    const attemptsStr = await withRedisTimeout(() => redisClient!.get(lockKey));
+    if (attemptsStr !== null) {
+      const attempts = parseInt(String(attemptsStr), 10) || 0;
       if (attempts >= 3) {
         return { locked: true, remainingAttempts: 0 };
       }
       return { locked: false, remainingAttempts: Math.max(0, 3 - attempts) };
-    } catch {}
+    }
   }
 
   // 2. In-Memory fallback
@@ -92,17 +92,20 @@ async function recordFailedBruteforceAttempt(noteId: string, ip: string): Promis
   const lockKey = `burnnote:brute:${noteId}:${ip}`;
   const lockoutMs = 15 * 60 * 1000; // 15 mins
 
-  if (redisClient) {
-    try {
-      const current = await redisClient.incr(lockKey);
-      if (current === 1) {
-        await redisClient.expire(lockKey, 900); // 15 mins
+  if (isRedisHealthy()) {
+    const current = await withRedisTimeout(async () => {
+      const val = await redisClient!.incr(lockKey);
+      if (val === 1) {
+        await redisClient!.expire(lockKey, 900);
       }
+      return val;
+    });
+    if (typeof current === 'number') {
       if (current >= 3) {
         return { locked: true, remainingAttempts: 0 };
       }
       return { locked: false, remainingAttempts: Math.max(0, 3 - current) };
-    } catch {}
+    }
   }
 
   const record = inMemoryBruteForceMap.get(lockKey) || { count: 0, lockedUntil: 0 };
@@ -116,10 +119,8 @@ async function recordFailedBruteforceAttempt(noteId: string, ip: string): Promis
 
 async function clearBruteforceLock(noteId: string, ip: string) {
   const lockKey = `burnnote:brute:${noteId}:${ip}`;
-  if (redisClient) {
-    try {
-      await redisClient.del(lockKey);
-    } catch {}
+  if (isRedisHealthy()) {
+    await withRedisTimeout(() => redisClient!.del(lockKey));
   }
   inMemoryBruteForceMap.delete(lockKey);
 }
@@ -153,40 +154,71 @@ if (
     redisClient = new Redis({
       url: redisUrl,
       token: redisToken,
+      retry: false, // Never retry 5x with exponential backoff when Upstash is unreachable (prevents 18s hangs)
     });
     createFreeRatelimit = new Ratelimit({
       redis: redisClient,
       limiter: Ratelimit.slidingWindow(15, '1 m'), // Free: 15 req/min per IP
       prefix: 'burnnote:rl:create:free',
-      analytics: true,
+      analytics: false,
+      timeout: 800,
     });
     createProRatelimit = new Ratelimit({
       redis: redisClient,
       limiter: Ratelimit.slidingWindow(60, '1 m'), // Pro: 60 req/min per User
       prefix: 'burnnote:rl:create:pro',
-      analytics: true,
+      analytics: false,
+      timeout: 800,
     });
     createEnterpriseRatelimit = new Ratelimit({
       redis: redisClient,
       limiter: Ratelimit.slidingWindow(180, '1 m'), // Enterprise: priority limit
       prefix: 'burnnote:rl:create:ent',
-      analytics: true,
+      analytics: false,
+      timeout: 800,
     });
     consumeIpRatelimit = new Ratelimit({
       redis: redisClient,
       limiter: Ratelimit.slidingWindow(20, '1 m'), // Consume: 20 req/min per IP
       prefix: 'burnnote:rl:consume:ip',
-      analytics: true,
+      analytics: false,
+      timeout: 800,
     });
     consumeNoteProbeRatelimit = new Ratelimit({
       redis: redisClient,
       limiter: Ratelimit.slidingWindow(10, '1 m'), // Serial probe defense per noteId:ip
       prefix: 'burnnote:rl:consume:note',
-      analytics: true,
+      analytics: false,
+      timeout: 800,
     });
     ratelimit = createFreeRatelimit;
   } catch (err) {
     console.warn('Upstash Redis initialization skipped:', err);
+  }
+}
+
+/**
+ * Fast-failing Redis circuit breaker: if Upstash Redis fails a request (DNS/network/archived DB),
+ * immediately short-circuit to in-memory fallback for 60s instead of hanging requests for 15-20s.
+ */
+let redisUnhealthyUntil = 0;
+
+function isRedisHealthy(): boolean {
+  return Boolean(redisClient) && Date.now() >= redisUnhealthyUntil;
+}
+
+async function withRedisTimeout<T>(op: () => Promise<T>, timeoutMs = 800): Promise<T | null> {
+  if (!isRedisHealthy()) return null;
+  try {
+    return await Promise.race([
+      op(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Redis timeout')), timeoutMs)
+      ),
+    ]);
+  } catch {
+    redisUnhealthyUntil = Date.now() + 60_000;
+    return null;
   }
 }
 
@@ -208,11 +240,9 @@ const inMemoryAdminAuditLogs: Array<{
 
 async function isIpBlocked(ip: string): Promise<boolean> {
   if (inMemoryBlockedIps.has(ip)) return true;
-  if (redisClient) {
-    try {
-      const blocked = await redisClient.get(`burnnote:blocked_ip:${ip}`);
-      if (blocked) return true;
-    } catch {}
+  if (isRedisHealthy()) {
+    const blocked = await withRedisTimeout(() => redisClient!.get(`burnnote:blocked_ip:${ip}`));
+    if (blocked) return true;
   }
   return false;
 }
@@ -323,13 +353,16 @@ async function getDefenseShieldState(): Promise<DefenseShieldState> {
   let autoUntilMs = inMemoryAutoShieldUntil;
   let globalSpikes = inMemoryGlobalThreatSpikes.filter((ts) => Date.now() - ts < 5 * 60 * 1000).length;
 
-  if (redisClient) {
-    try {
-      const [storedMode, storedUntil, storedSpikes] = await Promise.all([
-        redisClient.get('burnnote:shield:mode'),
-        redisClient.get('burnnote:shield:auto_until'),
-        redisClient.get('burnnote:shield:global_spikes'),
-      ]);
+  if (isRedisHealthy()) {
+    const stored = await withRedisTimeout(() =>
+      Promise.all([
+        redisClient!.get('burnnote:shield:mode'),
+        redisClient!.get('burnnote:shield:auto_until'),
+        redisClient!.get('burnnote:shield:global_spikes'),
+      ])
+    );
+    if (stored) {
+      const [storedMode, storedUntil, storedSpikes] = stored;
       if (storedMode === 'AUTO' || storedMode === 'FORCE_ON' || storedMode === 'FORCE_OFF') {
         mode = storedMode;
         inMemoryShieldMode = storedMode;
@@ -342,7 +375,7 @@ async function getDefenseShieldState(): Promise<DefenseShieldState> {
         const parsedSpikes = Number(storedSpikes);
         if (Number.isFinite(parsedSpikes)) globalSpikes = parsedSpikes;
       }
-    } catch {}
+    }
   }
 
   const now = Date.now();
@@ -548,13 +581,9 @@ export async function createBurnNoteAction(data: {
   const fallbackLimit = activeTier === 'ENTERPRISE' ? 180 : activeTier === 'PRO' ? 60 : 15;
 
   let isAllowed = true;
-  if (activeLimiter) {
-    try {
-      const { success } = await activeLimiter.limit(rlIdentifier);
-      isAllowed = success;
-    } catch {
-      isAllowed = checkFallbackRateLimit(`create:${activeTier}:${rlIdentifier}`, fallbackLimit);
-    }
+  if (activeLimiter && isRedisHealthy()) {
+    const rlRes = await withRedisTimeout(() => activeLimiter.limit(rlIdentifier));
+    isAllowed = rlRes ? rlRes.success : checkFallbackRateLimit(`create:${activeTier}:${rlIdentifier}`, fallbackLimit);
   } else {
     isAllowed = checkFallbackRateLimit(`create:${activeTier}:${rlIdentifier}`, fallbackLimit);
   }
@@ -795,13 +824,9 @@ export async function getNoteMetadataAction(noteId: string) {
 
   // Enforce Consume IP Rate Limit on metadata probing to block automated scraping/enumeration
   let metadataAllowed = true;
-  if (consumeIpRatelimit) {
-    try {
-      const { success } = await consumeIpRatelimit.limit(`meta:${ip}`);
-      metadataAllowed = success;
-    } catch {
-      metadataAllowed = checkFallbackRateLimit(`meta:${ip}`, 30);
-    }
+  if (consumeIpRatelimit && isRedisHealthy()) {
+    const rlRes = await withRedisTimeout(() => consumeIpRatelimit!.limit(`meta:${ip}`));
+    metadataAllowed = rlRes ? rlRes.success : checkFallbackRateLimit(`meta:${ip}`, 30);
   } else {
     metadataAllowed = checkFallbackRateLimit(`meta:${ip}`, 30);
   }
@@ -905,15 +930,17 @@ export async function consumeNoteAction(
   // 1C. Upstash Consume Rate Limits (20 req/min per IP + 10 req/min serial probe per noteId:ip)
   let consumeIpAllowed = true;
   let consumeNoteAllowed = true;
-  if (consumeIpRatelimit && consumeNoteProbeRatelimit) {
-    try {
-      const [ipRes, noteRes] = await Promise.all([
-        consumeIpRatelimit.limit(ip),
-        consumeNoteProbeRatelimit.limit(`${noteId}:${ip}`),
-      ]);
-      consumeIpAllowed = ipRes.success;
-      consumeNoteAllowed = noteRes.success;
-    } catch {
+  if (consumeIpRatelimit && consumeNoteProbeRatelimit && isRedisHealthy()) {
+    const rlRes = await withRedisTimeout(() =>
+      Promise.all([
+        consumeIpRatelimit!.limit(ip),
+        consumeNoteProbeRatelimit!.limit(`${noteId}:${ip}`),
+      ])
+    );
+    if (rlRes) {
+      consumeIpAllowed = rlRes[0].success;
+      consumeNoteAllowed = rlRes[1].success;
+    } else {
       consumeIpAllowed = checkFallbackRateLimit(`consume:ip:${ip}`, 20);
       consumeNoteAllowed = checkFallbackRateLimit(`consume:note:${noteId}:${ip}`, 10);
     }
@@ -1561,15 +1588,15 @@ export async function getAdminTelemetryAction(): Promise<{
   let adminBreaches = 0;
   let totalEvents = 0;
 
-  // 1. Check Redis Ping
+  // 1. Check Redis Ping (fast-fail 800ms)
   if (redisClient) {
     const rStart = performance.now();
-    try {
-      await redisClient.ping();
+    const pong = await withRedisTimeout(() => redisClient!.ping(), 800);
+    if (pong) {
       const rLatency = Math.round(performance.now() - rStart);
       redisHealth = { status: 'ONLINE', latencyMs: rLatency };
-    } catch {
-      redisHealth = { status: 'ERROR', latencyMs: 0 };
+    } else {
+      redisHealth = { status: 'FALLBACK', latencyMs: 0 };
     }
   } else if (ratelimit) {
     redisHealth = { status: 'ARMORED', latencyMs: 1 };
@@ -1716,15 +1743,13 @@ export async function getAdminTelemetryAction(): Promise<{
   let recentInvoices: AdminInvoiceInfo[] = [];
   const blockedIpsSet = new Set<string>(inMemoryBlockedIps);
 
-  if (redisClient) {
-    try {
-      const redisBlocked = await redisClient.smembers('burnnote:blocked_ips_set');
-      if (Array.isArray(redisBlocked)) {
-        redisBlocked.forEach((ipItem) => {
-          if (typeof ipItem === 'string' && ipItem) blockedIpsSet.add(ipItem);
-        });
-      }
-    } catch {}
+  if (isRedisHealthy()) {
+    const redisBlocked = await withRedisTimeout(() => redisClient!.smembers('burnnote:blocked_ips_set'));
+    if (Array.isArray(redisBlocked)) {
+      redisBlocked.forEach((ipItem) => {
+        if (typeof ipItem === 'string' && ipItem) blockedIpsSet.add(ipItem);
+      });
+    }
   }
 
   if (isSupabaseConfigured()) {
@@ -2094,13 +2119,9 @@ export async function createSignedFileUploadUrlAction(input: {
   const fallbackLimit = activeTier === 'ENTERPRISE' ? 180 : 60;
 
   let isAllowed = true;
-  if (activeLimiter) {
-    try {
-      const { success } = await activeLimiter.limit(rlIdentifier);
-      isAllowed = success;
-    } catch {
-      isAllowed = checkFallbackRateLimit(rlIdentifier, fallbackLimit);
-    }
+  if (activeLimiter && isRedisHealthy()) {
+    const rlRes = await withRedisTimeout(() => activeLimiter.limit(rlIdentifier));
+    isAllowed = rlRes ? rlRes.success : checkFallbackRateLimit(rlIdentifier, fallbackLimit);
   } else {
     isAllowed = checkFallbackRateLimit(rlIdentifier, fallbackLimit);
   }
@@ -2180,13 +2201,9 @@ export async function getSignedFileDownloadUrlAction(
 
   // Enforce Consume IP rate limit (20/min)
   let allowed = true;
-  if (consumeIpRatelimit) {
-    try {
-      const { success } = await consumeIpRatelimit.limit(`file_dl:${ip}`);
-      allowed = success;
-    } catch {
-      allowed = checkFallbackRateLimit(`file_dl:${ip}`, 20);
-    }
+  if (consumeIpRatelimit && isRedisHealthy()) {
+    const rlRes = await withRedisTimeout(() => consumeIpRatelimit!.limit(`file_dl:${ip}`));
+    allowed = rlRes ? rlRes.success : checkFallbackRateLimit(`file_dl:${ip}`, 20);
   } else {
     allowed = checkFallbackRateLimit(`file_dl:${ip}`, 20);
   }

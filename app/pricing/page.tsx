@@ -371,7 +371,7 @@ function PricingContent() {
                   {t.pricing.freeTitle}
                 </span>
                 {activeDbPlan === 'free' && (
-                  <span className="astryx-badge px-2.5 py-0.5 text-[10px]">Current</span>
+                  <span className="astryx-badge px-2.5 py-0.5 text-[10px]">Поточний</span>
                 )}
               </div>
               <div className="flex items-baseline gap-1.5">
@@ -413,7 +413,7 @@ function PricingContent() {
         {/* 2. PRO PLAN (Featured — Crisp Accent Border) */}
         <div className="astryx-surface p-6 sm:p-7 flex flex-col justify-between space-y-6 relative border-2 border-[var(--color-accent)]">
           <div className="absolute -top-3 left-6 px-3 py-0.5 rounded-full bg-[var(--color-accent)] text-[var(--color-on-accent)] text-[11px] font-semibold">
-            {activeDbPlan === 'pro' ? 'Active Plan' : t.pricing.proPopularBadge}
+            {activeDbPlan === 'pro' ? 'Активний тариф' : t.pricing.proPopularBadge}
           </div>
 
           <div className="space-y-5">
@@ -489,7 +489,7 @@ function PricingContent() {
         >
           {activeDbPlan === 'enterprise' && (
             <div className="absolute -top-3 left-6 px-3 py-0.5 rounded-full bg-[var(--color-brand)] text-white text-[11px] font-semibold">
-              Active Plan
+              Активний тариф
             </div>
           )}
 

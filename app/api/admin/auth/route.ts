@@ -28,12 +28,13 @@ function getAdminAuthRatelimit(): Ratelimit | null {
     return null;
   }
   try {
-    const redis = new Redis({ url, token });
+    const redis = new Redis({ url, token, retry: false });
     adminAuthRatelimit = new Ratelimit({
       redis,
       limiter: Ratelimit.slidingWindow(5, '15 m'),
       prefix: 'burnnote:rl:admin:auth',
-      analytics: true,
+      analytics: false,
+      timeout: 800,
     });
     return adminAuthRatelimit;
   } catch {

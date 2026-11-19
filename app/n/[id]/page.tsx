@@ -123,7 +123,32 @@ export default function ViewNotePage() {
     }).catch(() => {});
   }, []);
 
-  // Auto-clear sessionStorage AND burn Storage blob when closing tab / hiding page
+  // 1. Capture #key=... immediately on mount and on hashchange, BEFORE wiping anything
+  const extractKeyFromBrowser = useCallback((): string | null => {
+    if (typeof window === 'undefined') return null;
+    const rawHash = window.location.hash || '';
+    if (rawHash) {
+      const cleaned = rawHash.startsWith('#') ? rawHash.slice(1) : rawHash;
+      if (cleaned.startsWith('key=')) {
+        const val = cleaned.slice(4);
+        try {
+          return decodeURIComponent(val);
+        } catch {
+          return val;
+        }
+      }
+      const params = new URLSearchParams(cleaned);
+      const fromParam = params.get('key');
+      if (fromParam) return fromParam;
+    }
+    try {
+      const storedKey = sessionStorage.getItem(`burnnote_key_${noteId}`);
+      if (storedKey) return storedKey;
+    } catch {}
+    return null;
+  }, [noteId]);
+
+  // Auto-clear sessionStorage AND burn Storage blob ONLY on real page unload (never on React StrictMode dev remount!)
   useEffect(() => {
     if (!noteId) return;
     const handleTabClose = () => {
@@ -137,63 +162,56 @@ export default function ViewNotePage() {
     return () => {
       window.removeEventListener('beforeunload', handleTabClose);
       window.removeEventListener('pagehide', handleTabClose);
-      handleTabClose();
     };
   }, [noteId, burnStorageFileIfFinal]);
 
   useEffect(() => {
     if (!noteId) return;
 
-    // 1. Extract and preserve #key=... from URL fragment or sessionStorage
-    let keyFound: string | null = null;
-    const hash = typeof window !== 'undefined' ? window.location.hash : '';
-    if (hash && hash.startsWith('#key=')) {
-      keyFound = decodeURIComponent(hash.replace('#key=', ''));
-    }
+    const syncKey = () => {
+      const keyFound = extractKeyFromBrowser();
+      if (keyFound) {
+        setEncryptionKey(keyFound);
+        activeKeyRef.current = keyFound;
+        setKeyMissingError(false);
+        try {
+          sessionStorage.setItem(`burnnote_key_${noteId}`, keyFound);
+        } catch {}
+      } else if (!activeKeyRef.current) {
+        setKeyMissingError(true);
+      }
+    };
 
-    if (!keyFound && typeof window !== 'undefined') {
-      try {
-        const storedKey = sessionStorage.getItem(`burnnote_key_${noteId}`);
-        if (storedKey) {
-          keyFound = storedKey;
-          window.location.hash = `#key=${encodeURIComponent(storedKey)}`;
-        }
-      } catch {}
-    }
-
-    if (keyFound) {
-      setEncryptionKey(keyFound);
-      activeKeyRef.current = keyFound;
-      setKeyMissingError(false);
-      try {
-        sessionStorage.setItem(`burnnote_key_${noteId}`, keyFound);
-      } catch {}
-    } else if (!activeKeyRef.current && !encryptionKey) {
-      setKeyMissingError(true);
-    }
+    syncKey();
+    window.addEventListener('hashchange', syncKey);
 
     // 2. Only check note status ONCE on initial mount
-    if (hasCheckedRef.current) return;
-    hasCheckedRef.current = true;
+    if (!hasCheckedRef.current) {
+      hasCheckedRef.current = true;
 
-    async function checkStatus() {
-      try {
-        const res = await getNoteMetadataAction(noteId);
-        if (!res.exists) {
+      async function checkStatus() {
+        try {
+          const res = await getNoteMetadataAction(noteId);
+          if (!res.exists) {
+            setStage('ERROR');
+            setErrorMessage(res.error || null);
+          } else {
+            setMetadata(res);
+            setStage('PREVIEW_PROTECTION');
+          }
+        } catch (err: any) {
           setStage('ERROR');
-          setErrorMessage(res.error || null);
-        } else {
-          setMetadata(res);
-          setStage('PREVIEW_PROTECTION');
+          setErrorMessage(err.message || null);
         }
-      } catch (err: any) {
-        setStage('ERROR');
-        setErrorMessage(err.message || null);
       }
+
+      checkStatus();
     }
 
-    checkStatus();
-  }, [noteId]);
+    return () => {
+      window.removeEventListener('hashchange', syncKey);
+    };
+  }, [noteId, extractKeyFromBrowser]);
 
   // Burn sequence -> /burned (also immediately burns Storage blob)
   const triggerBurnSequence = useCallback(() => {
@@ -246,24 +264,15 @@ export default function ViewNotePage() {
     setPasswordError(null);
     setErrorMessage(null);
 
-    let activeKey = encryptionKey || activeKeyRef.current;
+    let activeKey = encryptionKey || activeKeyRef.current || extractKeyFromBrowser();
     if (!activeKey) {
-      const hash = typeof window !== 'undefined' ? window.location.hash : '';
-      if (hash && hash.startsWith('#key=')) {
-        activeKey = decodeURIComponent(hash.replace('#key=', ''));
-      } else {
-        try {
-          activeKey = sessionStorage.getItem(`burnnote_key_${noteId}`);
-        } catch {}
-      }
-      if (activeKey) {
-        setEncryptionKey(activeKey);
-        activeKeyRef.current = activeKey;
-      } else {
-        setErrorMessage(t.view.keyMissingTitle);
-        return;
-      }
+      setKeyMissingError(true);
+      setErrorMessage(t.view.keyMissingTitle);
+      return;
     }
+    setEncryptionKey(activeKey);
+    activeKeyRef.current = activeKey;
+    setKeyMissingError(false);
 
     let passwordHashAttempt: string | undefined = undefined;
     if (metadata?.hasPassword) {
@@ -719,8 +728,8 @@ export default function ViewNotePage() {
             </div>
           )}
 
-          {/* Key Missing Alert */}
-          {keyMissingError && !encryptionKey && (
+          {/* Key Missing Alert (only shown when URL actually lacks the key) */}
+          {keyMissingError && !encryptionKey && !activeKeyRef.current && (
             <div className="p-3.5 rounded-[12px] astryx-badge-danger text-xs space-y-1">
               <p className="font-semibold flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />
