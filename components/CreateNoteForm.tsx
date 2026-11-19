@@ -84,7 +84,12 @@ export default function CreateNoteForm() {
       return;
     }
     if (file.size > planLimits.maxFileSizeBytes) {
-      setErrorMessage(t.form.fileSizeExceeded);
+      const maxMb = Math.round(planLimits.maxFileSizeBytes / (1024 * 1024));
+      setErrorMessage(
+        lang === 'uk'
+          ? `Розмір файлу перевищує ліміт вашого тарифу (макс. ${maxMb} МБ).`
+          : `File size exceeds your plan limit (max ${maxMb} MB).`
+      );
       return;
     }
 

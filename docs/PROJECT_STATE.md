@@ -240,6 +240,20 @@
 
 ---
 
+## [2026-11-19 23:02] — Task: Full Final QA Pass, Copy/Limit Sync Across 4 Languages & Support Contact (`burnnote7@gmail.com`)
+
+- **Змінені файли:** `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Додано офіційну пошту підтримки та зворотного зв'язку `burnnote7@gmail.com`:** у футері сайту (`Footer.tsx`), на сторінці тарифів (`app/pricing/page.tsx`), у кабінеті користувача (`AccountModal.tsx`) та в Command Palette (`⌘K`).
+  - **Фінальна перевірка коду на витоки секретів, баги та неточності в текстах:**
+    - Перевірено відсутність захардкоджених ключів, паролів, JWT-токенів і `console.log`.
+    - Виправлено застарілі ліміти в перекладах `pl`/`de`/`en`/`uk` (`2 MB` → `Без файлів` для Free, `200 MB / 1 000 000 симв.` → `250 MB / 500 000 симв.` для Enterprise).
+    - Виправлено повідомлення перевищення розміру файлу у `CreateNoteForm.tsx` (тепер динамічно показує `50 МБ` для PRO і `250 МБ` для Enterprise замість захардкоджених `50 МБ`).
+    - Прибрано залишкові емодзі (`🔥`, `★`), згадки `PBKDF2` у статусах форми та штучний підпис `decrypted_secret.env` у перегляді коду (`RAW / CODE`).
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
 ## [2026-11-19 22:18] — Task: Autonomous Self-Defense Shield (IPS), Anti-Screenshot Blur, Manual Invoice Approval & Vercel Cron
 
 - **Змінені файли:** `app/actions.ts`, `app/api/admin/auth/route.ts`, `app/n/[id]/page.tsx`, `components/SecurityTerminalClient.tsx`, `vercel.json`, `docs/PROJECT_STATE.md`
@@ -254,6 +268,20 @@
      - На картках незавершених інвойсів (`PENDING` / `CONFIRMING` / `EXPIRED`) у вкладці `Users & Subscriptions` додано кнопку **«Активувати вручну (+30д)»**, яка миттєво переводить інвойс у `finished` та активує тариф користувачу в `subscriptions` і `profiles`.
   4. **Автоматичний щоденний Cron-очисник (`vercel.json`):**
      - Додано розклад Vercel Cron (`0 3 * * *` → `/api/cron/cleanup`), який щоночі о 03:00 UTC автоматично очищує прострочені нотатки та залишкові зашифровані файли зі сховища `burnnote-files`.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
+## [2026-11-19 23:02] — Task: Full Final QA Pass, Copy/Limit Sync Across 4 Languages & Support Contact (`burnnote7@gmail.com`)
+
+- **Змінені файли:** `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Додано офіційну пошту підтримки та зворотного зв'язку `burnnote7@gmail.com`:** у футері сайту (`Footer.tsx`), на сторінці тарифів (`app/pricing/page.tsx`), у кабінеті користувача (`AccountModal.tsx`) та в Command Palette (`⌘K`).
+  - **Фінальна перевірка коду на витоки секретів, баги та неточності в текстах:**
+    - Перевірено відсутність захардкоджених ключів, паролів, JWT-токенів і `console.log`.
+    - Виправлено застарілі ліміти в перекладах `pl`/`de`/`en`/`uk` (`2 MB` → `Без файлів` для Free, `200 MB / 1 000 000 симв.` → `250 MB / 500 000 симв.` для Enterprise).
+    - Виправлено повідомлення перевищення розміру файлу у `CreateNoteForm.tsx` (тепер динамічно показує `50 МБ` для PRO і `250 МБ` для Enterprise замість захардкоджених `50 МБ`).
+    - Прибрано залишкові емодзі (`🔥`, `★`), згадки `PBKDF2` у статусах форми та штучний підпис `decrypted_secret.env` у перегляді коду (`RAW / CODE`).
 - **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
 
 ---
@@ -273,6 +301,20 @@
 
 ---
 
+## [2026-11-19 23:02] — Task: Full Final QA Pass, Copy/Limit Sync Across 4 Languages & Support Contact (`burnnote7@gmail.com`)
+
+- **Змінені файли:** `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Додано офіційну пошту підтримки та зворотного зв'язку `burnnote7@gmail.com`:** у футері сайту (`Footer.tsx`), на сторінці тарифів (`app/pricing/page.tsx`), у кабінеті користувача (`AccountModal.tsx`) та в Command Palette (`⌘K`).
+  - **Фінальна перевірка коду на витоки секретів, баги та неточності в текстах:**
+    - Перевірено відсутність захардкоджених ключів, паролів, JWT-токенів і `console.log`.
+    - Виправлено застарілі ліміти в перекладах `pl`/`de`/`en`/`uk` (`2 MB` → `Без файлів` для Free, `200 MB / 1 000 000 симв.` → `250 MB / 500 000 симв.` для Enterprise).
+    - Виправлено повідомлення перевищення розміру файлу у `CreateNoteForm.tsx` (тепер динамічно показує `50 МБ` для PRO і `250 МБ` для Enterprise замість захардкоджених `50 МБ`).
+    - Прибрано залишкові емодзі (`🔥`, `★`), згадки `PBKDF2` у статусах форми та штучний підпис `decrypted_secret.env` у перегляді коду (`RAW / CODE`).
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
 ## [2026-11-19 22:18] — Task: Autonomous Self-Defense Shield (IPS), Anti-Screenshot Blur, Manual Invoice Approval & Vercel Cron
 
 - **Змінені файли:** `app/actions.ts`, `app/api/admin/auth/route.ts`, `app/n/[id]/page.tsx`, `components/SecurityTerminalClient.tsx`, `vercel.json`, `docs/PROJECT_STATE.md`
@@ -287,6 +329,20 @@
      - На картках незавершених інвойсів (`PENDING` / `CONFIRMING` / `EXPIRED`) у вкладці `Users & Subscriptions` додано кнопку **«Активувати вручну (+30д)»**, яка миттєво переводить інвойс у `finished` та активує тариф користувачу в `subscriptions` і `profiles`.
   4. **Автоматичний щоденний Cron-очисник (`vercel.json`):**
      - Додано розклад Vercel Cron (`0 3 * * *` → `/api/cron/cleanup`), який щоночі о 03:00 UTC автоматично очищує прострочені нотатки та залишкові зашифровані файли зі сховища `burnnote-files`.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
+## [2026-11-19 23:02] — Task: Full Final QA Pass, Copy/Limit Sync Across 4 Languages & Support Contact (`burnnote7@gmail.com`)
+
+- **Змінені файли:** `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Додано офіційну пошту підтримки та зворотного зв'язку `burnnote7@gmail.com`:** у футері сайту (`Footer.tsx`), на сторінці тарифів (`app/pricing/page.tsx`), у кабінеті користувача (`AccountModal.tsx`) та в Command Palette (`⌘K`).
+  - **Фінальна перевірка коду на витоки секретів, баги та неточності в текстах:**
+    - Перевірено відсутність захардкоджених ключів, паролів, JWT-токенів і `console.log`.
+    - Виправлено застарілі ліміти в перекладах `pl`/`de`/`en`/`uk` (`2 MB` → `Без файлів` для Free, `200 MB / 1 000 000 симв.` → `250 MB / 500 000 симв.` для Enterprise).
+    - Виправлено повідомлення перевищення розміру файлу у `CreateNoteForm.tsx` (тепер динамічно показує `50 МБ` для PRO і `250 МБ` для Enterprise замість захардкоджених `50 МБ`).
+    - Прибрано залишкові емодзі (`🔥`, `★`), згадки `PBKDF2` у статусах форми та штучний підпис `decrypted_secret.env` у перегляді коду (`RAW / CODE`).
 - **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
 
 ---
@@ -305,6 +361,20 @@
 
 ---
 
+## [2026-11-19 23:02] — Task: Full Final QA Pass, Copy/Limit Sync Across 4 Languages & Support Contact (`burnnote7@gmail.com`)
+
+- **Змінені файли:** `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Додано офіційну пошту підтримки та зворотного зв'язку `burnnote7@gmail.com`:** у футері сайту (`Footer.tsx`), на сторінці тарифів (`app/pricing/page.tsx`), у кабінеті користувача (`AccountModal.tsx`) та в Command Palette (`⌘K`).
+  - **Фінальна перевірка коду на витоки секретів, баги та неточності в текстах:**
+    - Перевірено відсутність захардкоджених ключів, паролів, JWT-токенів і `console.log`.
+    - Виправлено застарілі ліміти в перекладах `pl`/`de`/`en`/`uk` (`2 MB` → `Без файлів` для Free, `200 MB / 1 000 000 симв.` → `250 MB / 500 000 симв.` для Enterprise).
+    - Виправлено повідомлення перевищення розміру файлу у `CreateNoteForm.tsx` (тепер динамічно показує `50 МБ` для PRO і `250 МБ` для Enterprise замість захардкоджених `50 МБ`).
+    - Прибрано залишкові емодзі (`🔥`, `★`), згадки `PBKDF2` у статусах форми та штучний підпис `decrypted_secret.env` у перегляді коду (`RAW / CODE`).
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
 ## [2026-11-19 22:18] — Task: Autonomous Self-Defense Shield (IPS), Anti-Screenshot Blur, Manual Invoice Approval & Vercel Cron
 
 - **Змінені файли:** `app/actions.ts`, `app/api/admin/auth/route.ts`, `app/n/[id]/page.tsx`, `components/SecurityTerminalClient.tsx`, `vercel.json`, `docs/PROJECT_STATE.md`
@@ -323,12 +393,40 @@
 
 ---
 
+## [2026-11-19 23:02] — Task: Full Final QA Pass, Copy/Limit Sync Across 4 Languages & Support Contact (`burnnote7@gmail.com`)
+
+- **Змінені файли:** `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Додано офіційну пошту підтримки та зворотного зв'язку `burnnote7@gmail.com`:** у футері сайту (`Footer.tsx`), на сторінці тарифів (`app/pricing/page.tsx`), у кабінеті користувача (`AccountModal.tsx`) та в Command Palette (`⌘K`).
+  - **Фінальна перевірка коду на витоки секретів, баги та неточності в текстах:**
+    - Перевірено відсутність захардкоджених ключів, паролів, JWT-токенів і `console.log`.
+    - Виправлено застарілі ліміти в перекладах `pl`/`de`/`en`/`uk` (`2 MB` → `Без файлів` для Free, `200 MB / 1 000 000 симв.` → `250 MB / 500 000 симв.` для Enterprise).
+    - Виправлено повідомлення перевищення розміру файлу у `CreateNoteForm.tsx` (тепер динамічно показує `50 МБ` для PRO і `250 МБ` для Enterprise замість захардкоджених `50 МБ`).
+    - Прибрано залишкові емодзі (`🔥`, `★`), згадки `PBKDF2` у статусах форми та штучний підпис `decrypted_secret.env` у перегляді коду (`RAW / CODE`).
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
 ## [2026-11-19 22:24] — Task: Zero-Knowledge Admin Privacy Hardening (Remove Individual Active Notes Listing & Note IDs from Logs)
 
 - **Змінені файли:** `app/actions.ts`, `components/SecurityTerminalClient.tsx`, `docs/PROJECT_STATE.md`
 - **Що зроблено:**
   - Повністю видалено список окремих активних нотаток (`activeNotesList`) та дію `adminForceBurnNoteAction` з адмін-панелі (`/security`) і серверної телеметрії (`getAdminTelemetryAction`). Адміністратор бачить виключно знеособлену агреговану статистику (загальну кількість створених/спалених нотаток) без жодного переліку чужих нотаток.
   - Прибрано префікси ID нотаток (`[noteId.slice(0, 8)...]`) із записів у `security_logs` (`NOTE_CREATED`, `NOTE_CONSUMED`, `STORAGE_FILE_BURNED`, `BRUTEFORCE_ATTEMPT`), щоб у терміналі логів навіть часткові ідентифікатори чужих нотаток ніколи не світилися.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
+## [2026-11-19 23:02] — Task: Full Final QA Pass, Copy/Limit Sync Across 4 Languages & Support Contact (`burnnote7@gmail.com`)
+
+- **Змінені файли:** `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Додано офіційну пошту підтримки та зворотного зв'язку `burnnote7@gmail.com`:** у футері сайту (`Footer.tsx`), на сторінці тарифів (`app/pricing/page.tsx`), у кабінеті користувача (`AccountModal.tsx`) та в Command Palette (`⌘K`).
+  - **Фінальна перевірка коду на витоки секретів, баги та неточності в текстах:**
+    - Перевірено відсутність захардкоджених ключів, паролів, JWT-токенів і `console.log`.
+    - Виправлено застарілі ліміти в перекладах `pl`/`de`/`en`/`uk` (`2 MB` → `Без файлів` для Free, `200 MB / 1 000 000 симв.` → `250 MB / 500 000 симв.` для Enterprise).
+    - Виправлено повідомлення перевищення розміру файлу у `CreateNoteForm.tsx` (тепер динамічно показує `50 МБ` для PRO і `250 МБ` для Enterprise замість захардкоджених `50 МБ`).
+    - Прибрано залишкові емодзі (`🔥`, `★`), згадки `PBKDF2` у статусах форми та штучний підпис `decrypted_secret.env` у перегляді коду (`RAW / CODE`).
 - **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
 
 ---
@@ -346,6 +444,20 @@
      - На екрані створеної нотатки додано індикатор стану в реальному часі (оновлення кожні 12с або по кнопці «Перевірити статус»): `Очікує прочитання` → `Нотатку прочитано та знищено о HH:MM:SS` без жодного доступу до вмісту чи ключа.
   4. **Одноразовий «Запит секрету» (`/request`, `app/request/page.tsx`, `components/Navbar.tsx`, `components/CommandPalette.tsx`):**
      - Нова сторінка `/request` дозволяє згенерувати персональне посилання-запит для клієнта/колеги (`?mode=reply&from=...&label=...`), відкривши яке, людина шифрує пароль чи ключ у браузері та отримує одноразове BurnNote-посилання для відправки у відповідь.
+- **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
+
+---
+
+## [2026-11-19 23:02] — Task: Full Final QA Pass, Copy/Limit Sync Across 4 Languages & Support Contact (`burnnote7@gmail.com`)
+
+- **Змінені файли:** `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `lib/i18n/translations.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - **Додано офіційну пошту підтримки та зворотного зв'язку `burnnote7@gmail.com`:** у футері сайту (`Footer.tsx`), на сторінці тарифів (`app/pricing/page.tsx`), у кабінеті користувача (`AccountModal.tsx`) та в Command Palette (`⌘K`).
+  - **Фінальна перевірка коду на витоки секретів, баги та неточності в текстах:**
+    - Перевірено відсутність захардкоджених ключів, паролів, JWT-токенів і `console.log`.
+    - Виправлено застарілі ліміти в перекладах `pl`/`de`/`en`/`uk` (`2 MB` → `Без файлів` для Free, `200 MB / 1 000 000 симв.` → `250 MB / 500 000 симв.` для Enterprise).
+    - Виправлено повідомлення перевищення розміру файлу у `CreateNoteForm.tsx` (тепер динамічно показує `50 МБ` для PRO і `250 МБ` для Enterprise замість захардкоджених `50 МБ`).
+    - Прибрано залишкові емодзі (`🔥`, `★`), згадки `PBKDF2` у статусах форми та штучний підпис `decrypted_secret.env` у перегляді коду (`RAW / CODE`).
 - **Поточний статус:** ✅ Done (`tsc --noEmit` PASS, deployed to `https://burnnote-eta.vercel.app`)
 
 ---

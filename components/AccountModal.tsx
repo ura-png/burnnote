@@ -261,6 +261,16 @@ export default function AccountModal() {
               <span>{t.account.logoutBtn}</span>
             </button>
           </div>
+
+          <div className="pt-3 border-t border-[var(--color-border)] text-center text-[11px] text-[var(--color-text-tertiary)]">
+            {lang === 'uk' ? 'Питання щодо оплати чи акаунту? Напишіть на ' : 'Need help with billing or your account? Email '}
+            <a
+              href="mailto:burnnote7@gmail.com"
+              className="font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline underline-offset-2"
+            >
+              burnnote7@gmail.com
+            </a>
+          </div>
         </motion.div>
       </div>
     </AnimatePresence>

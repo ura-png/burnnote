@@ -2,13 +2,15 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Flame, Command } from 'lucide-react';
+import { Flame, Command, Mail } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useModals } from '@/context/ModalContext';
 import LanguageSwitcher from './LanguageSwitcher';
 
+export const SUPPORT_EMAIL = 'burnnote7@gmail.com';
+
 export default function Footer() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { openSecurityArch, openTerms, openCommandPalette } = useModals();
 
   return (
@@ -32,6 +34,26 @@ export default function Footer() {
               <span className="text-[var(--color-text-tertiary)]">·</span>
               <span>{t.footer.e2e}</span>
             </p>
+            <div className="pt-0.5">
+              <a
+                href={`mailto:${SUPPORT_EMAIL}`}
+                className="inline-flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+                <span>
+                  {lang === 'uk'
+                    ? 'Підтримка та зв’язок:'
+                    : lang === 'pl'
+                    ? 'Kontakt i wsparcie:'
+                    : lang === 'de'
+                    ? 'Support & Kontakt:'
+                    : 'Support & Contact:'}
+                </span>
+                <span className="font-mono font-medium text-[var(--color-text-primary)] underline underline-offset-4">
+                  {SUPPORT_EMAIL}
+                </span>
+              </a>
+            </div>
           </div>
 
           {/* Right Utilities */}
@@ -57,7 +79,7 @@ export default function Footer() {
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[var(--color-text-tertiary)]">
           <span>{t.footer.rights}</span>
 
-          <div className="flex flex-wrap items-center gap-6 text-[var(--color-text-secondary)]">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[var(--color-text-secondary)]">
             <button
               type="button"
               onClick={openSecurityArch}
@@ -78,6 +100,30 @@ export default function Footer() {
             >
               {t.footer.pricingLink}
             </Link>
+            <Link
+              href="/request"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Запросити секрет'
+                : lang === 'pl'
+                ? 'Poproś o sekret'
+                : lang === 'de'
+                ? 'Geheimnis anfragen'
+                : 'Request Secret'}
+            </Link>
+            <a
+              href={`mailto:${SUPPORT_EMAIL}`}
+              className="hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Написати нам'
+                : lang === 'pl'
+                ? 'Kontakt'
+                : lang === 'de'
+                ? 'Kontakt'
+                : 'Contact'}
+            </a>
           </div>
         </div>
       </div>

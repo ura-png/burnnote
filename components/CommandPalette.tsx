@@ -168,6 +168,20 @@ export default function CommandPalette() {
         },
       },
       {
+        id: 'contact-support',
+        title: lang === 'uk' ? 'Написати в підтримку (burnnote7@gmail.com)' : 'Contact Support (burnnote7@gmail.com)',
+        subtitle:
+          lang === 'uk'
+            ? 'Зворотний зв’язок, питання щодо тарифів або безпеки'
+            : 'Feedback, billing help, or security inquiries',
+        category: t.commandPalette.sectionLegal,
+        icon: <FileText className="w-4 h-4" />,
+        action: () => {
+          closeCommandPalette();
+          window.location.href = 'mailto:burnnote7@gmail.com';
+        },
+      },
+      {
         id: 'terms',
         title: t.commandPalette.actionTerms,
         subtitle: 'Legal disclaimer, zero-liability & end-user responsibilities',

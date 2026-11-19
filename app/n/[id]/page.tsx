@@ -904,7 +904,7 @@ export default function ViewNotePage() {
                     <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)] text-[11px] text-[var(--color-text-secondary)]">
                       <span className="flex items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
                         <Code2 className="w-3.5 h-3.5" />
-                        decrypted_secret.env
+                        {lang === 'uk' ? 'КОД / ТЕКСТ' : 'RAW / CODE'}
                       </span>
                       <span>{decryptedContent ? decryptedContent.split('\n').length : 0} lines</span>
                     </div>

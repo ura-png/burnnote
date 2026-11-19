@@ -583,9 +583,18 @@ function PricingContent() {
 
       {/* FAQ Section */}
       <div className="space-y-6 pt-8 border-t border-[var(--color-border)]">
-        <h3 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
-          {t.pricing.faqTitle}
-        </h3>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
+            {t.pricing.faqTitle}
+          </h3>
+          <a
+            href="mailto:burnnote7@gmail.com"
+            className="text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+          >
+            Підтримка:{' '}
+            <span className="font-mono underline underline-offset-4">burnnote7@gmail.com</span>
+          </a>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           <div className="astryx-surface p-5 space-y-2">
