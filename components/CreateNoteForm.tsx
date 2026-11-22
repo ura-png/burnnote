@@ -33,6 +33,7 @@ import {
   sanitizeAttachmentFilename,
 } from '@/lib/security-and-crypto';
 import { createBurnNoteAction, acceptTermsAction } from '@/app/actions';
+import { fetchAndSolvePowChallenge } from '@/lib/pow-client';
 import { formatBytes } from '@/lib/utils';
 import CreatedNoteModal from './CreatedNoteModal';
 import { useLanguage } from '@/context/LanguageContext';
@@ -42,9 +43,10 @@ import { useModals, TERMS_STORAGE_KEY } from '@/context/ModalContext';
 export default function CreateNoteForm() {
   const router = useRouter();
   const { t, lang } = useLanguage();
-  const { isPro, isEnterprise, planLimits, openProGateModal } = useAuth();
+  const { user, isPro, isEnterprise, planLimits, openProGateModal } = useAuth();
   const { openTermsGate } = useModals();
   const [content, setContent] = useState('');
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [isCodeSnippet, setIsCodeSnippet] = useState(false);
   const [isPrivacyMasked, setIsPrivacyMasked] = useState(false);
   const [expiresInHours, setExpiresInHours] = useState(24);
@@ -463,7 +465,10 @@ export default function CreateNoteForm() {
       };
 
       // 3. Encrypt the note JSON with the effective AES-256-GCM key (dual-key when password is set)
-      const { ciphertext } = await encryptNote(JSON.stringify(payloadToEncrypt), effectiveEncryptionKey);
+      const [{ ciphertext }, powResult] = await Promise.all([
+        encryptNote(JSON.stringify(payloadToEncrypt), effectiveEncryptionKey),
+        !user ? fetchAndSolvePowChallenge() : Promise.resolve(null),
+      ]);
 
       setEncryptionStatus(t.form.statusSending);
 
@@ -476,6 +481,9 @@ export default function CreateNoteForm() {
         fileSizeBytes: storageFileSizeBytes,
         preAllocatedNoteId: storageNoteId,
         uploadProofToken,
+        powChallenge: powResult?.powChallenge,
+        powSolution: powResult?.powSolution,
+        website: honeypotWebsite || undefined,
       });
 
       // If user already accepted Terms in localStorage but the HttpOnly cookie wasn't synced yet,
@@ -497,6 +505,9 @@ export default function CreateNoteForm() {
             fileSizeBytes: storageFileSizeBytes,
             preAllocatedNoteId: storageNoteId,
             uploadProofToken,
+            powChallenge: powResult?.powChallenge,
+            powSolution: powResult?.powSolution,
+            website: honeypotWebsite || undefined,
           });
         }
       }
@@ -570,6 +581,17 @@ export default function CreateNoteForm() {
       onSubmit={handleSubmit}
       className="astryx-surface max-w-4xl mx-auto overflow-hidden"
     >
+      {/* Hidden Bot Honeypot Field (invisible to humans) */}
+      <input
+        type="text"
+        name="website"
+        value={honeypotWebsite}
+        onChange={(e) => setHoneypotWebsite(e.target.value)}
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        className="hidden"
+      />
       {/* Top Toolbar — Clean Astryx Segmented Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)]">
         {/* Left: Mode Switcher */}

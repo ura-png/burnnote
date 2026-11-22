@@ -532,18 +532,42 @@
 
 ---
 
+## [2026-11-22 20:32] — Task: Stage 6 Phase 7 — Proactive Active Defense (Invisible PoW, Scanner Honeypot Trap, Bot Honeypot Fields, Edge Exploit Shield, Clipboard Auto-Wipe & Vercel Edge Firewall)
+
+- **Змінені файли:** `lib/pow-server.ts` (створено), `lib/pow-client.ts` (створено), `app/api/security/challenge/route.ts` (створено), `app/api/security/trap/route.ts` (створено), `middleware.ts`, `next.config.mjs`, `lib/validations.ts`, `lib/auth-server.ts`, `lib/utils.ts`, `lib/rate-limit-server.ts`, `app/api/auth/signup/route.ts`, `app/actions.ts`, `components/CreateNoteForm.tsx`, `app/request/page.tsx`, `components/AuthModal.tsx`, `context/AuthContext.tsx`, `app/n/[id]/page.tsx`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  1. **Невидимий криптографічний Proof-of-Work (`SHA-256 Hashcash`) для анонімних гостей (`lib/pow-server.ts`, `lib/pow-client.ts`, `GET /api/security/challenge`, `app/actions.ts`):**
+     - Авторизовані користувачі створюють нотатки миттєво без PoW; анонімні гості прозоро розв'язують короткий `14-bit` SHA-256 челендж у браузері (~20–40 мс через Web Crypto API), який автоматично посилюється до `18-bit` (~0.35 с) у режимі Under-Attack Shield.
+     - Токен підписано `HMAC-SHA256`, прив'язано до нормалізованого IP/підмережі `/64`, має TTL 5 хв та одноразовий nonce (`claimOnceDistributed`) — повторне використання токена ботами відхиляється.
+  2. **Активна Honeypot-пастка для сканерів вразливостей (`middleware.ts` → `/api/security/trap`):**
+     - Проби класичних шляхів сканерів (`/.env`, `/.git/*`, `/wp-login.php`, `/phpmyadmin*`, `/xmlrpc.php`, `/backup.sql`, `/actuator*`, `/cgi-bin/*` тощо) непомітно перенаправляються на `/api/security/trap`, який **миттєво банить IP/IPv6-`/64` на 24 години** (`ADMIN_BREACH`, immediate), записує дедупліковану подію `HONEYPOT_TRAP_TRIGGERED` і віддає стелс-відповідь `404`.
+  3. **Приховані Honeypot-поля форм проти авто-ботів (`CreateNoteForm.tsx`, `app/request/page.tsx`, `AuthModal.tsx`, `app/actions.ts`, `app/api/auth/signup/route.ts`):**
+     - Невидиме поле `website` (`tabIndex={-1}`, `aria-hidden="true"`, `className="hidden"`) — звичайні користувачі його ніколи не заповнюють; бот, який заповнює всі поля форми, миттєво отримує `403` та 24-годинний бан.
+  4. **Edge-щит від сканерів, експлойт-сигнатур і небезпечних методів (`middleware.ts`):**
+     - На рівні Edge (0 запитів до БД) блокуються `TRACE`/`TRACK`/`CONNECT`/`DEBUG` (`405`), URL довші за `2048` байт (`414`), відомі User-Agent сканерів (`sqlmap`, `nikto`, `nmap`, `nuclei`, `ffuf`, `gobuster` тощо → `403`) та URL-експлойти з дворазовим URL-декодуванням (`${jndi:`, `$%7Bjndi:`, `%252e%252e%252f`, `<script`, `union select`, `/etc/passwd` → `403`).
+  5. **Автоочищення буфера обміну після копіювання секрету (`app/n/[id]/page.tsx`):**
+     - Після натискання «Копіювати» на розшифрованій нотатці запускається 30-секундний зворотний відлік, після чого `navigator.clipboard.writeText('')` автоматично стирає секрет із буфера обміну ОС (а також миттєво очищає буфер і `password` при натисканні «Спалити зараз» або закритті сторінки).
+  6. **Додаткові мікро-захисти:**
+     - `next.config.mjs`: `poweredByHeader: false`, `X-DNS-Prefetch-Control: off`, `X-Permitted-Cross-Domain-Policies: none`, `X-Download-Options: noopen`, `Origin-Agent-Cluster: ?1`, розширений `Permissions-Policy`, жорсткий CSP (`img-src 'self' data: blob:`, `worker-src 'none'`, `media-src 'none'`, `child-src 'none'`, видалено `wss://*.supabase.co`).
+     - `lib/auth-server.ts`: нормалізація Gmail-крапок та `+subaddress` тегів (`v.i.c.t.i.m+99@gmail.com` → `victim@gmail.com`) у `hashEmailForRateLimit`, щоб неможливо було обходити ліміт по email-хешу.
+     - `app/api/auth/signup/route.ts`: заборона паролів лише з пробілів; `lib/utils.ts`: захист `formatBytes`/`formatTimeRemaining` від `NaN`/`Infinity`/від'ємних значень; `lib/rate-limit-server.ts`: CRLF-санітизація проти Log Injection.
+     - **Vercel Edge Firewall (LIVE):** опубліковано постійне Edge-блокування IP атакувальників (`194.44.57.158`, `198.51.100.77`), увімкнено `Bot Protection → Challenge` та видалено мертві `UPSTASH_REDIS_*` змінні.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 26/26 routes, 19/19 E2E security assertions PASS + live Supabase test cleanup verified)
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |
 |-----------|--------|---------------|
-| Next.js | ✅ | 14.2.35 (`npm run build` PASS — 25 routes, `tsc --noEmit` PASS) |
-| Supabase DB & Storage | ✅ | Stage 2 + Stage 5 Storage (LIVE) + Stage 5 Billing (`payment_invoices`, `subscriptions`) + Stage 5 Auth (`profiles` LIVE) |
-| Supabase Auth & Profiles | ✅ | Email/Password + Google OAuth + Apple OAuth prep (`NEXT_PUBLIC_ENABLE_APPLE_AUTH`), `/auth/callback`, disposable+MX check, Upstash RL, anti-enumeration, `profiles` + `subscriptions`/`payment_invoices` → `user_id` (`docs/migration_stage5_auth.sql`) |
-| Crypto Billing (NOWPayments) | ✅ | `POST /api/billing/checkout` (тільки для авторизованих із підтвердженим email) + `POST /api/billing/webhook/nowpayments` (HMAC-SHA512 + idempotent 30d + sync `profiles` & `subscriptions`) + `GET /api/billing/status` |
-| Encrypted File Attachments | ✅ | Direct AES-256-GCM binary (`BNF3`) → Signed Upload/Download URLs (`PRO 50MB`, `ENT 250MB`), авто-видалення при Burn/Expire + Cron cleanup |
-| Upstash Redis | ✅ | Tiered Rate Limits (15/60/180 create/upload, 20 consume, 10 serial probe) + IP Blocklist |
+| Next.js | ✅ | 14.2.35 (`npm run build` PASS — 26 routes, `tsc --noEmit` PASS) |
+| Supabase DB & Storage | ✅ | Stage 2 + Stage 5 Storage + Billing + Auth + Stage 6 Hardening (`CHECK` constraints, `rate_limit_buckets`, `blocked_ips`, `security_state`, 6 `service_role` RPCs LIVE) |
+| Supabase Auth & Profiles | ✅ | Email/Password + Google OAuth + Apple OAuth prep, `/auth/callback`, disposable+MX check, Gmail dot/`+` RL normalization, honeypot field, anti-enumeration |
+| Active Security & IPS | ✅ | Edge WAF/Exploit/Scanner shield, Active Honeypot Trap (`/api/security/trap` 24h auto-ban), Anonymous SHA-256 PoW (`14/18-bit`), Distributed Postgres IPS, Vercel Edge Firewall (`Bot Protection: Challenge` + IP blocks) |
+| Crypto Billing (NOWPayments) | ✅ | `POST /api/billing/checkout` + `POST /api/billing/webhook/nowpayments` (HMAC-SHA512, prorated upgrade, idempotent atomic claim) + `GET /api/billing/status` |
+| Encrypted File Attachments | ✅ | Direct AES-256-GCM binary (`BNF3`) → Signed Upload/Download URLs (`PRO 50MB`, `ENT 250MB`), pending orphan-bomb purge, real size verification, global 750MB quota |
 | Terms Gate | ✅ | Серверна перевірка через підписаний HttpOnly cookie `burnnote_terms_accepted` |
-| Crypto Format | ✅ | AES-256-GCM `v3:<iv>:<cipher>` + `BNF3` binary blobs + PBKDF2-SHA256 `600,000` iter + per-note salt |
+| Crypto Format | ✅ | AES-256-GCM `v3:<iv>:<cipher>` + `BNF3` binary blobs + Dual-Key PBKDF2-SHA256 `600,000` iter + 30s Clipboard Auto-Wipe + Instant `#key=` URL Scrub |
 | Plan Limits | ✅ | FREE (2k / 0MB / 24h / 1v), PRO (100k / 50MB / 24h / 1-5v), ENT (500k / 250MB / 72h / 1-20v) |
 | Admin Security | ✅ | `/admin` видалено; `/security/gate` + `/api/admin/auth` (2h HttpOnly Strict, Role, TOTP MFA, IP Allowlist, Audit Logs) |
-| UI Astryx Design System | ✅ | Оновлено за `https://astryx.atmeta.com`: Warm Editorial Light (`#F8F4ED`/`#FFFFFF`/`#15110C`) + Matte Obsidian Dark (`#111112`/`#1B1B1E`), `Figtree` + `JetBrains Mono`, pill-кнопки, Light/Dark toggle, без неонового «нейрослопу» |
+| UI Astryx Design System | ✅ | Warm Editorial Light (`#F8F4ED`/`#FFFFFF`/`#15110C`) + Matte Obsidian Dark (`#111112`/`#1B1B1E`), `Figtree` + `JetBrains Mono`, pill-кнопки, Light/Dark toggle |

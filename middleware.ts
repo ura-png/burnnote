@@ -2,6 +2,17 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 
+const BLOCKED_HTTP_METHODS = new Set(['TRACE', 'TRACK', 'CONNECT', 'DEBUG']);
+
+const SCANNER_UA_REGEX =
+  /\b(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|hydra|acunetix|nessus|openvas|burpcollaborator|havij|commix|wpscan|skipfish|paros)\b/i;
+
+const EXPLOIT_URL_PATTERN =
+  /(\$\{jndi:|%24%7bjndi:|\.\.[/\\]|\.\.%2f|\.\.%5c|%00|<script|%3cscript|union(\+|%20)select|etc\/passwd|win\.ini)/i;
+
+const HONEYPOT_PATH_REGEX =
+  /^\/(\.env(\..+)?|\.git(\/.*)?|\.aws(\/.*)?|\.ssh(\/.*)?|wp-login\.php|wp-admin(\/.*)?|wp-config\.php|xmlrpc\.php|phpmyadmin(\/.*)?|pma(\/.*)?|admin\.php|config\.php|backup\.sql|dump\.sql|db\.sql|server-status|actuator(\/.*)?|cgi-bin(\/.*)?|\.DS_Store|vendor\/phpunit(\/.*)?)$/i;
+
 function isIpAllowedForAdmin(ip: string): boolean {
   const raw = (process.env.ADMIN_ALLOWED_IPS || '').trim();
   if (!raw) return true; // Open when ADMIN_ALLOWED_IPS is not configured
@@ -23,10 +34,20 @@ function isSameOriginUrl(urlValue: string | null, host: string | null): boolean 
 }
 
 export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
   const isServerAction = Boolean(request.headers.get('next-action'));
 
-  // 0A. Defense-in-depth against CVE-2025-29927 middleware subrequest spoofing
+  // 0A. Block dangerous / legacy HTTP methods
+  if (BLOCKED_HTTP_METHODS.has(request.method.toUpperCase())) {
+    return new NextResponse(null, { status: 405 });
+  }
+
+  // 0B. Reject absurdly long URLs (prevents URL buffer / cache-key DoS)
+  if (pathname.length + search.length > 2048) {
+    return new NextResponse('URI Too Long', { status: 414 });
+  }
+
+  // 0C. Defense-in-depth against CVE-2025-29927 middleware subrequest spoofing
   if (request.headers.get('x-middleware-subrequest')) {
     return NextResponse.json(
       { success: false, error: 'Forbidden request header.' },
@@ -34,7 +55,33 @@ export function middleware(request: NextRequest) {
     );
   }
 
-  // 0B. Block Next.js Image Optimization endpoint (unused; closes image proxy DoS/RCE surface)
+  // 0D. Block known automated vulnerability scanners & exploit payloads at Edge (0 DB cost)
+  const userAgent = request.headers.get('user-agent') || '';
+  if (userAgent.length > 1024 || SCANNER_UA_REGEX.test(userAgent)) {
+    return new NextResponse('Forbidden', { status: 403 });
+  }
+
+  const fullTarget = `${pathname}${search}`;
+  let decodedTarget = fullTarget;
+  try {
+    // Decode up to 2 passes so partial/mixed/double URL-encoded exploits ($%7Bjndi:, %252e%252e%252f) cannot bypass
+    decodedTarget = decodeURIComponent(fullTarget);
+    if (decodedTarget.includes('%')) {
+      decodedTarget = decodeURIComponent(decodedTarget);
+    }
+  } catch {}
+  if (EXPLOIT_URL_PATTERN.test(fullTarget) || EXPLOIT_URL_PATTERN.test(decodedTarget)) {
+    return new NextResponse('Forbidden', { status: 403 });
+  }
+
+  // 0E. Active Honeypot Trap: rewrite classic exploit scanner probes to instant-ban trap handler
+  if (HONEYPOT_PATH_REGEX.test(pathname)) {
+    const trapUrl = new URL('/api/security/trap', request.url);
+    trapUrl.searchParams.set('path', pathname);
+    return NextResponse.rewrite(trapUrl);
+  }
+
+  // 0F. Block Next.js Image Optimization endpoint (unused; closes image proxy DoS/RCE surface)
   if (pathname === '/_next/image' || pathname.startsWith('/_next/image/')) {
     return new NextResponse(null, { status: 404 });
   }
@@ -85,7 +132,6 @@ export function middleware(request: NextRequest) {
     const isCronRoute = pathname.startsWith('/api/cron/');
 
     if (request.method === 'POST' && !isWebhookRoute && !isCronRoute) {
-      // If Origin header is present, it MUST strictly match the request Host
       if (origin) {
         if (!isSameOriginUrl(origin, host)) {
           return NextResponse.json(
@@ -98,8 +144,6 @@ export function middleware(request: NextRequest) {
           );
         }
       } else {
-        // For browser-invoked Server Actions (`Next-Action`) and sensitive session endpoints,
-        // require same-origin Referer when Origin is omitted
         const requiresBrowserOrigin =
           isServerAction ||
           pathname.startsWith('/api/admin/auth') ||
@@ -123,5 +167,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)'],
+  matcher: ['/((?!_next/static|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)'],
 };

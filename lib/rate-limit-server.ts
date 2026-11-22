@@ -488,12 +488,14 @@ export async function recordThreatStrikeDistributed(
         .then(() => {}, () => {});
     }
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`autoban:${cleanIp}`, 300_000)) {
+      const safeIp = sanitizeLogText(cleanIp, 64);
+      const safeReason = sanitizeLogText(reason, 64);
       supabaseAdmin
         .from('security_logs')
         .insert({
-          ip_address: cleanIp,
+          ip_address: safeIp,
           action: 'AUTO_IP_BANNED',
-          details: `Автономний щит автоматично заблокував IP ${cleanIp} на 24 год (причина: ${reason}).`,
+          details: `Автономний щит автоматично заблокував IP ${safeIp} на 24 год (причина: ${safeReason}).`,
         })
         .then(() => {}, () => {});
     }
@@ -779,11 +781,15 @@ export function shouldLogSecurityEvent(key: string, cooldownMs = 60_000): boolea
   return true;
 }
 
+function sanitizeLogText(value: string, maxLen = 280): string {
+  return (value || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLen);
+}
+
 /**
  * Server-only helper to log unauthorized /security page access attempts (never exposed as a public Server Action).
  */
 export async function logUnauthorizedAdminPageAttempt(ip: string): Promise<void> {
-  const cleanIp = (ip || '127.0.0.1').trim();
+  const cleanIp = sanitizeLogText(ip || '127.0.0.1', 64);
   if (!shouldLogSecurityEvent(`unauth_admin:${cleanIp}`, 60_000)) {
     return;
   }

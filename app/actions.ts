@@ -48,6 +48,7 @@ import {
   type BillingPlanSlug,
 } from '@/lib/billing-server';
 import { extractClientIpFromHeaders, isValidIp } from '@/lib/client-ip';
+import { verifyPowSolution } from '@/lib/pow-server';
 import {
   checkDistributedRateLimit,
   isIpBlockedDistributed,
@@ -195,6 +196,9 @@ export async function createBurnNoteAction(data: {
   fileSizeBytes?: number | null;
   preAllocatedNoteId?: string | null;
   uploadProofToken?: string | null;
+  powChallenge?: string | null;
+  powSolution?: string | null;
+  website?: string | null;
 }) {
   const ip = getClientIp();
 
@@ -217,6 +221,26 @@ export async function createBurnNoteAction(data: {
     return { success: false, error: `Помилка валідації вхідних даних: ${errorMsg}` };
   }
   const cleanData = validation.data;
+
+  // 1B. Hidden Bot Honeypot Trap: real humans never populate invisible `website` field
+  if (cleanData.website && cleanData.website.trim().length > 0) {
+    await recordThreatStrikeDistributed(ip, 'ADMIN_BREACH', true);
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`honeypot:note:${ip}`, 3600_000)) {
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: ip,
+          action: 'HONEYPOT_BOT_FIELD',
+          details: `Спрацювала прихована bot-пастка при створенні нотатки — IP ${ip} заблоковано на 24 год.`,
+        })
+        .then(() => {}, () => {});
+    }
+    return {
+      success: false,
+      blocked: true,
+      error: 'Запит заблоковано системою безпеки (403 Blocked).',
+    };
+  }
 
   // 2. Check user session (Supabase Auth ONLY) & Terms Gate cookie
   let isPro = false;
@@ -256,6 +280,32 @@ export async function createBurnNoteAction(data: {
         rateLimited: true,
         error:
           'Система активного захисту відбиває атаку ботів. Для створення нотаток без черги увійдіть у свій акаунт або зачекайте.',
+      };
+    }
+  }
+
+  // 2C. Cryptographic Proof-of-Work Anti-Spam Shield (Anonymous Guests Only)
+  // Authenticated users bypass PoW seamlessly; anonymous guests solve an invisible SHA-256 Hashcash challenge
+  // (14 bits normal ~25ms; 18 bits Under-Attack ~0.4s) bound to their IP and single-use nonce.
+  if (!effectiveUserId) {
+    const minDifficulty = shieldState.isUnderAttackActive ? 18 : 14;
+    const powCheck = verifyPowSolution({
+      challengeToken: cleanData.powChallenge,
+      solution: cleanData.powSolution,
+      ip,
+      minDifficulty,
+    });
+    const powNonceFresh =
+      powCheck.valid && powCheck.nonce
+        ? await claimOnceDistributed(`pow:${powCheck.nonce}`, 360)
+        : false;
+
+    if (!powCheck.valid || !powNonceFresh) {
+      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+      return {
+        success: false,
+        error:
+          'Не пройдено криптографічну антибот-перевірку (Proof-of-Work). Оновіть сторінку та спробуйте ще раз.',
       };
     }
   }

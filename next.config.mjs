@@ -3,6 +3,7 @@ const isProd = process.env.NODE_ENV === 'production';
 
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
   images: {
     // Permanently disable Next.js Image Optimization API (/_next/image) to eliminate SSRF/DoS/RCE/cache-exhaustion attack surface
     unoptimized: true,
@@ -41,12 +42,28 @@ const nextConfig = {
           value: "no-referrer",
         },
         {
+          key: "X-DNS-Prefetch-Control",
+          value: "off",
+        },
+        {
+          key: "X-Permitted-Cross-Domain-Policies",
+          value: "none",
+        },
+        {
+          key: "X-Download-Options",
+          value: "noopen",
+        },
+        {
+          key: "Origin-Agent-Cluster",
+          value: "?1",
+        },
+        {
           key: "Strict-Transport-Security",
           value: "max-age=63072000; includeSubDomains; preload",
         },
         {
           key: "Permissions-Policy",
-          value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+          value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), browsing-topics=()",
         },
         {
           key: "Cross-Origin-Opener-Policy",
@@ -62,10 +79,14 @@ const nextConfig = {
             "default-src 'self'",
             "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-            "img-src 'self' data: blob: https:",
+            "img-src 'self' data: blob:",
             "font-src 'self' data: https://fonts.gstatic.com",
-            "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.upstash.io",
+            "connect-src 'self' https://*.supabase.co https://*.upstash.io",
             "object-src 'none'",
+            "worker-src 'none'",
+            "media-src 'none'",
+            "child-src 'none'",
+            "manifest-src 'self'",
             "base-uri 'self'",
             "form-action 'self'",
             "frame-ancestors 'none'",

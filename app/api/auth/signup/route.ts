@@ -8,7 +8,7 @@ import {
 } from '@/lib/auth-server';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
-import { isIpBlockedDistributed, recordThreatStrikeDistributed } from '@/lib/rate-limit-server';
+import { isIpBlockedDistributed, recordThreatStrikeDistributed, shouldLogSecurityEvent } from '@/lib/rate-limit-server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 
 export const runtime = 'nodejs';
@@ -19,7 +19,12 @@ const signupSchema = z
     password: z
       .string()
       .min(8, 'Пароль має містити щонайменше 8 символів.')
-      .max(128, 'Пароль занадто довгий.'),
+      .max(128, 'Пароль занадто довгий.')
+      .refine((val) => val.trim().length >= 8, {
+        message: 'Пароль не може складатися лише з пробілів.',
+      }),
+    // Hidden bot honeypot field
+    website: z.string().max(128).optional().nullable(),
   })
   .strict();
 
@@ -83,7 +88,26 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { email, password } = parsed.data;
+  const { email, password, website } = parsed.data;
+
+  // 0B. Hidden Honeypot Bot Trap: real users never fill invisible `website` field
+  if (website && website.trim().length > 0) {
+    await recordThreatStrikeDistributed(clientIp, 'ADMIN_BREACH', true);
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`honeypot:signup:${clientIp}`, 3600_000)) {
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: clientIp,
+          action: 'HONEYPOT_BOT_FIELD',
+          details: `Спрацювала прихована bot-пастка при реєстрації — IP ${clientIp} заблоковано на 24 год.`,
+        })
+        .then(() => {}, () => {});
+    }
+    return NextResponse.json(
+      { success: false, error: 'Запит заблоковано системою безпеки (403).' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
 
   // 1. Distributed Rate Limit (anti-spam signup protection: 3 req / 15 min + 10 / 24h)
   const allowed = await checkAuthRateLimit('signup', clientIp);

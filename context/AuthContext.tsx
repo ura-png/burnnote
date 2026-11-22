@@ -31,7 +31,7 @@ interface AuthContextType {
   isEnterprise: boolean;
   planLimits: PlanLimits;
   login: (email: string, pass: string) => Promise<LoginResult>;
-  register: (email: string, pass: string) => Promise<RegisterResult>;
+  register: (email: string, pass: string, website?: string) => Promise<RegisterResult>;
   loginWithOAuth: (provider: 'google' | 'apple', nextPath?: string) => Promise<{ success: boolean; error?: string }>;
   resendVerification: (email: string) => Promise<{ success: boolean; message?: string; error?: string }>;
   resetPassword: (email: string) => Promise<{ success: boolean; message?: string; error?: string }>;
@@ -155,12 +155,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const register = async (email: string, password: string): Promise<RegisterResult> => {
+  const register = async (
+    email: string,
+    password: string,
+    website?: string
+  ): Promise<RegisterResult> => {
     try {
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({
+          email,
+          password,
+          ...(website ? { website } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {

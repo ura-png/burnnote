@@ -80,6 +80,7 @@ export default function ViewNotePage() {
   const [decryptedBlobCache, setDecryptedBlobCache] = useState<Blob | null>(null);
 
   const [copied, setCopied] = useState(false);
+  const [clipboardWipeSeconds, setClipboardWipeSeconds] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [postReadSeconds, setPostReadSeconds] = useState<number | null>(null);
   const [initialPostReadSeconds, setInitialPostReadSeconds] = useState<number>(300);
@@ -90,6 +91,20 @@ export default function ViewNotePage() {
   const isConsumingRef = useRef(false);
   const activeKeyRef = useRef<string | null>(null);
   const fileAccessRef = useRef<{ token: string; isFinalView: boolean; burned: boolean } | null>(null);
+  const clipboardWipeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const hasCopiedSecretRef = useRef(false);
+
+  const clearClipboardNow = useCallback(() => {
+    if (clipboardWipeTimerRef.current) {
+      clearInterval(clipboardWipeTimerRef.current);
+      clipboardWipeTimerRef.current = null;
+    }
+    setClipboardWipeSeconds(null);
+    if (hasCopiedSecretRef.current && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      hasCopiedSecretRef.current = false;
+      navigator.clipboard.writeText('').catch(() => {});
+    }
+  }, []);
 
   const wipeEphemeralStorage = useCallback(() => {
     try {
@@ -232,13 +247,15 @@ export default function ViewNotePage() {
     };
   }, [noteId, extractKeyFromBrowser]);
 
-  // Burn sequence -> /burned (also immediately burns Storage blob)
+  // Burn sequence -> /burned (also immediately burns Storage blob & wipes clipboard/RAM)
   const triggerBurnSequence = useCallback(() => {
     if (isBurningAnimation) return;
     burnStorageFileIfFinal(false);
+    clearClipboardNow();
     setIsBurningAnimation(true);
     setTimeout(() => {
       setDecryptedContent('');
+      setPassword('');
       setAttachedFile(null);
       setDecryptedBlobCache(null);
       setPreviewTextContent(null);
@@ -257,7 +274,7 @@ export default function ViewNotePage() {
       setStage('BURNED');
       router.replace('/burned');
     }, 700);
-  }, [isBurningAnimation, router, wipeEphemeralStorage, burnStorageFileIfFinal, previewObjectUrl]);
+  }, [isBurningAnimation, router, wipeEphemeralStorage, burnStorageFileIfFinal, previewObjectUrl, clearClipboardNow]);
 
   // Screen burn countdown timer after reading
   useEffect(() => {
@@ -458,11 +475,33 @@ export default function ViewNotePage() {
     };
   }, [stage, encryptionKey, password, metadata, triggerBurnSequence]);
 
+  // Cleanup clipboard auto-wipe timer on unmount
+  useEffect(() => {
+    return () => {
+      clearClipboardNow();
+    };
+  }, [clearClipboardNow]);
+
   const handleCopyText = async () => {
     try {
       await navigator.clipboard.writeText(decryptedContent);
+      hasCopiedSecretRef.current = true;
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+
+      if (clipboardWipeTimerRef.current) {
+        clearInterval(clipboardWipeTimerRef.current);
+      }
+      setClipboardWipeSeconds(30);
+      clipboardWipeTimerRef.current = setInterval(() => {
+        setClipboardWipeSeconds((prev) => {
+          if (prev === null || prev <= 1) {
+            clearClipboardNow();
+            return null;
+          }
+          return prev - 1;
+        });
+      }, 1000);
     } catch {}
   };
 
@@ -926,12 +965,23 @@ export default function ViewNotePage() {
                   {copied ? (
                     <>
                       <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>{isCodeMode ? t.view.copiedCodeBtn : t.view.copiedBtn}</span>
+                      <span>
+                        {isCodeMode ? t.view.copiedCodeBtn : t.view.copiedBtn}
+                        {clipboardWipeSeconds !== null ? ` (${clipboardWipeSeconds}s)` : ''}
+                      </span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      <span>{isCodeMode ? t.view.copyCodeBtn : t.view.copyBtn}</span>
+                      <span>
+                        {clipboardWipeSeconds !== null
+                          ? lang === 'uk'
+                            ? `Буфер: ${clipboardWipeSeconds}с`
+                            : `Wipe in ${clipboardWipeSeconds}s`
+                          : isCodeMode
+                          ? t.view.copyCodeBtn
+                          : t.view.copyBtn}
+                      </span>
                     </>
                   )}
                 </button>

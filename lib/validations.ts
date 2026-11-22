@@ -69,6 +69,10 @@ export const createNoteSchema = z
       .optional()
       .nullable(),
     uploadProofToken: z.string().max(512).optional().nullable(),
+    powChallenge: z.string().max(512).optional().nullable(),
+    powSolution: z.string().max(64).optional().nullable(),
+    // Hidden bot honeypot field (humans never populate this; bots filling it get instant 24h auto-ban)
+    website: z.string().max(128).optional().nullable(),
   })
   .strict();
 

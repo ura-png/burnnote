@@ -16,12 +16,15 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
 import { useModals, TERMS_STORAGE_KEY } from '@/context/ModalContext';
 import { encryptNote, generateMasterKey } from '@/lib/security-and-crypto';
+import { fetchAndSolvePowChallenge } from '@/lib/pow-client';
 import { acceptTermsAction, createBurnNoteAction } from '@/app/actions';
 
 function RequestSecretContent() {
   const { lang } = useLanguage();
+  const { user } = useAuth();
   const { openTermsGate } = useModals();
   const searchParams = useSearchParams();
 
@@ -155,6 +158,7 @@ function RequestSecretContent() {
 
   // Fulfill mode (recipient encrypting a secret back to requester)
   const [secretText, setSecretText] = useState('');
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [isEncrypting, setIsEncrypting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generatedReplyUrl, setGeneratedReplyUrl] = useState<string | null>(null);
@@ -206,11 +210,17 @@ function RequestSecretContent() {
         burnAfterReadTimer: 300,
         fileMeta: null,
       };
-      const { ciphertext } = await encryptNote(JSON.stringify(payload), masterKey);
+      const [{ ciphertext }, powResult] = await Promise.all([
+        encryptNote(JSON.stringify(payload), masterKey),
+        !user ? fetchAndSolvePowChallenge() : Promise.resolve(null),
+      ]);
       let res = await createBurnNoteAction({
         ciphertext,
         maxViews: 1,
         expiresInHours: 24,
+        powChallenge: powResult?.powChallenge,
+        powSolution: powResult?.powSolution,
+        website: honeypotWebsite || undefined,
       });
 
       if (!res.success && (res as any).termsRequired) {
@@ -224,6 +234,9 @@ function RequestSecretContent() {
             ciphertext,
             maxViews: 1,
             expiresInHours: 24,
+            powChallenge: powResult?.powChallenge,
+            powSolution: powResult?.powSolution,
+            website: honeypotWebsite || undefined,
           });
         }
       }
@@ -286,6 +299,16 @@ function RequestSecretContent() {
 
           {!generatedReplyUrl ? (
             <form onSubmit={handleEncryptReply} className="space-y-4">
+              <input
+                type="text"
+                name="website"
+                value={honeypotWebsite}
+                onChange={(e) => setHoneypotWebsite(e.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
               {error && (
                 <div className="p-3 rounded-[12px] astryx-badge-danger text-xs font-medium">
                   {error}

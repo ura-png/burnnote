@@ -333,8 +333,29 @@ const AUTH_LIMIT_CONFIG: Record<AuthRateLimitKind, { max: number; windowSeconds:
   reset: { max: 3, windowSeconds: 15 * 60 },
 };
 
+/**
+ * Canonicalize email before hashing for rate-limit buckets:
+ * - Strips `+subaddress` tags across all domains (`victim+123@example.com` -> `victim@example.com`)
+ * - Strips dots in the local part for Gmail/Googlemail (`v.i.c.t.i.m@gmail.com` -> `victim@gmail.com`)
+ * Defeats inbox-bombing attacks that rotate `+1`, `+2`, `+3` aliases to evade per-email rate limits.
+ */
 export function hashEmailForRateLimit(email: string): string {
-  return crypto.createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 24);
+  const clean = email.trim().toLowerCase();
+  const atIdx = clean.lastIndexOf('@');
+  if (atIdx <= 0) {
+    return crypto.createHash('sha256').update(clean).digest('hex').slice(0, 24);
+  }
+  let local = clean.slice(0, atIdx);
+  let domain = clean.slice(atIdx + 1).replace(/\.+$/, '');
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  const plusIdx = local.indexOf('+');
+  if (plusIdx > 0) {
+    local = local.slice(0, plusIdx);
+  }
+  if (domain === 'gmail.com') {
+    local = local.replace(/\./g, '');
+  }
+  return crypto.createHash('sha256').update(`${local}@${domain}`).digest('hex').slice(0, 24);
 }
 
 export async function checkAuthRateLimit(
