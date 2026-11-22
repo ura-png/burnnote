@@ -269,7 +269,7 @@ export default function CreatedNoteModal({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: 'easeOut' }}
-      className="astryx-surface p-6 sm:p-8 max-w-2xl mx-auto space-y-6"
+      className="astryx-surface p-4 sm:p-8 max-w-2xl mx-auto space-y-5 sm:space-y-6"
     >
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--color-border)] pb-5">
@@ -477,7 +477,7 @@ export default function CreatedNoteModal({
         </div>
 
         {/* Out-of-Band Verification Fingerprint + Emergency Sender Revoke ("Burn Before Read") */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 text-xs">
           {fingerprint && (
             <div
               title={
@@ -485,9 +485,9 @@ export default function CreatedNoteModal({
                   ? 'Локальний SHA-256 відбиток посилання для звірки з отримувачем (не передається на сервер)'
                   : 'Local SHA-256 link fingerprint for out-of-band verification (never sent to server)'
               }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full astryx-badge font-mono text-[11px]"
+              className="inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-1.5 sm:py-1 rounded-full astryx-badge font-mono text-[11px]"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-success)]" />
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0" />
               <span className="text-[var(--color-text-tertiary)]">
                 {lang === 'uk' ? 'Код перевірки:' : 'Verify ID:'}
               </span>
@@ -500,7 +500,7 @@ export default function CreatedNoteModal({
               type="button"
               disabled={isRevoking}
               onClick={handleEmergencyRevoke}
-              className={`ml-auto inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-colors disabled:opacity-50 ${
+              className={`w-full sm:w-auto sm:ml-auto inline-flex items-center justify-center gap-1.5 h-10 sm:h-8 px-3.5 rounded-full text-xs font-medium transition-colors disabled:opacity-50 ${
                 confirmRevoke
                   ? 'astryx-btn-danger'
                   : 'border border-[var(--color-error-border)] text-[var(--color-error-text)] hover:bg-[var(--color-error-bg)]'
@@ -682,11 +682,11 @@ export default function CreatedNoteModal({
               </div>
 
               {/* Action Buttons: QR Code & Open Preview */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setShowQR(!showQR)}
-                  className="astryx-btn-secondary h-9 px-4 text-xs"
+                  className="astryx-btn-secondary w-full sm:w-auto justify-center h-10 sm:h-9 px-4 text-xs"
                 >
                   <QrCode className="w-3.5 h-3.5" />
                   <span>{showQR ? t.modal.hideQrBtn : t.modal.showQrBtn}</span>
@@ -696,7 +696,7 @@ export default function CreatedNoteModal({
                   href={fullNoteUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+                  className="astryx-btn-secondary sm:border-0 sm:bg-transparent w-full sm:w-auto justify-center h-10 sm:h-auto inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
                 >
                   <span>{t.modal.openInNewTab}</span>
                   <ExternalLink className="w-3.5 h-3.5" />

@@ -958,11 +958,11 @@ export default function ViewNotePage() {
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setIsScreenBlurred(!isScreenBlurred)}
-                  className="astryx-btn-secondary h-8 px-3 text-xs"
+                  className="astryx-btn-secondary flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3 text-xs"
                 >
                   {isScreenBlurred
                     ? lang === 'uk'
@@ -976,7 +976,7 @@ export default function ViewNotePage() {
                 <button
                   type="button"
                   onClick={() => setIsCodeMode(!isCodeMode)}
-                  className="astryx-btn-secondary h-8 px-3 text-xs"
+                  className="astryx-btn-secondary flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3 text-xs"
                 >
                   {isCodeMode
                     ? lang === 'uk'
@@ -989,7 +989,7 @@ export default function ViewNotePage() {
 
                 <button
                   onClick={handleCopyText}
-                  className={`h-8 px-3.5 text-xs rounded-full inline-flex items-center gap-1.5 font-medium transition-colors ${
+                  className={`flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3.5 text-xs rounded-full inline-flex items-center gap-1.5 font-medium transition-colors ${
                     copied
                       ? 'astryx-badge-success'
                       : 'astryx-btn-secondary'

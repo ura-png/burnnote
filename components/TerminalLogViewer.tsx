@@ -54,7 +54,11 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
       return (
         log.action.includes('RATE_LIMIT') ||
         log.action.includes('BRUTEFORCE') ||
-        log.action.includes('UNAUTHORIZED')
+        log.action.includes('UNAUTHORIZED') ||
+        log.action.includes('HONEYPOT') ||
+        log.action.includes('BANNED') ||
+        log.action.includes('AUTOBURNED') ||
+        log.action.includes('INVALID_SIG')
       );
     }
     if (filter === 'NOTES') return log.action.includes('NOTE_');
@@ -74,6 +78,37 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
         return (
           <span className="px-2 py-0.5 rounded-full astryx-badge-danger text-[10px] font-mono font-semibold">
             BRUTEFORCE
+          </span>
+        );
+      case 'HONEYPOT_TRAP_TRIGGERED':
+      case 'HONEYPOT_BOT_FIELD':
+        return (
+          <span className="px-2 py-0.5 rounded-full astryx-badge-danger text-[10px] font-mono font-semibold">
+            {action === 'HONEYPOT_BOT_FIELD' ? 'BOT_HONEYPOT' : 'HONEYPOT_TRAP'}
+          </span>
+        );
+      case 'AUTO_IP_BANNED':
+        return (
+          <span className="px-2 py-0.5 rounded-full astryx-badge-danger text-[10px] font-mono font-semibold">
+            AUTO_IP_BAN
+          </span>
+        );
+      case 'NOTE_AUTOBURNED_BRUTEFORCE':
+        return (
+          <span className="px-2 py-0.5 rounded-full astryx-badge-danger text-[10px] font-mono font-semibold">
+            BOTNET_AUTOBURN
+          </span>
+        );
+      case 'NOTE_REVOKED_BY_CREATOR':
+        return (
+          <span className="px-2 py-0.5 rounded-full astryx-badge-warning text-[10px] font-mono font-semibold">
+            CREATOR_REVOKE
+          </span>
+        );
+      case 'BILLING_WEBHOOK_INVALID_SIG':
+        return (
+          <span className="px-2 py-0.5 rounded-full astryx-badge-danger text-[10px] font-mono font-semibold">
+            WEBHOOK_SPOOF
           </span>
         );
       case 'UNAUTHORIZED_ADMIN_ATTEMPT':
@@ -176,32 +211,34 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 text-xs pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--color-border)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between sm:justify-end gap-2 text-xs pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--color-border)] w-full sm:w-auto">
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Пошук за IP або подією..."
-            className="astryx-input px-2.5 py-1 text-xs font-mono w-44 sm:w-52"
+            className="astryx-input px-3 py-1.5 sm:py-1 text-xs font-mono w-full sm:w-56"
           />
 
-          <button
-            onClick={() => setAutoScroll(!autoScroll)}
-            className="inline-flex items-center gap-1 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
-          >
-            {autoScroll ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span>
-              {t.admin.autoScroll}: {autoScroll ? t.admin.on : t.admin.off}
-            </span>
-          </button>
+          <div className="flex items-center justify-between sm:justify-end gap-3">
+            <button
+              onClick={() => setAutoScroll(!autoScroll)}
+              className="inline-flex items-center gap-1.5 py-1 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {autoScroll ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span>
+                {t.admin.autoScroll}: {autoScroll ? t.admin.on : t.admin.off}
+              </span>
+            </button>
 
-          <button
-            onClick={onClear}
-            className="inline-flex items-center gap-1 text-[var(--color-text-secondary)] hover:text-[var(--color-error-text)] transition-colors"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>{t.admin.clearLogs}</span>
-          </button>
+            <button
+              onClick={onClear}
+              className="inline-flex items-center gap-1.5 py-1 text-[var(--color-text-secondary)] hover:text-[var(--color-error-text)] transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{t.admin.clearLogs}</span>
+            </button>
+          </div>
         </div>
       </div>
 

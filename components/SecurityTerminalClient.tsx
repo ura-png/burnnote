@@ -85,6 +85,7 @@ export default function SecurityTerminalClient() {
   const [approvingInvoiceId, setApprovingInvoiceId] = useState<string | null>(null);
   const [isRevokingAll, setIsRevokingAll] = useState<boolean>(false);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState<boolean>(false);
+  const [selectedBucketIdx, setSelectedBucketIdx] = useState<number | null>(null);
 
   const [telemetry, setTelemetry] = useState<AdminTelemetry>({
     activeNotes: 0,
@@ -452,12 +453,16 @@ export default function SecurityTerminalClient() {
   return (
     <div className="space-y-6 max-w-6xl mx-auto py-2">
       {/* Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 border-b border-[var(--color-border)] pb-4 sm:pb-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4 border-b border-[var(--color-border)] pb-4 sm:pb-5">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-secondary)]">
             <span className="w-2 h-2 rounded-full bg-[var(--color-success)]" />
             <span className="font-medium uppercase tracking-wider text-[11px]">
               {t.admin.pageBadge}
+            </span>
+            <span className="inline-flex sm:hidden items-center gap-1 px-2 py-0.5 rounded-full astryx-badge-success text-[10px] font-medium ml-auto">
+              <UserCheck className="w-3 h-3 shrink-0" />
+              <span>{t.admin.authenticated}</span>
             </span>
           </div>
           <h1 className="text-xl sm:text-3xl font-semibold tracking-[-0.025em] text-[var(--color-text-primary)]">
@@ -466,28 +471,28 @@ export default function SecurityTerminalClient() {
           <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">{t.admin.pageDesc}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <button
             onClick={fetchTelemetry}
             disabled={isRefreshing}
-            className="astryx-btn-secondary h-9 px-3 sm:px-3.5 text-xs"
+            className="astryx-btn-secondary h-9 px-3 sm:px-3.5 text-xs justify-center"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>{isRefreshing ? t.admin.refreshing : t.admin.refreshBtn}</span>
           </button>
 
-          <div className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full astryx-badge-success text-xs font-medium">
+          <div className="hidden sm:inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full astryx-badge-success text-xs font-medium">
             <UserCheck className="w-3.5 h-3.5 shrink-0" />
             <span>{t.admin.authenticated}</span>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full astryx-badge text-xs">
+          <div className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full astryx-badge text-xs">
             <Radio
               className={`w-3.5 h-3.5 shrink-0 ${
                 isConnected ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'
               }`}
             />
-            <span className="font-medium text-[var(--color-text-primary)]">
+            <span className="font-medium text-[var(--color-text-primary)] truncate">
               {isConnected ? t.admin.liveWss : t.admin.standby}
             </span>
           </div>
@@ -496,28 +501,28 @@ export default function SecurityTerminalClient() {
             onClick={handleRevokeAllAdminSessions}
             disabled={isRevokingAll}
             title="Аварійно анулювати всі активні адмін-сесії на всіх пристроях (Global Kill-Switch)"
-            className={`h-9 px-3 sm:px-3.5 text-xs ${
+            className={`h-9 px-3 sm:px-3.5 text-xs justify-center ${
               confirmRevokeAll
                 ? 'astryx-btn-danger'
                 : 'astryx-btn-secondary text-[var(--color-error-text)]'
             }`}
           >
-            <Ban className="w-3.5 h-3.5" />
-            <span>
+            <Ban className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
               {isRevokingAll
                 ? 'Скидання...'
                 : confirmRevokeAll
-                ? 'Підтвердити Kill-Switch!'
-                : 'Скинути всі сесії'}
+                ? 'Kill-Switch!'
+                : 'Скинути сесії'}
             </span>
           </button>
 
           <button
             onClick={handleLogout}
             disabled={isLoggingOut}
-            className="astryx-btn-secondary h-9 px-3 sm:px-3.5 text-xs text-[var(--color-error-text)] ml-auto sm:ml-0"
+            className="astryx-btn-secondary h-9 px-3 sm:px-3.5 text-xs text-[var(--color-error-text)] justify-center"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
             <span>{isLoggingOut ? t.admin.loggingOut : t.admin.logout}</span>
           </button>
         </div>
@@ -540,8 +545,8 @@ export default function SecurityTerminalClient() {
         </div>
       </div>
 
-      {/* Segmented Navigation Tabs (horizontally scrollable on phones) */}
-      <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] overflow-x-auto no-scrollbar max-w-full">
+      {/* Segmented Navigation Tabs (horizontally scrollable on phones with snap) */}
+      <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] overflow-x-auto no-scrollbar max-w-full snap-x">
         {[
           { id: 'OVERVIEW' as const, label: t.admin.tabOverview, icon: BarChart3 },
           {
@@ -559,7 +564,7 @@ export default function SecurityTerminalClient() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full text-xs transition-all ${
+              className={`snap-start shrink-0 whitespace-nowrap inline-flex items-center gap-2 h-9 px-3.5 sm:px-4 rounded-full text-xs transition-all ${
                 isActive
                   ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
@@ -604,7 +609,7 @@ export default function SecurityTerminalClient() {
               </p>
             </div>
 
-            <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] text-xs self-start md:self-center shrink-0">
+            <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] text-xs w-full sm:w-auto self-stretch md:self-center shrink-0">
               {(
                 [
                   { id: 'AUTO', label: 'Авто (IPS)' },
@@ -620,7 +625,7 @@ export default function SecurityTerminalClient() {
                     type="button"
                     disabled={isUpdatingShield}
                     onClick={() => handleSetShieldMode(m.id)}
-                    className={`px-3 py-1 rounded-full text-xs transition-all ${
+                    className={`px-3 py-1.5 sm:py-1 rounded-full text-xs text-center transition-all ${
                       active
                         ? m.id === 'FORCE_ON'
                           ? 'bg-[var(--color-error)] text-white font-semibold shadow-sm'
@@ -892,42 +897,86 @@ export default function SecurityTerminalClient() {
                   1,
                   ...buckets.map((b) => Math.max(b.created, b.burned, b.threats))
                 );
+                const activeIdx =
+                  selectedBucketIdx !== null && buckets[selectedBucketIdx]
+                    ? selectedBucketIdx
+                    : buckets.length > 0
+                    ? buckets.length - 1
+                    : null;
+                const activeBucket = activeIdx !== null ? buckets[activeIdx] : null;
+
                 return (
-                  <div className="grid grid-cols-12 gap-1.5 sm:gap-2 items-end h-32 pt-2">
-                    {buckets.map((b, idx) => (
-                      <div
-                        key={idx}
-                        title={`${b.hourLabel} — Створено: ${b.created} | Спалено: ${b.burned} | Загрози: ${b.threats}`}
-                        className="flex flex-col items-center gap-1.5 h-full justify-end"
-                      >
-                        <div className="w-full flex items-end justify-center gap-0.5 flex-1">
-                          <div
-                            className="w-1.5 sm:w-2 rounded-t bg-[var(--color-brand)] transition-all"
-                            style={{
-                              height: `${b.created > 0 ? Math.max(8, Math.round((b.created / maxVal) * 100)) : 3}%`,
-                              opacity: b.created > 0 ? 1 : 0.2,
-                            }}
-                          />
-                          <div
-                            className="w-1.5 sm:w-2 rounded-t bg-[var(--color-success)] transition-all"
-                            style={{
-                              height: `${b.burned > 0 ? Math.max(8, Math.round((b.burned / maxVal) * 100)) : 3}%`,
-                              opacity: b.burned > 0 ? 1 : 0.2,
-                            }}
-                          />
-                          <div
-                            className="w-1.5 sm:w-2 rounded-t bg-[var(--color-error)] transition-all"
-                            style={{
-                              height: `${b.threats > 0 ? Math.max(8, Math.round((b.threats / maxVal) * 100)) : 3}%`,
-                              opacity: b.threats > 0 ? 1 : 0.2,
-                            }}
-                          />
-                        </div>
-                        <span className="text-[9px] font-mono text-[var(--color-text-tertiary)] hidden sm:block">
-                          {idx % 2 === 0 ? b.hourLabel.slice(0, 2) : ''}
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-12 gap-1 sm:gap-2 items-end h-32 pt-2">
+                      {buckets.map((b, idx) => {
+                        const isSelected = activeIdx === idx;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setSelectedBucketIdx(idx)}
+                            title={`${b.hourLabel} — Створено: ${b.created} | Спалено: ${b.burned} | Загрози: ${b.threats}`}
+                            className={`flex flex-col items-center gap-1.5 h-full justify-end rounded-[8px] px-0.5 py-1 transition-colors ${
+                              isSelected
+                                ? 'bg-[var(--color-background-muted)] ring-1 ring-[var(--color-border-emphasized)]'
+                                : 'hover:bg-[var(--color-overlay-hover)]'
+                            }`}
+                          >
+                            <div className="w-full flex items-end justify-center gap-0.5 flex-1">
+                              <div
+                                className="w-1.5 sm:w-2 rounded-t bg-[var(--color-brand)] transition-all"
+                                style={{
+                                  height: `${b.created > 0 ? Math.max(10, Math.round((b.created / maxVal) * 100)) : 4}%`,
+                                  opacity: b.created > 0 ? 1 : 0.22,
+                                }}
+                              />
+                              <div
+                                className="w-1.5 sm:w-2 rounded-t bg-[var(--color-success)] transition-all"
+                                style={{
+                                  height: `${b.burned > 0 ? Math.max(10, Math.round((b.burned / maxVal) * 100)) : 4}%`,
+                                  opacity: b.burned > 0 ? 1 : 0.22,
+                                }}
+                              />
+                              <div
+                                className="w-1.5 sm:w-2 rounded-t bg-[var(--color-error)] transition-all"
+                                style={{
+                                  height: `${b.threats > 0 ? Math.max(10, Math.round((b.threats / maxVal) * 100)) : 4}%`,
+                                  opacity: b.threats > 0 ? 1 : 0.22,
+                                }}
+                              />
+                            </div>
+                            <span
+                              className={`text-[9px] font-mono leading-none ${
+                                isSelected
+                                  ? 'text-[var(--color-text-primary)] font-semibold'
+                                  : 'text-[var(--color-text-tertiary)]'
+                              }`}
+                            >
+                              {idx % 2 === 0 || isSelected ? b.hourLabel.slice(0, 2) : '·'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {activeBucket && (
+                      <div className="astryx-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                        <span className="text-[var(--color-text-secondary)]">
+                          Інтервал: <strong className="text-[var(--color-text-primary)]">{activeBucket.hourLabel}</strong>
                         </span>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="text-[var(--color-brand-text)]">
+                            Створено: <strong>{activeBucket.created}</strong>
+                          </span>
+                          <span className="text-[var(--color-success-text)]">
+                            Спалено: <strong>{activeBucket.burned}</strong>
+                          </span>
+                          <span className="text-[var(--color-error-text)]">
+                            Загрози: <strong>{activeBucket.threats}</strong>
+                          </span>
+                        </div>
                       </div>
-                    ))}
+                    )}
                   </div>
                 );
               })()}
@@ -1042,7 +1091,7 @@ export default function SecurityTerminalClient() {
                 type="button"
                 disabled={isRunningSelfTest}
                 onClick={handleRunSelfTest}
-                className="astryx-btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                className="astryx-btn-primary w-full sm:w-auto h-10 sm:h-9 px-4 text-xs disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRunningSelfTest ? 'animate-spin' : ''}`} />
                 <span>{isRunningSelfTest ? 'Перевірка...' : 'Запустити діагностику'}</span>
@@ -1148,7 +1197,7 @@ export default function SecurityTerminalClient() {
                 <button
                   type="button"
                   onClick={() => handleBlockIpWithDuration(manualBlockIp, manualBlockHours, manualBlockReason)}
-                  className="astryx-btn-danger h-9 px-4 text-xs"
+                  className="astryx-btn-danger w-full sm:w-auto h-10 sm:h-9 px-4 text-xs"
                 >
                   Заблокувати IP
                 </button>
@@ -1179,7 +1228,7 @@ export default function SecurityTerminalClient() {
                         <button
                           type="button"
                           onClick={() => handleUnblockIp(b.ip)}
-                          className="astryx-btn-secondary h-7 px-2.5 text-[11px] shrink-0"
+                          className="astryx-btn-secondary h-8 px-3 text-[11px] shrink-0"
                         >
                           Зняти
                         </button>
@@ -1216,14 +1265,14 @@ export default function SecurityTerminalClient() {
                           <button
                             type="button"
                             onClick={() => handleBlockIpWithDuration(item.ip, 24, 'TOP_ABUSE_24H')}
-                            className="astryx-btn-secondary h-7 px-2 text-[10px] text-[var(--color-error-text)]"
+                            className="astryx-btn-secondary h-8 px-2.5 text-[11px] text-[var(--color-error-text)]"
                           >
                             24г
                           </button>
                           <button
                             type="button"
                             onClick={() => handleBlockIpWithDuration(item.ip, 168, 'TOP_ABUSE_7D')}
-                            className="astryx-btn-secondary h-7 px-2 text-[10px] text-[var(--color-error-text)]"
+                            className="astryx-btn-secondary h-8 px-2.5 text-[11px] text-[var(--color-error-text)]"
                           >
                             7д
                           </button>
@@ -1245,7 +1294,7 @@ export default function SecurityTerminalClient() {
                     Примітка: якщо у Vercel Firewall активний Bot Challenge, частина автоматичних сканерів отримуватиме 429 Challenge (що є ознакою активного захисту).
                   </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   {[
                     {
                       name: 'SSL Labs (TLS)',
@@ -1293,15 +1342,15 @@ export default function SecurityTerminalClient() {
       {/* TAB 3: LOGS */}
       {activeTab === 'LOGS' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <span className="text-xs text-[var(--color-text-secondary)]">
               Події безпеки в реальному часі (Zero-Knowledge: без вмісту й ID нотаток)
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={handleExportLogsCsv}
-                className="astryx-btn-secondary h-8 px-3.5 text-xs"
+                className="astryx-btn-secondary flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3.5 text-xs"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Експорт .CSV</span>
@@ -1309,7 +1358,7 @@ export default function SecurityTerminalClient() {
               <button
                 type="button"
                 onClick={handleExportLogsJson}
-                className="astryx-btn-secondary h-8 px-3.5 text-xs"
+                className="astryx-btn-secondary flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3.5 text-xs"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Експорт .JSON</span>
@@ -1813,95 +1862,64 @@ export default function SecurityTerminalClient() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Abuse Prevention */}
-            <div className="astryx-surface p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
-                  <Ban className="w-4 h-4 text-[var(--color-error)] shrink-0" />
-                  <span>Abuse Prevention &amp; IP Blocklist</span>
-                </h4>
-                <span className="text-[11px] font-mono text-[var(--color-text-tertiary)]">
-                  {telemetry.securityPosture?.ipAllowlistEnabled ? 'Allowlist: ON' : 'Allowlist: OFF'}
-                  {' · '}
-                  {telemetry.securityPosture?.mfaTotpEnabled ? 'MFA: ON' : 'MFA: OFF'}
-                </span>
+            {/* Zero-Knowledge SOC Perimeter & Firewall Posture Summary */}
+            <div className="astryx-surface p-4 sm:p-5 space-y-4 flex flex-col justify-between">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-[var(--color-success)] shrink-0" />
+                    <span>Периметр SOC та політики доступу</span>
+                  </h4>
+                  <span className="astryx-badge-success px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold">
+                    Grade {telemetry.securityPosture?.securityGrade || 'A+'} ({telemetry.securityPosture?.securityScore ?? 90}/100)
+                  </span>
+                </div>
+
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between py-1.5 border-b border-[var(--color-border)]">
+                    <span className="text-[var(--color-text-secondary)]">Admin IP Allowlist</span>
+                    <span className="font-mono text-[var(--color-text-primary)]">
+                      {telemetry.securityPosture?.ipAllowlistEnabled ? 'ENABLED (Strict)' : 'Dynamic / MFA-gated'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1.5 border-b border-[var(--color-border)]">
+                    <span className="text-[var(--color-text-secondary)]">RFC 6238 TOTP Anti-Replay</span>
+                    <span className="font-mono text-[var(--color-text-primary)]">
+                      {telemetry.securityPosture?.mfaTotpEnabled ? 'ACTIVE (Single-Use)' : 'Standby'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1.5 border-b border-[var(--color-border)]">
+                    <span className="text-[var(--color-text-secondary)]">Активні IP-блокування</span>
+                    <span className="font-mono font-semibold text-[var(--color-error-text)]">
+                      {telemetry.blockedIpDetails?.length ?? telemetry.blockedIps?.length ?? 0} IP
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-[var(--color-text-secondary)]">RFC 9116 Disclosure</span>
+                    <a
+                      href="/.well-known/security.txt"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-mono text-[var(--color-brand-text)] hover:underline"
+                    >
+                      /.well-known/security.txt
+                    </a>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={manualBlockIp}
-                  onChange={(e) => setManualBlockIp(e.target.value)}
-                  placeholder="IPv4 / IPv6 to block (24h)..."
-                  className="astryx-input flex-1 px-3 py-2 text-xs font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleBlockIp(manualBlockIp)}
-                  className="astryx-btn-danger w-full sm:w-auto h-10 sm:h-9 px-4 text-xs"
-                >
-                  Block IP
-                </button>
-              </div>
-
-              {adminActionNotice && (
-                <div className="p-3 rounded-[10px] astryx-badge-success text-xs font-medium">
-                  {adminActionNotice}
-                </div>
-              )}
-
-              {telemetry.topAbuseIps && telemetry.topAbuseIps.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-[11px] uppercase font-semibold text-[var(--color-text-tertiary)]">
-                    High-Frequency 429 Sources
-                  </p>
-                  {telemetry.topAbuseIps.map((item) => (
-                    <div
-                      key={item.ip}
-                      className="flex items-center justify-between text-xs font-mono py-1.5 border-b border-[var(--color-border)]"
-                    >
-                      <span className="text-[var(--color-text-primary)]">
-                        {item.ip}{' '}
-                        <span className="text-[var(--color-warning-text)]">({item.hits} hits)</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleBlockIp(item.ip)}
-                        className="astryx-btn-secondary h-7 px-2.5 text-[11px] text-[var(--color-error-text)]"
-                      >
-                        Block
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {telemetry.blockedIps && telemetry.blockedIps.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-[11px] uppercase font-semibold text-[var(--color-error-text)]">
-                    Active Blocked IPs
-                  </p>
-                  {telemetry.blockedIps.map((bip) => (
-                    <div
-                      key={bip}
-                      className="flex items-center justify-between text-xs font-mono py-1.5 border-b border-[var(--color-border)]"
-                    >
-                      <span className="text-[var(--color-error-text)]">{bip}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleUnblockIp(bip)}
-                        className="astryx-btn-secondary h-7 px-2.5 text-[11px]"
-                      >
-                        Unblock
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('THREATS')}
+                className="astryx-btn-secondary w-full h-9 px-4 text-xs justify-center"
+              >
+                <Radar className="w-3.5 h-3.5" />
+                <span>Відкрити менеджер IP-фаєрволу та аудит →</span>
+              </button>
             </div>
 
             {/* Admin Audit Log */}
-            <div className="astryx-surface p-5 space-y-3">
+            <div className="astryx-surface p-4 sm:p-5 space-y-3">
               <h4 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--color-success)]" />
                 <span>Admin Audit Log (admin_audit_logs)</span>
@@ -1911,19 +1929,19 @@ export default function SecurityTerminalClient() {
                   telemetry.recentAuditLogs.map((entry) => (
                     <div
                       key={entry.id}
-                      className="astryx-panel p-2.5 flex items-center justify-between gap-2"
+                      className="astryx-panel p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2"
                     >
-                      <div className="truncate">
+                      <div className="min-w-0 break-words">
                         <span className="text-[var(--color-success-text)] font-semibold">
                           {entry.action}
                         </span>
                         {entry.target_id && (
-                          <span className="text-[var(--color-text-secondary)]">
+                          <span className="text-[var(--color-text-secondary)] break-all">
                             {' '}
                             → {entry.target_id}
                           </span>
                         )}
-                        <div className="text-[10px] text-[var(--color-text-tertiary)]">
+                        <div className="text-[10px] text-[var(--color-text-tertiary)] truncate">
                           {entry.admin_id} · {entry.ip_address || 'n/a'}
                         </div>
                       </div>

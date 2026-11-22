@@ -72,7 +72,7 @@ export default function CommandPalette() {
         reqSub: 'Create a link so someone can securely send you a password or key',
         pricingSub: 'View PRO & Enterprise limits, files up to 250 MB and flexible timers',
         archSub: 'Browser-side AES-256-GCM encryption and permanent deletion',
-        supportTitle: 'Contact Support (burnnote.support@proton.me)',
+        supportTitle: 'Contact Support (burnnote7@gmail.com)',
         supportSub: 'Feedback, billing questions, or security inquiries',
         termsSub: 'Zero-knowledge privacy terms and user responsibilities',
         activeShort: 'Active',
@@ -93,7 +93,7 @@ export default function CommandPalette() {
         reqSub: 'Створити посилання-запит для зворотного отримання пароля або ключа',
         pricingSub: 'Переглянути PRO та Enterprise: файли до 250 МБ і гнучкі таймери',
         archSub: 'Шифрування AES-256-GCM у браузері та видалення назавжди',
-        supportTitle: 'Написати в підтримку (burnnote.support@proton.me)',
+        supportTitle: 'Написати в підтримку (burnnote7@gmail.com)',
         supportSub: 'Зворотний зв’язок, питання щодо тарифів або безпеки',
         termsSub: 'Умови конфіденційності Zero-Knowledge та відповідальність',
         activeShort: 'Активна',
@@ -114,7 +114,7 @@ export default function CommandPalette() {
         reqSub: 'Utwórz link, aby ktoś mógł bezpiecznie przesłać Ci hasło lub klucz',
         pricingSub: 'Zobacz plany PRO i Enterprise: pliki do 250 MB i elastyczny czas życia',
         archSub: 'Szyfrowanie AES-256-GCM w przeglądarce i trwałe usuwanie',
-        supportTitle: 'Kontakt ze wsparciem (burnnote.support@proton.me)',
+        supportTitle: 'Kontakt ze wsparciem (burnnote7@gmail.com)',
         supportSub: 'Opinie, pytania o płatności lub bezpieczeństwo',
         termsSub: 'Zasady prywatności Zero-Knowledge i regulamin',
         activeShort: 'Aktywny',
@@ -135,7 +135,7 @@ export default function CommandPalette() {
         reqSub: 'Link erstellen, über den Ihnen jemand sicher ein Passwort senden kann',
         pricingSub: 'PRO- & Enterprise-Tarife, Dateien bis 250 MB und flexible Timer',
         archSub: 'AES-256-GCM-Verschlüsselung im Browser und dauerhafte Löschung',
-        supportTitle: 'Support kontaktieren (burnnote.support@proton.me)',
+        supportTitle: 'Support kontaktieren (burnnote7@gmail.com)',
         supportSub: 'Feedback, Fragen zu Tarifen oder zur Sicherheit',
         termsSub: 'Zero-Knowledge-Datenschutz und Nutzungsbedingungen',
         activeShort: 'Aktiv',
@@ -255,7 +255,7 @@ export default function CommandPalette() {
         icon: <FileText className="w-4 h-4" />,
         action: () => {
           closeCommandPalette();
-          window.location.href = 'mailto:burnnote.support@proton.me';
+          window.location.href = 'mailto:burnnote7@gmail.com';
         },
       },
       {
@@ -387,7 +387,7 @@ export default function CommandPalette() {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.98, y: -6 }}
           transition={{ duration: 0.14, ease: 'easeOut' }}
-          className="relative w-full max-w-xl astryx-popover overflow-hidden flex flex-col max-h-[75vh]"
+          className="relative w-full max-w-xl astryx-popover overflow-hidden flex flex-col max-h-[80dvh] overscroll-contain"
         >
           {/* Search Bar */}
           <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[var(--color-border)]">

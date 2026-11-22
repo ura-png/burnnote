@@ -88,7 +88,7 @@ export default function TermsModal() {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.98, y: 10 }}
           transition={{ duration: 0.16 }}
-          className="relative w-full max-w-2xl astryx-popover p-6 sm:p-8 max-h-[88vh] overflow-y-auto space-y-6"
+          className="relative w-full max-w-2xl astryx-popover p-5 sm:p-8 max-h-[90dvh] overflow-y-auto overscroll-contain space-y-5 sm:space-y-6"
           role="dialog"
           aria-modal="true"
         >

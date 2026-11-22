@@ -162,7 +162,7 @@ export default function AuthModal() {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.98, y: 8 }}
           transition={{ duration: 0.16 }}
-          className="relative w-full max-w-md astryx-popover p-6 sm:p-8 space-y-5 max-h-[92vh] overflow-y-auto"
+          className="relative w-full max-w-md astryx-popover p-5 sm:p-8 space-y-5 max-h-[90dvh] overflow-y-auto overscroll-contain"
         >
           <button
             onClick={closeAuthModal}

@@ -290,7 +290,7 @@ export default function Navbar() {
       {/* Compact Mobile Quick-Nav Strip (< 768px) — primary sections stay 1-tap visible */}
       <nav
         aria-label="Mobile quick navigation"
-        className="md:hidden border-t border-[var(--color-border)]/70 bg-[var(--color-background-body)]/95 px-3 py-1.5 flex items-center gap-1 overflow-x-auto"
+        className="md:hidden border-t border-[var(--color-border)]/70 bg-[var(--color-background-body)]/95 px-3 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar"
       >
         <Link
           href="/"
@@ -329,6 +329,18 @@ export default function Navbar() {
         >
           {mobileLabels.securityShort}
         </button>
+        {isAdmin && (
+          <Link
+            href="/security"
+            className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+              isOnAdminPage
+                ? 'astryx-badge-success font-semibold'
+                : 'astryx-badge-danger font-semibold'
+            }`}
+          >
+            SOC Admin
+          </Link>
+        )}
       </nav>
 
       {/* Clean Mobile Dropdown Menu (< 768px) with click-outside backdrop */}
@@ -398,6 +410,16 @@ export default function Navbar() {
               <Search className="w-4 h-4 text-[var(--color-text-secondary)]" />
               <span>{t.nav.commandPaletteBtn}</span>
             </button>
+            {isAdmin && (
+              <Link
+                href="/security"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-semibold text-[var(--color-error-text)] hover:bg-[var(--color-overlay-hover)]"
+              >
+                <Shield className="w-4 h-4" />
+                <span>{lang === 'uk' ? 'SOC Адмін-панель (/security)' : 'SOC Admin Console (/security)'}</span>
+              </Link>
+            )}
             <div className="pt-2.5 mt-1 border-t border-[var(--color-border)] sm:hidden flex items-center justify-between gap-3 px-1">
               <span className="text-xs font-medium text-[var(--color-text-secondary)]">
                 {mobileLabels.language}

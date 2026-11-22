@@ -739,7 +739,7 @@ export default function CreateNoteForm() {
             filter: isPrivacyMasked ? 'blur(7px)' : 'none',
             userSelect: isPrivacyMasked ? 'none' : 'auto',
           }}
-          className={`w-full bg-transparent px-4 sm:px-6 py-4 sm:py-5 pb-11 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none resize-y leading-relaxed min-h-[190px] sm:min-h-[230px] transition-all ${
+          className={`w-full bg-transparent px-4 sm:px-6 py-4 sm:py-5 pb-12 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none resize-y leading-relaxed min-h-[190px] sm:min-h-[230px] transition-all ${
             isCodeSnippet ? 'font-mono tracking-tight' : 'font-mono'
           }`}
         />
@@ -803,10 +803,10 @@ export default function CreateNoteForm() {
 
       {/* 100% Local Zero-Knowledge Sensitive Credential Auto-Detector */}
       {detectedSecrets.length > 0 && (
-        <div className="px-5 sm:px-6 py-2.5 border-t border-[var(--color-border)] bg-[var(--color-warning-bg,var(--color-background-subtle))] flex flex-wrap items-center justify-between gap-2.5 text-xs">
-          <div className="flex items-center gap-2 text-[var(--color-text-primary)] min-w-0">
-            <ShieldCheck className="w-4 h-4 text-[var(--color-brand)] shrink-0" />
-            <span className="truncate">
+        <div className="px-4 sm:px-6 py-2.5 border-t border-[var(--color-border)] bg-[var(--color-warning-bg,var(--color-background-subtle))] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-start sm:items-center gap-2 text-[var(--color-text-primary)] min-w-0">
+            <ShieldCheck className="w-4 h-4 text-[var(--color-brand)] shrink-0 mt-0.5 sm:mt-0" />
+            <span className="leading-snug break-words">
               {lang === 'uk' ? 'Локально виявлено: ' : 'Detected locally: '}
               <strong>
                 {detectedSecrets
@@ -819,7 +819,7 @@ export default function CreateNoteForm() {
           <button
             type="button"
             onClick={handleApplyMaxProtection}
-            className="astryx-btn-secondary h-7 px-3 text-[11px] shrink-0"
+            className="astryx-btn-secondary w-full sm:w-auto justify-center h-9 sm:h-7 px-3 text-[11px] shrink-0"
           >
             <Lock className="w-3 h-3" />
             <span>

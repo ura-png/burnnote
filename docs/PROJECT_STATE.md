@@ -603,3 +603,22 @@
   - Zero-Knowledge збережено: в адмінці немає вмісту, ciphertext і noteId нотаток — лише агреговані метадані.
   - Production CSP без `'unsafe-eval'` (лишився лише в dev); додано `/.well-known/security.txt` (RFC 9116).
 - **Поточний статус:** ✅ Verified (`tsc --noEmit` PASS, `npm run build` PASS — 32 маршрути, CSP без unsafe-eval, security.txt 200)
+
+---
+
+## [2026-11-22 22:30] — Task: Mobile & Tablet UX Optimization Across Core Vault Flows & Zero-Knowledge SOC Admin Console
+
+- **Змінені файли:** `components/SecurityTerminalClient.tsx`, `components/TerminalLogViewer.tsx`, `components/Navbar.tsx`, `components/CreateNoteForm.tsx`, `components/CreatedNoteModal.tsx`, `app/n/[id]/page.tsx`, `components/TermsModal.tsx`, `components/SecurityArchitectureModal.tsx`, `components/AuthModal.tsx`, `components/CommandPalette.tsx`, `components/Footer.tsx`, `components/AccountModal.tsx`, `app/pricing/page.tsx`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  1. **Zero-Knowledge SOC Admin Console (`/security` — `components/SecurityTerminalClient.tsx`, `components/TerminalLogViewer.tsx`):**
+     - **Інтерактивний сенсорний графік 24 год для телефонів/планшетів:** додано `selectedBucketIdx` (клік/тап по будь-якому 2-годинному стовпчику підсвічує слот і показує детальну панель під графіком `Інтервал: 14:00 — Створено · Спалено · Загрози`) + видимі часові мітки на мобільних екранах.
+     - **Адаптивна шапка та навігація адмінки:** кнопки керування (`Оновити`, `Live WSS`, `Kill-Switch`, `Вийти`) організовано в охайну 2-колонкову сітку на `<640px`, навігаційні вкладки отримали `snap-x` та зручну висоту `h-9`, а перемикач щита `Авто (IPS) / Щит ON / Щит OFF` розтягується в `grid-cols-3` на смартфонах.
+     - **Мобільний IP-фаєрвол та SYSTEM вкладка:** збільшено touch-targets для кнопок блокування/розблокування IP (`h-10 sm:h-9`, `24г`/`7д`/`Зняти`), картки зовнішніх сканерів переведено в `grid-cols-1 sm:grid-cols-2`, прибрано дубльований старий блок IP-блокувань із вкладки `SYSTEM` (замінено на зведення периметра SOC із швидким переходом до фаєрволу) та адаптовано `Admin Audit Log`.
+     - **Лог-термінал (`TerminalLogViewer.tsx`):** поле пошуку за IP/подією зроблено `w-full sm:w-56` на мобільних пристроях, розширено фільтр `ALERTS` та додано окремі бейджі для `HONEYPOT_TRAP_TRIGGERED`, `HONEYPOT_BOT_FIELD`, `AUTO_IP_BANNED`, `NOTE_AUTOBURNED_BRUTEFORCE`, `NOTE_REVOKED_BY_CREATOR`, `BILLING_WEBHOOK_INVALID_SIG`.
+  2. **Основний сайт та користувацькі екрани (`320px–1024px`):**
+     - `components/Navbar.tsx`: прибрано видимий скролбар (`no-scrollbar`) на мобільній панелі швидкої навігації та додано швидку кнопку `SOC Admin` у мобільне меню для авторизованого адміністратора.
+     - `components/CreateNoteForm.tsx`: локальний банер виявлення секретів (`detectedSecrets`) адаптовано у вертикальний стек на `<640px` із кнопкою «Макс. захист» на всю ширину (`w-full sm:w-auto h-9`) та збільшено нижній відступ редактора (`pb-12`).
+     - `components/CreatedNoteModal.tsx`: кнопка екстреного відкликання **«Спалити до прочитання»** (`revokeOwnNoteAction`), блок `Код перевірки` та кнопки `QR-код` / `Відкрити у новій вкладці` оптимізовані під натискання великим пальцем (`w-full sm:w-auto h-10 sm:h-8`).
+     - `app/n/[id]/page.tsx`: панель керування розшифрованою нотаткою (`Сховати`, `Код`, `Копіювати`) зроблена рівномірною на всю ширину мобільного екрана (`flex-1 sm:flex-initial h-9`), щоб таймер 30с очищення буфера обміну ніколи не ламав верстку.
+     - Усі модальні вікна (`TermsModal`, `SecurityArchitectureModal`, `AuthModal`, `CommandPalette`) переведено на `max-h-[90dvh] overscroll-contain p-5 sm:p-8`, а контактну адресу підтримки синхронізовано на `burnnote7@gmail.com` у всіх компонентах.
+- **Поточний статус:** ✅ Verified & Deployed to Production (`https://burnnote-vault.vercel.app`)
