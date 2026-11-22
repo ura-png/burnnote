@@ -555,20 +555,18 @@ export function generateSecurePassword(length: number = 24): string {
   const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+-=[]{}|;:,.<>?";
   const cryptoObj = typeof window !== "undefined" && window.crypto ? window.crypto : globalThis.crypto;
   if (!cryptoObj || !cryptoObj.getRandomValues) {
-    // Fallback if crypto is unavailable
-    let fallback = "";
-    for (let i = 0; i < length; i++) {
-      fallback += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return fallback;
+    throw new Error("Cryptographically secure random generator is unavailable.");
   }
 
-  const randomValues = new Uint32Array(length);
-  cryptoObj.getRandomValues(randomValues);
-
+  // Rejection sampling eliminates modulo bias completely
+  const maxValid = Math.floor(0xffffffff / chars.length) * chars.length;
+  const buf = new Uint32Array(1);
   let result = "";
-  for (let i = 0; i < length; i++) {
-    result += chars[randomValues[i] % chars.length];
+  while (result.length < length) {
+    cryptoObj.getRandomValues(buf);
+    if (buf[0] < maxValid) {
+      result += chars[buf[0] % chars.length];
+    }
   }
   return result;
 }
@@ -581,6 +579,10 @@ const DANGEROUS_EXECUTABLE_EXTENSIONS = new Set([
   'exe', 'bat', 'cmd', 'scr', 'pif', 'com', 'msi', 'msp', 'vbs', 'vbe', 'js', 'jse',
   'ws', 'wsf', 'wsc', 'wsh', 'ps1', 'psm1', 'reg', 'hta', 'cpl', 'jar', 'lnk', 'inf',
   'dll', 'sys', 'drv', 'apk', 'app', 'dmg', 'pkg', 'deb', 'rpm',
+  // Active browser / script / macro / MOTW-bypass container formats
+  'svg', 'svgz', 'html', 'htm', 'xhtml', 'mht', 'mhtml', 'swf',
+  'iso', 'img', 'vhd', 'vhdx', 'chm', 'scf', 'url', 'website', 'msc',
+  'sh', 'bash', 'zsh', 'command', 'docm', 'xlsm', 'pptm', 'dotm', 'xltm',
 ]);
 
 /**
@@ -622,7 +624,7 @@ export async function inspectFileSecurity(
 
   const hasDangerousExtension =
     DANGEROUS_EXECUTABLE_EXTENSIONS.has(ext) ||
-    (DANGEROUS_EXECUTABLE_EXTENSIONS.has(ext) && Boolean(secondExt));
+    (Boolean(secondExt) && DANGEROUS_EXECUTABLE_EXTENSIONS.has(secondExt));
 
   // Read first 256 bytes for Magic Bytes & script tag inspection
   const headerSlice = await blobOrFile.slice(0, 256).arrayBuffer();

@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import {
   SUBSCRIPTION_DURATION_DAYS,
+  computeUpgradedSubscriptionState,
   mapNowPaymentsStatus,
   verifyNowPaymentsSignature,
+  type BillingPlanSlug,
 } from '@/lib/billing-server';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
@@ -250,20 +252,22 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 9. Activate or Extend Subscription in `public.subscriptions` (+30 days)
+  // 9. Activate or Extend Subscription in `public.subscriptions` (+30 days, prorated on tier change)
   const { data: existingSub } = await supabaseAdmin
     .from('subscriptions')
     .select('plan, status, expires_at, user_id')
     .eq('user_token_hash', claimedInvoice.user_token_hash)
     .maybeSingle();
 
-  const nowMs = Date.now();
-  const existingExpMs =
-    existingSub?.status === 'active' && existingSub?.expires_at
-      ? new Date(existingSub.expires_at).getTime()
-      : 0;
-  const baseMs = existingExpMs > nowMs ? existingExpMs : nowMs;
-  const newExpiresAt = new Date(baseMs + SUBSCRIPTION_DURATION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const computedSub = computeUpgradedSubscriptionState({
+    existingPlan: existingSub?.plan,
+    existingStatus: existingSub?.status,
+    existingExpiresAt: existingSub?.expires_at,
+    paidPlan: (String(claimedInvoice.plan).toLowerCase() === 'enterprise' ? 'enterprise' : 'pro') as BillingPlanSlug,
+    durationDays: SUBSCRIPTION_DURATION_DAYS,
+  });
+  const finalPlan = computedSub.plan;
+  const newExpiresAt = computedSub.expiresAt;
 
   const { error: subErr } = await supabaseAdmin
     .from('subscriptions')
@@ -271,7 +275,7 @@ export async function POST(req: NextRequest) {
       {
         user_token_hash: claimedInvoice.user_token_hash,
         user_id: claimedInvoice.user_id || existingSub?.user_id || null,
-        plan: claimedInvoice.plan,
+        plan: finalPlan,
         status: 'active',
         expires_at: newExpiresAt,
         updated_at: nowIso,
@@ -294,7 +298,7 @@ export async function POST(req: NextRequest) {
         .upsert(
           {
             id: linkedUserId,
-            plan: String(claimedInvoice.plan).toLowerCase(),
+            plan: finalPlan,
             plan_expires_at: newExpiresAt,
             updated_at: nowIso,
           },
@@ -306,7 +310,7 @@ export async function POST(req: NextRequest) {
       await supabaseAdmin
         .from('users')
         .update({
-          plan: String(claimedInvoice.plan).toUpperCase(),
+          plan: finalPlan.toUpperCase(),
           subscription_status: 'ACTIVE',
           plan_expires_at: newExpiresAt,
           billing_cycle: 'MONTHLY',
@@ -321,7 +325,7 @@ export async function POST(req: NextRequest) {
     .insert({
       ip_address: clientIp,
       action: 'CRYPTO_SUBSCRIPTION_ACTIVATED',
-      details: `NOWPayments IPN підтверджено [${claimedInvoice.order_id || claimedInvoice.id}]: активовано тариф ${String(claimedInvoice.plan).toUpperCase()} до ${newExpiresAt}.`,
+      details: `NOWPayments IPN підтверджено [${claimedInvoice.order_id || claimedInvoice.id}]: активовано тариф ${finalPlan.toUpperCase()} до ${newExpiresAt}.`,
     })
     .then(() => {}, () => {});
 
@@ -329,7 +333,7 @@ export async function POST(req: NextRequest) {
     {
       success: true,
       status: 'finished',
-      plan: claimedInvoice.plan,
+      plan: finalPlan,
       expires_at: newExpiresAt,
     },
     { status: 200, headers: noStoreHeaders }

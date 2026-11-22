@@ -190,6 +190,12 @@ export default function ViewNotePage() {
         try {
           sessionStorage.setItem(`burnnote_key_${noteId}`, keyFound);
         } catch {}
+        // Immediately scrub #key=... from browser address bar & URL history on load
+        if (typeof window !== 'undefined' && window.location.hash) {
+          try {
+            history.replaceState(null, '', window.location.pathname);
+          } catch {}
+        }
       } else if (!activeKeyRef.current) {
         setKeyMissingError(true);
       }

@@ -40,10 +40,12 @@ import {
   maybeTriggerBackgroundCleanup,
 } from '@/lib/storage-server';
 import {
+  computeUpgradedSubscriptionState,
   hashUserIdForBilling,
   planSlugToPlanType,
   planTypeToSlug,
   resolveEffectiveSubscriptionFromDb,
+  type BillingPlanSlug,
 } from '@/lib/billing-server';
 import { extractClientIpFromHeaders, isValidIp } from '@/lib/client-ip';
 import {
@@ -1748,13 +1750,23 @@ export async function cancelSubscriptionAction(): Promise<{
   if (isSupabaseConfigured()) {
     try {
       const nowIso = new Date().toISOString();
-      await supabaseAdmin
-        .from('subscriptions')
-        .update({
-          status: 'cancelled',
-          updated_at: nowIso,
-        })
-        .eq('user_id', authUser.id);
+      const userTokenHash = hashUserIdForBilling(authUser.id);
+      await Promise.all([
+        supabaseAdmin
+          .from('subscriptions')
+          .update({
+            status: 'cancelled',
+            updated_at: nowIso,
+          })
+          .eq('user_id', authUser.id),
+        supabaseAdmin
+          .from('subscriptions')
+          .update({
+            status: 'cancelled',
+            updated_at: nowIso,
+          })
+          .eq('user_token_hash', userTokenHash),
+      ]);
 
       await supabaseAdmin
         .from('profiles')
@@ -2291,16 +2303,23 @@ export async function adminApproveInvoiceAction(
     }
 
     const nowIso = new Date().toISOString();
-    const { error: updErr } = await supabaseAdmin
+    // Atomic idempotent claim so double-click or concurrent IPN webhook can never double-credit 30 days
+    const { data: claimedRow, error: updErr } = await supabaseAdmin
       .from('payment_invoices')
       .update({
         status: 'finished',
         updated_at: nowIso,
       })
-      .eq('id', cleanId);
+      .eq('id', cleanId)
+      .neq('status', 'finished')
+      .select('id')
+      .maybeSingle();
 
     if (updErr) {
       return { success: false, error: updErr.message };
+    }
+    if (!claimedRow) {
+      return { success: true };
     }
 
     const { data: existingSub } = await supabaseAdmin
@@ -2309,20 +2328,22 @@ export async function adminApproveInvoiceAction(
       .eq('user_token_hash', invoice.user_token_hash)
       .maybeSingle();
 
-    const nowMs = Date.now();
-    const existingExpMs =
-      existingSub?.status === 'active' && existingSub?.expires_at
-        ? new Date(existingSub.expires_at).getTime()
-        : 0;
-    const baseMs = existingExpMs > nowMs ? existingExpMs : nowMs;
-    const newExpiresAt = new Date(baseMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const computedSub = computeUpgradedSubscriptionState({
+      existingPlan: existingSub?.plan,
+      existingStatus: existingSub?.status,
+      existingExpiresAt: existingSub?.expires_at,
+      paidPlan: (String(invoice.plan).toLowerCase() === 'enterprise' ? 'enterprise' : 'pro') as BillingPlanSlug,
+      durationDays: 30,
+    });
+    const finalPlan = computedSub.plan;
+    const newExpiresAt = computedSub.expiresAt;
     const linkedUserId = invoice.user_id || existingSub?.user_id || null;
 
     await supabaseAdmin.from('subscriptions').upsert(
       {
         user_token_hash: invoice.user_token_hash,
         user_id: linkedUserId,
-        plan: invoice.plan,
+        plan: finalPlan,
         status: 'active',
         expires_at: newExpiresAt,
         updated_at: nowIso,
@@ -2334,7 +2355,7 @@ export async function adminApproveInvoiceAction(
       await supabaseAdmin.from('profiles').upsert(
         {
           id: linkedUserId,
-          plan: String(invoice.plan).toLowerCase(),
+          plan: finalPlan,
           plan_expires_at: newExpiresAt,
           updated_at: nowIso,
         },
@@ -2345,7 +2366,7 @@ export async function adminApproveInvoiceAction(
     await recordAdminAuditLog(
       adminSession,
       'ADMIN_MANUAL_APPROVE_INVOICE',
-      `${invoice.order_id || cleanId} (${String(invoice.plan).toUpperCase()})`
+      `${invoice.order_id || cleanId} (${finalPlan.toUpperCase()})`
     );
     return { success: true };
   } catch (err: any) {

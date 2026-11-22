@@ -11,6 +11,7 @@ const PASSWORD_HASH_REGEX =
   /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$([1-9]\d{5}|1000000)\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
 
 const STORAGE_PATH_REGEX = /^notes\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{8,64}\.bin$/;
+const CIPHERTEXT_FORMAT_REGEX = /^(v[23]:)?[A-Za-z0-9+/=:_-]+$/;
 
 // Maximum ciphertext ceiling: Enterprise 500k UTF-8 chars (~2 MB) + AES-GCM/Base64/JSON overhead <= 2.75 MB.
 // Encrypted file binaries are uploaded directly to Supabase Storage (`burnnote-files`), NEVER stored inside ciphertext.
@@ -23,6 +24,7 @@ export const createNoteSchema = z
       .string()
       .min(10, 'Ciphertext payload is too short.')
       .max(MAX_CIPHERTEXT_CHARS, 'Payload exceeds maximum allowable size (2.75 MB).')
+      .regex(CIPHERTEXT_FORMAT_REGEX, 'Ciphertext must be a valid encoded encrypted payload.')
       .refine((val) => !val.includes('\u0000'), {
         message: 'Ciphertext contains forbidden null bytes.',
       }),

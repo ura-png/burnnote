@@ -60,23 +60,93 @@ export function isValidBillingToken(token: string | null | undefined): token is 
   return typeof token === 'string' && /^[a-f0-9]{64}$/i.test(token);
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_SORT_DEPTH = 12;
+
 /**
  * Recursively sort object keys alphabetically as required by NOWPayments IPN HMAC-SHA512 spec.
+ * Guards against stack-overflow DoS via deep nesting and strips prototype-pollution keys.
  */
-export function sortObjectKeysRecursively(value: unknown): unknown {
+export function sortObjectKeysRecursively(value: unknown, depth = 0): unknown {
+  if (depth > MAX_SORT_DEPTH) {
+    throw new Error('Webhook payload exceeds maximum allowed nesting depth.');
+  }
   if (Array.isArray(value)) {
-    return value.map(sortObjectKeysRecursively);
+    return value.map((item) => sortObjectKeysRecursively(item, depth + 1));
   }
   if (value !== null && typeof value === 'object') {
     const record = value as Record<string, unknown>;
     return Object.keys(record)
+      .filter((key) => !FORBIDDEN_KEYS.has(key))
       .sort()
       .reduce<Record<string, unknown>>((acc, key) => {
-        acc[key] = sortObjectKeysRecursively(record[key]);
+        acc[key] = sortObjectKeysRecursively(record[key], depth + 1);
         return acc;
       }, {});
   }
   return value;
+}
+
+/**
+ * Safely calculates the resulting plan and expiration timestamp when a paid invoice completes.
+ * - Prevents the Pro->Enterprise stacking exploit (buying 11 months of cheap PRO then 1 month of ENTERPRISE
+ *   can NO LONGER convert 330 PRO days into 330 full ENTERPRISE days; remaining value is prorated by USD price ratio).
+ * - Prevents accidental downgrades if an active ENTERPRISE subscriber pays for a PRO invoice (converts paid PRO
+ *   credit proportionally into extra ENTERPRISE days while preserving ENTERPRISE tier).
+ */
+export function computeUpgradedSubscriptionState(params: {
+  existingPlan?: string | null;
+  existingStatus?: string | null;
+  existingExpiresAt?: string | null;
+  paidPlan: BillingPlanSlug;
+  durationDays?: number;
+  nowMs?: number;
+}): { plan: BillingPlanSlug; expiresAt: string } {
+  const nowMs = params.nowMs ?? Date.now();
+  const durationMs = (params.durationDays ?? SUBSCRIPTION_DURATION_DAYS) * 24 * 60 * 60 * 1000;
+  const paidPlan: BillingPlanSlug = params.paidPlan === 'enterprise' ? 'enterprise' : 'pro';
+
+  const existingPlanRaw = String(params.existingPlan || 'free').toLowerCase();
+  const existingExpMs =
+    params.existingStatus === 'active' && params.existingExpiresAt
+      ? new Date(params.existingExpiresAt).getTime()
+      : 0;
+  const remainingMs = existingExpMs > nowMs ? existingExpMs - nowMs : 0;
+
+  // No active remaining paid time: start fresh from now
+  if (remainingMs <= 0 || (existingPlanRaw !== 'pro' && existingPlanRaw !== 'enterprise')) {
+    return {
+      plan: paidPlan,
+      expiresAt: new Date(nowMs + durationMs).toISOString(),
+    };
+  }
+
+  // Same-tier renewal: stack directly onto remaining active time
+  if (existingPlanRaw === paidPlan) {
+    return {
+      plan: paidPlan,
+      expiresAt: new Date(nowMs + remainingMs + durationMs).toISOString(),
+    };
+  }
+
+  const proPrice = BILLING_PLAN_PRICES_USD.pro;
+  const entPrice = BILLING_PLAN_PRICES_USD.enterprise;
+
+  // Upgrade (PRO -> ENTERPRISE): prorate remaining PRO time into ENTERPRISE value + full newly purchased duration
+  if (existingPlanRaw === 'pro' && paidPlan === 'enterprise') {
+    const proratedRemainingMs = Math.round(remainingMs * (proPrice / entPrice));
+    return {
+      plan: 'enterprise',
+      expiresAt: new Date(nowMs + proratedRemainingMs + durationMs).toISOString(),
+    };
+  }
+
+  // Active ENTERPRISE user paid for a PRO invoice: keep ENTERPRISE tier & add prorated ENTERPRISE days
+  const proratedPaidMs = Math.round(durationMs * (proPrice / entPrice));
+  return {
+    plan: 'enterprise',
+    expiresAt: new Date(nowMs + remainingMs + proratedPaidMs).toISOString(),
+  };
 }
 
 /**
