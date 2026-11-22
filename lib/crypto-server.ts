@@ -35,29 +35,6 @@ export function safeTimingCompare(a: string | null | undefined, b: string | null
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-/**
- * PBKDF2 Password Hashing with dynamic 16-byte cryptographic salt (CWE-759)
- */
-export function hashPasswordPbkdf2(password: string, customSalt?: string): string {
-  const salt = customSalt || crypto.randomBytes(16).toString('hex');
-  const hash = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
-  return `${salt}:${hash}`;
-}
-
-/**
- * Constant-time PBKDF2 verification supporting dynamic salted & legacy hashes
- */
-export function verifyPasswordPbkdf2(password: string, storedHash: string): boolean {
-  if (!password || !storedHash) return false;
-  if (storedHash.includes(':')) {
-    const [salt, expectedHash] = storedHash.split(':');
-    const computed = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
-    return safeTimingCompare(computed, expectedHash);
-  }
-  const legacyComputed = crypto.pbkdf2Sync(password, 'burnnote_salt_2026', 10000, 64, 'sha512').toString('hex');
-  return safeTimingCompare(legacyComputed, storedHash);
-}
-
 export interface AdminSessionPayload {
   adminId: string;
   email: string;
@@ -305,41 +282,6 @@ export function verifyFileAccessToken(token: string | null | undefined): FileAcc
     if (!parsed.exp || Date.now() > parsed.exp) return null;
     if (!isValidStorageFilePath(parsed.filePath)) return null;
     return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export interface VerifiedUserSessionCookie {
-  id: string;
-  email: string;
-  plan?: string;
-  subscriptionStatus?: string;
-  planExpiresAt?: string | null;
-  billingCycle?: string;
-  credits?: number;
-  iat?: number;
-  exp?: number;
-}
-
-/**
- * Verify a signed `burnnote_user_session` HttpOnly cookie token (HMAC-SHA256).
- */
-export function verifyUserSessionToken(token: string | null | undefined): VerifiedUserSessionCookie | null {
-  if (!token) return null;
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-    const [base64, sig] = parts;
-    const expectedSig = crypto.createHmac('sha256', getSigningSecret()).update(base64).digest('hex');
-    if (!safeTimingCompare(expectedSig, sig)) return null;
-    const jsonStr = Buffer.from(base64, 'base64').toString('utf8');
-    const data = JSON.parse(jsonStr) as VerifiedUserSessionCookie;
-    if (data.exp && Date.now() > data.exp) {
-      return null;
-    }
-    if (!data.id) return null;
-    return data;
   } catch {
     return null;
   }

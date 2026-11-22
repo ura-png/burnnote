@@ -99,6 +99,14 @@ export default function Navbar() {
 
   useEffect(() => {
     let active = true;
+    // Only check admin session when the authenticated user changes or when visiting /security,
+    // avoiding a serverless invocation on every client-side route navigation for guest visitors.
+    if (!user?.id && !pathname?.startsWith('/security')) {
+      setIsAdmin(false);
+      return () => {
+        active = false;
+      };
+    }
     fetch('/api/admin/auth', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { authenticated: false }))
       .then((data) => {
@@ -110,7 +118,7 @@ export default function Navbar() {
     return () => {
       active = false;
     };
-  }, [pathname, user?.id]);
+  }, [user?.id, pathname?.startsWith('/security')]);
 
   const isOnAdminPage = pathname?.startsWith('/security');
 

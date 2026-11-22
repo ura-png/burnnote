@@ -106,14 +106,6 @@ function pushInMemoryLog(entry: { ip_address: string; action: string; details: s
   }
 }
 
-export async function recordAutonomousThreatStrike(
-  ip: string,
-  reason: 'RATE_LIMIT' | 'BRUTEFORCE_LOCKOUT' | 'ADMIN_BREACH' | 'STORAGE_ABUSE',
-  immediateBan = false
-): Promise<{ ipAutoBanned: boolean; autoShieldTriggered: boolean }> {
-  return recordThreatStrikeDistributed(ip, reason, immediateBan);
-}
-
 /**
  * Server Action: Accept Terms of Service (sets HMAC-signed HttpOnly cookie for Terms Gate)
  */
@@ -803,13 +795,17 @@ export async function consumeNoteAction(
   }
 
   try {
-    const { data: preCheck } = await supabaseAdmin
+    const { data: preCheck, error: preErr } = await supabaseAdmin
       .from('notes')
-      .select('password_hash')
+      .select('id, password_hash')
       .eq('id', noteId)
-      .single();
+      .maybeSingle();
 
-    if (preCheck && preCheck.password_hash) {
+    if (preErr || !preCheck) {
+      return { success: false, message: 'Нотатку не знайдено або вже знищено.' };
+    }
+
+    if (preCheck.password_hash) {
       if (!passwordHashAttempt || !safeTimingCompare(preCheck.password_hash, passwordHashAttempt)) {
         const bruteResult = await recordFailedBruteforceDistributed(noteId, ip);
 
@@ -864,6 +860,10 @@ export async function consumeNoteAction(
         return { success: false, message: 'Нотатку не знайдено або вже знищено.' };
       }
 
+      if (note.password_hash && (!passwordHashAttempt || !safeTimingCompare(note.password_hash, passwordHashAttempt))) {
+        return { success: false, passwordFailed: true, message: 'Невірний пароль доступу.' };
+      }
+
       if (new Date(note.expires_at) < new Date()) {
         await supabaseAdmin.from('notes').delete().eq('id', noteId);
         if (isValidStorageFilePath(note.file_path)) {
@@ -906,6 +906,11 @@ export async function consumeNoteAction(
           await deleteStorageFile(result.out_file_path);
         }
         return { success: false, message: 'Термін дії нотатки вичерпано.' };
+      }
+
+      // Defense-in-depth: double-check password hash returned by atomic RPC before releasing ciphertext
+      if (result.out_password_hash && (!passwordHashAttempt || !safeTimingCompare(result.out_password_hash, passwordHashAttempt))) {
+        return { success: false, passwordFailed: true, message: 'Невірний пароль доступу.' };
       }
 
       const isFinalView = result.out_status === 'BURNED';
@@ -1040,6 +1045,11 @@ export async function adminUpdateUserPlanAction(input: {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
 
+  const cleanUserId = (input.userId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanUserId)) {
+    return { success: false, error: 'Невалідний UUID користувача.' };
+  }
+
   if (!['FREE', 'PRO', 'ENTERPRISE'].includes(input.plan)) {
     return { success: false, error: 'Невалідний тарифний план.' };
   }
@@ -1059,8 +1069,8 @@ export async function adminUpdateUserPlanAction(input: {
         .from('subscriptions')
         .upsert(
           {
-            user_token_hash: hashUserIdForBilling(input.userId),
-            user_id: input.userId,
+            user_token_hash: hashUserIdForBilling(cleanUserId),
+            user_id: cleanUserId,
             plan: planSlug,
             status: 'active',
             expires_at: newExpiresAt,
@@ -1077,7 +1087,7 @@ export async function adminUpdateUserPlanAction(input: {
         .from('profiles')
         .upsert(
           {
-            id: input.userId,
+            id: cleanUserId,
             plan: planSlug,
             plan_expires_at: newExpiresAt,
             updated_at: nowIso,
@@ -1092,7 +1102,7 @@ export async function adminUpdateUserPlanAction(input: {
     }
   }
 
-  await recordAdminAuditLog(adminSession, `ADMIN_SET_PLAN_${input.plan}`, input.userId);
+  await recordAdminAuditLog(adminSession, `ADMIN_SET_PLAN_${input.plan}`, cleanUserId);
   return { success: true };
 }
 
@@ -1163,6 +1173,11 @@ export async function createSecurityPingAction(actionType: string, details: stri
   }
 
   const ip = getClientIp();
+  const allowed = await checkDistributedRateLimit('admin:ping', ip, 10, 60);
+  if (!allowed) {
+    return { success: false, error: 'Забагато тестових подій (429).' };
+  }
+
   const safeAction = String(actionType || 'SECURITY_AUDIT').replace(/[^A-Z0-9_]/gi, '').slice(0, 64) || 'SECURITY_AUDIT';
   const safeDetails = String(details || 'Ручна перевірка шифрування та цілісності каналу.').slice(0, 500);
 
@@ -1265,34 +1280,6 @@ export interface AdminTelemetry {
     nodeVersion: string;
     environment: string;
   };
-}
-
-/**
- * Log unauthorized admin access attempt
- */
-export async function logUnauthorizedAdminAttemptAction() {
-  const ip = getClientIp();
-  // Deduplicate unauthorized /security probe logs per IP (1 per 60s) to prevent security_logs flooding
-  if (!shouldLogSecurityEvent(`unauth_admin:${ip}`, 60_000)) {
-    return { success: true };
-  }
-  try {
-    if (isSupabaseConfigured()) {
-      await supabaseAdmin.from('security_logs').insert({
-        ip_address: ip,
-        action: 'UNAUTHORIZED_ADMIN_ATTEMPT',
-        details: 'Спроба несанкціонованого доступу до панелі /security без валідного доступу адміністратора.',
-      });
-      return { success: true };
-    }
-  } catch {}
-
-  pushInMemoryLog({
-    ip_address: ip,
-    action: 'UNAUTHORIZED_ADMIN_ATTEMPT',
-    details: 'Спроба несанкціонованого входу до /security (Буфер).',
-  });
-  return { success: true };
 }
 
 /**
@@ -1935,6 +1922,18 @@ export async function getSignedFileDownloadUrlAction(
     };
   }
 
+  // For single-view / final-view notes, cap signed download URL generation to 2 times max (preview + download)
+  if (verified.isFinalView) {
+    const finalAllowed = await checkDistributedRateLimit('file:dl:final', verified.noteId, 2, 180);
+    if (!finalAllowed) {
+      return {
+        success: false,
+        status: 410,
+        error: 'Одноразовий токен завантаження файлу вже використано.',
+      };
+    }
+  }
+
   if (!isSupabaseConfigured()) {
     return { success: false, status: 503, error: 'Supabase Storage недоступний.' };
   }
@@ -2132,8 +2131,8 @@ export async function adminApproveInvoiceAction(
   }
 
   const cleanId = (invoiceId || '').trim();
-  if (!cleanId) {
-    return { success: false, error: 'Невалідний ID інвойсу.' };
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId)) {
+    return { success: false, error: 'Невалідний UUID інвойсу.' };
   }
 
   try {

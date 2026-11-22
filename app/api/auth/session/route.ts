@@ -1,16 +1,34 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedSupabaseUser } from '@/lib/supabase-server';
 import { resolveEffectiveSubscriptionFromDb, planSlugToPlanType } from '@/lib/billing-server';
 import { UserSession } from '@/lib/auth-and-subscription';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { checkDistributedRateLimit, isIpBlockedDistributed } from '@/lib/rate-limit-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const noStoreHeaders: Record<string, string> = {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
     Pragma: 'no-cache',
   };
+
+  const clientIp = extractClientIpFromHeaders(req.headers);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, user: null, error: 'IP blocked' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
+
+  const allowed = await checkDistributedRateLimit('auth:session', clientIp, 60, 60);
+  if (!allowed) {
+    return NextResponse.json(
+      { success: false, user: null, error: 'Too many requests' },
+      { status: 429, headers: noStoreHeaders }
+    );
+  }
 
   const authUser = await getAuthenticatedSupabaseUser();
   if (!authUser) {

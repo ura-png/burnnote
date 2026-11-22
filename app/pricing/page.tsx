@@ -295,6 +295,8 @@ function PricingContent() {
   const [checkoutLoadingPlan, setCheckoutLoadingPlan] = useState<'pro' | 'enterprise' | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
+  const syncedActivePlanRef = React.useRef<string | null>(null);
+
   const fetchBillingStatus = useCallback(
     async (silent = false) => {
       if (!silent) setIsRefreshing(true);
@@ -304,7 +306,11 @@ function PricingContent() {
         if (res.ok) {
           const data: BillingStatusResponse = await res.json();
           setBillingStatus(data);
-          if (data.subscription?.isActive) {
+          const activeKey = data.subscription?.isActive
+            ? `${data.subscription.plan}:${data.subscription.expiresAt || ''}`
+            : null;
+          if (activeKey && syncedActivePlanRef.current !== activeKey) {
+            syncedActivePlanRef.current = activeKey;
             await refreshUser();
           }
         }
@@ -322,15 +328,27 @@ function PricingContent() {
   }, [fetchBillingStatus]);
 
   const invoiceStatus = billingStatus?.latestInvoice?.status;
+  const invoiceCreatedAtMs = billingStatus?.latestInvoice?.createdAt
+    ? new Date(billingStatus.latestInvoice.createdAt).getTime()
+    : 0;
+  // Only auto-poll if an invoice was created within the last 30 minutes or ?billing=pending is explicitly present
+  const isRecentInvoice =
+    invoiceCreatedAtMs > 0 && Date.now() - invoiceCreatedAtMs < 30 * 60 * 1000;
   const shouldPoll =
     billingParam === 'pending' ||
-    invoiceStatus === 'pending' ||
-    invoiceStatus === 'confirming';
+    (isRecentInvoice && (invoiceStatus === 'pending' || invoiceStatus === 'confirming'));
 
   useEffect(() => {
     if (!shouldPoll) return;
+    let pollAttempts = 0;
+    const MAX_POLL_ATTEMPTS = 36; // 3 minutes max auto-poll (manual refresh button remains active)
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      pollAttempts += 1;
       fetchBillingStatus(true);
+      if (pollAttempts >= MAX_POLL_ATTEMPTS) {
+        clearInterval(interval);
+      }
     }, 5000);
     return () => clearInterval(interval);
   }, [shouldPoll, fetchBillingStatus]);

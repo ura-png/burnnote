@@ -4,6 +4,8 @@ import {
   getLatestInvoiceFromDb,
   resolveEffectiveSubscriptionFromDb,
 } from '@/lib/billing-server';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { checkDistributedRateLimit, isIpBlockedDistributed } from '@/lib/rate-limit-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,8 +16,24 @@ export async function GET(req: NextRequest) {
     Pragma: 'no-cache',
   };
 
+  const clientIp = extractClientIpFromHeaders(req.headers);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'IP blocked by security policy.' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
+
+  const allowed = await checkDistributedRateLimit('billing:status', clientIp, 60, 60);
+  if (!allowed) {
+    return NextResponse.json(
+      { success: false, error: 'Too many billing status requests.' },
+      { status: 429, headers: noStoreHeaders }
+    );
+  }
+
   const authUser = await getAuthenticatedSupabaseUser();
-  const orderIdParam = req.nextUrl.searchParams.get('order_id')?.trim() || null;
+  const orderIdParam = req.nextUrl.searchParams.get('order_id')?.trim().slice(0, 128) || null;
 
   if (!authUser) {
     return NextResponse.json(

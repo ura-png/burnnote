@@ -1,9 +1,10 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import nextDynamic from 'next/dynamic';
-import { logUnauthorizedAdminAttemptAction } from '@/app/actions';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/crypto-server';
 import { getAuthenticatedSupabaseUser } from '@/lib/supabase-server';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { logUnauthorizedAdminPageAttempt, isIpBlockedDistributed } from '@/lib/rate-limit-server';
 
 const SecurityTerminalClient = nextDynamic(
   () => import('@/components/SecurityTerminalClient'),
@@ -20,6 +21,11 @@ export const dynamic = 'force-dynamic';
  * - Unauthenticated requests are logged to security_logs and return a stealth 404 Not Found.
  */
 export default async function SecurityPage() {
+  const ip = extractClientIpFromHeaders(headers());
+  if (await isIpBlockedDistributed(ip)) {
+    notFound();
+  }
+
   const cookieStore = cookies();
   const sessionToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
   const adminSession = verifyAdminSession(sessionToken);
@@ -32,7 +38,7 @@ export default async function SecurityPage() {
 
   if (!isAuthorized) {
     try {
-      await logUnauthorizedAdminAttemptAction();
+      await logUnauthorizedAdminPageAttempt(ip);
     } catch {}
     notFound();
   }

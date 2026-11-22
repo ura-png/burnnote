@@ -92,14 +92,21 @@ export default function CreatedNoteModal({
     }
   };
 
-  // Poll every 12 seconds while tab is open and note is still active
+  // Bounded polling (every 15 seconds, max 20 checks = 5 minutes) while tab is visible and note is active.
+  // Prevents open background tabs from invoking serverless actions indefinitely.
   useEffect(() => {
     if (liveStatus === 'BURNED') return;
+    let pollCount = 0;
+    const MAX_AUTO_POLLS = 20;
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && !document.hidden) {
+        pollCount += 1;
         checkLiveReceiptStatus();
+        if (pollCount >= MAX_AUTO_POLLS) {
+          clearInterval(interval);
+        }
       }
-    }, 12000);
+    }, 15000);
     return () => clearInterval(interval);
   }, [noteId, liveStatus]);
 

@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { getAuthenticatedSupabaseUser } from '@/lib/supabase-server';
-import { recordAutonomousThreatStrike } from '@/app/actions';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
   isIpBlockedDistributed,
+  recordThreatStrikeDistributed,
+  shouldLogSecurityEvent,
 } from '@/lib/rate-limit-server';
 import {
   ADMIN_SESSION_COOKIE,
@@ -81,17 +82,28 @@ export async function POST(req: NextRequest) {
 
   // 1. Strict distributed login rate limit (5 attempts / 15m)
   if (!(await checkAdminLoginLimit(ip))) {
-    await recordAutonomousThreatStrike(ip, 'ADMIN_BREACH', true);
-    await writeAdminAudit('anonymous', 'ADMIN_LOGIN_LOCKOUT', ip, `Admin login locked out & auto-banned IP ${ip} for 24h`);
+    await recordThreatStrikeDistributed(ip, 'ADMIN_BREACH', true);
+    if (shouldLogSecurityEvent(`admin_lockout:${ip}`, 60_000)) {
+      await writeAdminAudit('anonymous', 'ADMIN_LOGIN_LOCKOUT', ip, `Admin login locked out & auto-banned IP ${ip} for 24h`);
+    }
     return NextResponse.json(
       { success: false, error: 'Забагато спроб входу. Вашу IP-адресу автоматично заблоковано системою захисту (429).' },
       { status: 429, headers: { 'Retry-After': '900', 'Cache-Control': 'no-store' } }
     );
   }
 
+  const contentLength = Number(req.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return NextResponse.json({ success: false, error: 'Payload too large' }, { status: 413 });
+  }
+
   let body: unknown;
   try {
-    body = await req.json();
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, 'utf8') > 4096) {
+      return NextResponse.json({ success: false, error: 'Payload too large' }, { status: 413 });
+    }
+    body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
   }
@@ -160,13 +172,15 @@ export async function POST(req: NextRequest) {
   }
 
   if (!authenticatedAdminId || !authenticatedEmail) {
-    await recordAutonomousThreatStrike(ip, 'RATE_LIMIT', false);
-    await writeAdminAudit(
-      email || 'anonymous',
-      'UNAUTHORIZED_ADMIN_ATTEMPT',
-      ip,
-      `Failed admin authentication attempt from IP ${ip}`
-    );
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT', false);
+    if (shouldLogSecurityEvent(`admin_fail:${ip}`, 15_000)) {
+      await writeAdminAudit(
+        email || 'anonymous',
+        'UNAUTHORIZED_ADMIN_ATTEMPT',
+        ip,
+        `Failed admin authentication attempt from IP ${ip}`
+      );
+    }
     return NextResponse.json(
       { success: false, error: 'Невірні облікові дані адміністратора або відсутня роль admin.' },
       { status: 401, headers: { 'Cache-Control': 'no-store' } }
@@ -225,16 +239,27 @@ export async function GET(req: NextRequest) {
   const noStoreHeaders = {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   };
+  const ip = getRequestIp(req);
+  if (await isIpBlockedDistributed(ip)) {
+    return NextResponse.json({ authenticated: false }, { status: 200, headers: noStoreHeaders });
+  }
   const token = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
   const session = verifyAdminSession(token);
   if (session && session.role === 'admin') {
     return NextResponse.json({ authenticated: true }, { status: 200, headers: noStoreHeaders });
   }
 
+  // Fast-path: if there is no Supabase auth cookie in request, return false immediately without hitting Supabase
+  const hasSbCookie = req.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
+  if (!hasSbCookie) {
+    return NextResponse.json({ authenticated: false }, { status: 200, headers: noStoreHeaders });
+  }
+
   // Auto-elevate if the user is logged into an authenticated Supabase account with role === 'admin'
   const authUser = await getAuthenticatedSupabaseUser();
   if (authUser && authUser.isAdmin) {
-    const ip = getRequestIp(req);
     const signedToken = signAdminSession({
       adminId: authUser.id,
       email: authUser.email,

@@ -77,6 +77,37 @@ export default function CreateNoteForm() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const isSubmittingRef = useRef(false);
+
+  // Keep form state within current plan limits if the user logs out or downgrades plan
+  useEffect(() => {
+    if (!isPro) {
+      if (expiresInHours !== 24) setExpiresInHours(24);
+      if (maxViews !== 1) setMaxViews(1);
+      if (burnAfterReadSeconds !== 300) setBurnAfterReadSeconds(300);
+      if (enablePassword) {
+        setEnablePassword(false);
+        setPassword('');
+        setConfirmPassword('');
+      }
+      if (selectedFile) {
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    } else {
+      if (expiresInHours > planLimits.maxTtlHours) {
+        setExpiresInHours(planLimits.maxTtlHours);
+      }
+      const maxAllowedViews = planLimits.allowedViews[planLimits.allowedViews.length - 1] || 1;
+      if (maxViews > maxAllowedViews) {
+        setMaxViews(maxAllowedViews);
+      }
+      if (selectedFile && selectedFile.size > planLimits.maxFileSizeBytes) {
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    }
+  }, [isPro, planLimits]);
 
   const validateAndSetFile = async (file: File) => {
     if (!isPro || planLimits.maxFileSizeBytes === 0) {
@@ -281,6 +312,7 @@ export default function CreateNoteForm() {
   };
 
   const executeSubmit = async () => {
+    if (isSubmittingRef.current) return;
     setErrorMessage(null);
     setUploadProgress(null);
 
@@ -313,6 +345,7 @@ export default function CreateNoteForm() {
     }
 
     try {
+      isSubmittingRef.current = true;
       setIsSubmitting(true);
       setEncryptionStatus(t.form.statusGeneratingKey);
 
@@ -475,6 +508,7 @@ export default function CreateNoteForm() {
     } catch (err: any) {
       setErrorMessage(err.message || 'Error occurred while creating note.');
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
       setEncryptionStatus('');
       setUploadProgress(null);

@@ -24,6 +24,7 @@ function isSameOriginUrl(urlValue: string | null, host: string | null): boolean 
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isServerAction = Boolean(request.headers.get('next-action'));
 
   // 1. Public /admin route is permanently removed (Spec Section 5)
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
@@ -34,25 +35,28 @@ export function middleware(request: NextRequest) {
   if (pathname.startsWith('/security') || pathname.startsWith('/api/admin')) {
     const clientIp = extractClientIpFromHeaders(request.headers);
     if (!isIpAllowedForAdmin(clientIp)) {
-      return pathname.startsWith('/api/')
+      return pathname.startsWith('/api/') || isServerAction
         ? NextResponse.json({ success: false, error: 'Not Found' }, { status: 404 })
         : NextResponse.rewrite(new URL('/not-found', request.url), { status: 404 });
     }
   }
 
-  // 3. Strict CORS & Cross-Origin Request Defense for API routes
-  if (pathname.startsWith('/api')) {
+  // 3. Strict CORS & Cross-Origin Request Defense for API routes AND Next.js Server Actions (`Next-Action`)
+  if (pathname.startsWith('/api') || isServerAction) {
     const origin = request.headers.get('origin');
     const referer = request.headers.get('referer');
-    const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || request.headers.get('host');
+    const host =
+      request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+      request.headers.get('host');
 
-    // Preflight OPTIONS handling
-    if (request.method === 'OPTIONS') {
+    // Preflight OPTIONS handling for /api
+    if (request.method === 'OPTIONS' && pathname.startsWith('/api')) {
       const isAllowedOrigin = isSameOriginUrl(origin, host);
       return new NextResponse(null, {
         status: 204,
         headers: {
-          'Access-Control-Allow-Origin': isAllowedOrigin && origin ? origin : request.nextUrl.origin,
+          'Access-Control-Allow-Origin':
+            isAllowedOrigin && origin ? origin : request.nextUrl.origin,
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           'Access-Control-Max-Age': '86400',
@@ -60,7 +64,7 @@ export function middleware(request: NextRequest) {
       });
     }
 
-    // Exempt server-to-server webhook endpoints authenticated via cryptographic HMAC signature
+    // Exempt server-to-server webhook & cron endpoints authenticated via cryptographic HMAC / Bearer secret
     const isWebhookRoute = pathname.startsWith('/api/billing/webhook/');
     const isCronRoute = pathname.startsWith('/api/cron/');
 
@@ -71,15 +75,17 @@ export function middleware(request: NextRequest) {
           return NextResponse.json(
             {
               success: false,
-              error: 'Заборонено несанкціонований міжсайтовий запит (CORS / CSRF Shield Violation).',
+              error:
+                'Заборонено несанкціонований міжсайтовий запит (CORS / CSRF Shield Violation).',
             },
             { status: 403 }
           );
         }
       } else {
-        // For browser-session-authenticated state-changing routes, also block missing Origin/Referer
-        // unless same-origin Referer is present (blocks trivial cross-site form / bot POSTs)
+        // For browser-invoked Server Actions (`Next-Action`) and sensitive session endpoints,
+        // require same-origin Referer when Origin is omitted
         const requiresBrowserOrigin =
+          isServerAction ||
           pathname.startsWith('/api/billing/checkout') ||
           pathname.startsWith('/api/files/upload-url') ||
           pathname.startsWith('/api/auth/logout');
@@ -100,5 +106,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/security/:path*', '/api/:path*'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)'],
 };

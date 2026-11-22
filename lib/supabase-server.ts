@@ -88,6 +88,15 @@ export async function getAuthenticatedSupabaseUser(): Promise<AuthenticatedSupab
   if (!isSupabaseAuthConfigured()) return null;
 
   try {
+    // Fast-path: if the request has no Supabase Auth cookies (`sb-*`), skip client creation & network round-trip
+    const cookieStore = cookies();
+    const hasSbAuthCookie = cookieStore
+      .getAll()
+      .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
+    if (!hasSbAuthCookie) {
+      return null;
+    }
+
     const supabase = createSupabaseServerClient();
     const { data, error } = await supabase.auth.getUser();
     if (error || !data?.user || !data.user.email) {

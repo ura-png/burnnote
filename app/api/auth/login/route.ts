@@ -19,10 +19,12 @@ import {
 
 export const runtime = 'nodejs';
 
-const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Введіть коректну електронну пошту.').max(254),
-  password: z.string().min(1, 'Введіть пароль.').max(128),
-});
+const loginSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email('Введіть коректну електронну пошту.').max(254),
+    password: z.string().min(1, 'Введіть пароль.').max(128),
+  })
+  .strict();
 
 function extractClientIp(req: NextRequest): string {
   return extractClientIpFromHeaders(req.headers);
@@ -49,7 +51,14 @@ export async function POST(req: NextRequest) {
 
   let body: unknown;
   try {
-    body = await req.json();
+    const rawText = await req.text();
+    if (Buffer.byteLength(rawText, 'utf8') > 4096) {
+      return NextResponse.json(
+        { success: false, error: 'Запит занадто великий.' },
+        { status: 413, headers: noStoreHeaders }
+      );
+    }
+    body = JSON.parse(rawText);
   } catch {
     return NextResponse.json(
       { success: false, error: 'Невалідний JSON.' },

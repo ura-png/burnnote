@@ -750,3 +750,23 @@ export function shouldLogSecurityEvent(key: string, cooldownMs = 60_000): boolea
   inMemLogDedup.set(key, now + cooldownMs);
   return true;
 }
+
+/**
+ * Server-only helper to log unauthorized /security page access attempts (never exposed as a public Server Action).
+ */
+export async function logUnauthorizedAdminPageAttempt(ip: string): Promise<void> {
+  const cleanIp = (ip || '127.0.0.1').trim();
+  if (!shouldLogSecurityEvent(`unauth_admin:${cleanIp}`, 60_000)) {
+    return;
+  }
+  await recordThreatStrikeDistributed(cleanIp, 'RATE_LIMIT', false);
+  if (isSupabaseConfigured()) {
+    try {
+      await supabaseAdmin.from('security_logs').insert({
+        ip_address: cleanIp,
+        action: 'UNAUTHORIZED_ADMIN_ATTEMPT',
+        details: 'Спроба несанкціонованого доступу до панелі /security без валідного доступу адміністратора.',
+      });
+    } catch {}
+  }
+}

@@ -6,6 +6,12 @@ import {
   verifyNowPaymentsSignature,
 } from '@/lib/billing-server';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import {
+  checkDistributedRateLimit,
+  isIpBlockedDistributed,
+  recordThreatStrikeDistributed,
+  shouldLogSecurityEvent,
+} from '@/lib/rate-limit-server';
 
 export const runtime = 'nodejs';
 
@@ -17,6 +23,22 @@ export async function POST(req: NextRequest) {
   const noStoreHeaders: Record<string, string> = {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   };
+
+  const clientIp = extractClientIp(req);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'IP blocked by security policy.' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
+
+  const webhookAllowed = await checkDistributedRateLimit('billing:webhook', clientIp, 30, 60);
+  if (!webhookAllowed) {
+    return NextResponse.json(
+      { success: false, error: 'Too many webhook requests.' },
+      { status: 429, headers: noStoreHeaders }
+    );
+  }
 
   // 1. Fail closed if IPN secret or Supabase is not configured
   const ipnSecret = (process.env.NOWPAYMENTS_IPN_SECRET || '').trim();
@@ -36,17 +58,24 @@ export async function POST(req: NextRequest) {
 
   // 2. Require x-nowpayments-sig header
   const sigHeader = req.headers.get('x-nowpayments-sig');
-  if (!sigHeader) {
+  if (!sigHeader || sigHeader.length > 256) {
     return NextResponse.json(
-      { success: false, error: 'Missing x-nowpayments-sig header.' },
+      { success: false, error: 'Missing or invalid x-nowpayments-sig header.' },
       { status: 401, headers: noStoreHeaders }
     );
   }
 
-  // 3. Parse JSON payload
+  // 3. Enforce 32 KB max webhook payload size & parse JSON
   let payload: Record<string, unknown>;
   try {
-    const parsed = await req.json();
+    const rawText = await req.text();
+    if (Buffer.byteLength(rawText, 'utf8') > 32_768) {
+      return NextResponse.json(
+        { success: false, error: 'Webhook payload too large.' },
+        { status: 413, headers: noStoreHeaders }
+      );
+    }
+    const parsed = JSON.parse(rawText);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return NextResponse.json(
         { success: false, error: 'Invalid webhook payload object.' },
@@ -64,14 +93,17 @@ export async function POST(req: NextRequest) {
   // 4. Cryptographic HMAC-SHA512 Verification (sorted keys + crypto.timingSafeEqual)
   const isValidSig = verifyNowPaymentsSignature(payload, sigHeader, ipnSecret);
   if (!isValidSig) {
-    supabaseAdmin
-      .from('security_logs')
-      .insert({
-        ip_address: extractClientIp(req),
-        action: 'BILLING_WEBHOOK_INVALID_SIG',
-        details: 'Відхилено вебхук NOWPayments із невалідним HMAC-SHA512 підписом (x-nowpayments-sig).',
-      })
-      .then(() => {}, () => {});
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    if (shouldLogSecurityEvent(`webhook:invalidsig:${clientIp}`, 60_000)) {
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: clientIp,
+          action: 'BILLING_WEBHOOK_INVALID_SIG',
+          details: 'Відхилено вебхук NOWPayments із невалідним HMAC-SHA512 підписом (x-nowpayments-sig).',
+        })
+        .then(() => {}, () => {});
+    }
 
     return NextResponse.json(
       { success: false, error: 'Invalid HMAC-SHA512 signature.' },
@@ -80,15 +112,15 @@ export async function POST(req: NextRequest) {
   }
 
   const paymentId = payload.payment_id !== undefined && payload.payment_id !== null
-    ? String(payload.payment_id).trim()
+    ? String(payload.payment_id).trim().slice(0, 128)
     : null;
   const invoiceId = payload.invoice_id !== undefined && payload.invoice_id !== null
-    ? String(payload.invoice_id).trim()
+    ? String(payload.invoice_id).trim().slice(0, 128)
     : null;
   const orderId = payload.order_id !== undefined && payload.order_id !== null
-    ? String(payload.order_id).trim()
+    ? String(payload.order_id).trim().slice(0, 128)
     : null;
-  const rawPaymentStatus = String(payload.payment_status || '').trim();
+  const rawPaymentStatus = String(payload.payment_status || '').trim().slice(0, 64);
 
   if (!paymentId && !orderId && !invoiceId) {
     return NextResponse.json(
@@ -173,7 +205,6 @@ export async function POST(req: NextRequest) {
   }
 
   // 8. Final Activation (`finished` or configured `confirmed`):
-  // Sanity-check billed price & currency if included in webhook payload
   if (payload.price_currency && String(payload.price_currency).toLowerCase() !== 'usd') {
     return NextResponse.json(
       { success: false, error: 'Unexpected price_currency in webhook payload.' },
@@ -212,7 +243,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Concurrent duplicate webhook lost the race — return idempotent 200 without touching subscriptions
   if (!claimedInvoice) {
     return NextResponse.json(
       { success: true, idempotent: true, status: 'finished' },
@@ -241,7 +271,7 @@ export async function POST(req: NextRequest) {
       {
         user_token_hash: claimedInvoice.user_token_hash,
         user_id: claimedInvoice.user_id || existingSub?.user_id || null,
-        plan: claimedInvoice.plan, // 'pro' | 'enterprise'
+        plan: claimedInvoice.plan,
         status: 'active',
         expires_at: newExpiresAt,
         updated_at: nowIso,
@@ -256,7 +286,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Keep `public.profiles` (Supabase Auth profile) and legacy `public.users` in sync
   const linkedUserId = claimedInvoice.user_id || existingSub?.user_id || null;
   if (linkedUserId) {
     try {
@@ -271,9 +300,7 @@ export async function POST(req: NextRequest) {
           },
           { onConflict: 'id' }
         );
-    } catch {
-      // Non-blocking if `profiles` migration hasn't been applied yet
-    }
+    } catch {}
 
     try {
       await supabaseAdmin
@@ -289,11 +316,10 @@ export async function POST(req: NextRequest) {
     } catch {}
   }
 
-  // Audit log (non-blocking)
   supabaseAdmin
     .from('security_logs')
     .insert({
-      ip_address: extractClientIp(req),
+      ip_address: clientIp,
       action: 'CRYPTO_SUBSCRIPTION_ACTIVATED',
       details: `NOWPayments IPN підтверджено [${claimedInvoice.order_id || claimedInvoice.id}]: активовано тариф ${String(claimedInvoice.plan).toUpperCase()} до ${newExpiresAt}.`,
     })

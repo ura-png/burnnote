@@ -496,11 +496,29 @@
   4. **Додаткові знайдені та закриті баги:**
      - Закрито IP-спуфінг через недовірений `cf-connecting-ip` на Vercel (`lib/client-ip.ts`).
      - Прибрано витік `passwordHash` із відповіді `consumeNoteAction`, додано `BRUTEFORCE_LOCKOUT` strike на гілці Supabase, додано видалення файлу у `getNoteMetadataAction` при `views_count >= max_views`, додано `isIpBlockedDistributed` на auth/billing/admin/burn роути та CSRF Origin-перевірку на чутливі POST-роути в `middleware.ts`.
-- **Поточний статус:** ✅ Verified (`tsc --noEmit` PASS, `npm run build` PASS — 26/26 маршрутів, 9/9 Live Production Security Checks PASS; 78 expired notes purged from Supabase)
-- **Обов'язкові дії користувача у панелях (Supabase / Vercel / Google):**
-  1. Виконати `docs/migration_stage6_security_hardening.sql` у Supabase SQL Editor.
-  2. У Supabase Dashboard → `Authentication → URL Configuration`: поставити **Site URL** = `https://burnnote-vault.vercel.app`, а в **Redirect URLs** додати `https://burnnote-vault.vercel.app/auth/callback` та `https://burnnote-vault.vercel.app/**`.
-  3. Перевірити Vercel Dashboard (деплой `burnnote-vault.vercel.app` зараз повертає `402 DEPLOYMENT_DISABLED`) та оновити `NEXT_PUBLIC_APP_URL=https://burnnote-vault.vercel.app` (і за потреби новий `UPSTASH_REDIS_REST_URL`/`TOKEN`).
+- **Поточний статус:** ✅ Verified (`tsc --noEmit` PASS, `npm run build` PASS — 26/26 маршрутів, 13/13 Live Production Security Checks PASS; 78 expired notes purged from Supabase; `docs/migration_stage6_security_hardening.sql` застосовано в live Supabase; Supabase Auth Site URL = `https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-22 19:36] — Task: Stage 6 Phase 2 — Full-Repo Deep Security Audit, Public Server Actions Lockdown & Serverless Quota Protection
+
+- **Змінені файли:** `lib/supabase-admin.ts`, `lib/supabase-server.ts`, `lib/crypto-server.ts`, `lib/rate-limit-server.ts`, `middleware.ts`, `app/actions.ts`, `app/security/page.tsx`, `app/api/admin/auth/route.ts`, `app/api/auth/login/route.ts`, `app/api/auth/signup/route.ts`, `app/api/auth/reset-password/route.ts`, `app/api/auth/resend-verification/route.ts`, `app/api/auth/providers/route.ts`, `app/api/auth/session/route.ts`, `app/api/billing/status/route.ts`, `app/api/billing/webhook/nowpayments/route.ts`, `components/Navbar.tsx`, `components/CreatedNoteModal.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `app/n/[id]/page.tsx`, `test-production-pentest.mjs`, `test-ultra-pentest.mjs`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  1. **Закрито публічно доступні внутрішні Server Actions (`'use server'` у `app/actions.ts`):**
+     - Видалено публічні експорти `recordAutonomousThreatStrike` та `logUnauthorizedAdminAttemptAction` із `app/actions.ts` (оскільки кожен `export async function` у `'use server'` стає публічним HTTP POST-ендпоінтом). Логування несанкціонованого доступу до `/security` перенесено у серверний модуль `lib/rate-limit-server.ts` (`logUnauthorizedAdminPageAttempt`).
+     - У `middleware.ts` розширено `matcher` на всі маршрути сайту та додано перевірку заголовка `Next-Action`: тепер **усі виклики Next.js Server Actions** захищені суворою перевіркою `Origin` проти CSRF та IP-allowlist для `/security`.
+  2. **Ліквідовано причини вичерпання квоти Serverless Function Invocations на Vercel:**
+     - `lib/supabase-server.ts` + `app/api/admin/auth/route.ts`: додано fast-path перевірку наявності `sb-*` або `burnnote_admin_session` cookies перед створенням Supabase клієнта (анонімні запити повертають `null` за <1 мс без мережевих запитів до Supabase Auth).
+     - `components/Navbar.tsx`: прибрано виклик `fetch('/api/admin/auth')` на кожній клієнтській зміні маршруту (`pathname`) для неавторизованих відвідувачів.
+     - `components/CreatedNoteModal.tsx`: обмежено автоматичний polling `getNoteMetadataAction` максимум 20 перевірками (5 хвилин з інтервалом 15с), щоб забуті відкриті вкладки `/created` не крутили Serverless-функції нескінченно.
+     - `app/pricing/page.tsx`: автоматичний polling `/api/billing/status` тепер запускається лише для свіжих інвойсів (< 30 хв), зупиняється після 36 спроб (3 хвилини) або при згорнутій вкладці (`document.hidden`), а `refreshUser()` викликається лише один раз при переході підписки в активний стан.
+     - `app/api/auth/providers/route.ts`: додано 5-хвилинний серверний кеш результату `/auth/v1/settings` + `isIpBlockedDistributed` + rate limit (`30/min`).
+  3. **Захист усіх API-роутів від JSON Body-Bomb (`413`) та додаткові криптографічні перевірки:**
+     - На `/api/auth/login`, `/api/auth/signup`, `/api/auth/reset-password`, `/api/auth/resend-verification`, `/api/admin/auth` додано жорсткий ліміт тіла запиту `<= 4096 байт` до `JSON.parse` + `.strict()` Zod-схеми.
+     - На `/api/billing/webhook/nowpayments` додано `isIpBlockedDistributed`, rate limit (`30/min`), ліміт тіла `32 KB`, а при невалідному HMAC-SHA512 підписі — `recordThreatStrikeDistributed` (авто-бан після 3 підробок) та дедуплікацію логів `shouldLogSecurityEvent`.
+     - У `consumeNoteAction` (`app/actions.ts`) додано миттєву відмову при `!preCheck` та повторну перевірку `out_password_hash` після атомарного RPC `consume_note`; у `getSignedFileDownloadUrlAction` для одноразових нотаток (`isFinalView`) обмежено генерацію Signed URL максимум 2 разами; в `adminUpdateUserPlanAction` та `adminApproveInvoiceAction` додано сувору перевірку формату UUID.
+     - У `lib/supabase-admin.ts` прибрано небезпечний fallback на `ANON_KEY` (вимагається виключно `SUPABASE_SERVICE_ROLE_KEY`), а в `lib/crypto-server.ts` видалено мертвий legacy код із 10 000 ітераціями PBKDF2.
+- **Поточний статус:** ✅ Build & 13/13 E2E Security Tests PASS
 
 ---
 

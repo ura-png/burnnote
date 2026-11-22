@@ -162,8 +162,20 @@ export default function ViewNotePage() {
     return () => {
       window.removeEventListener('beforeunload', handleTabClose);
       window.removeEventListener('pagehide', handleTabClose);
+      burnStorageFileIfFinal();
     };
   }, [noteId, burnStorageFileIfFinal]);
+
+  // Revoke any in-memory preview ObjectURL when it changes or when component unmounts
+  useEffect(() => {
+    return () => {
+      if (previewObjectUrl) {
+        try {
+          URL.revokeObjectURL(previewObjectUrl);
+        } catch {}
+      }
+    };
+  }, [previewObjectUrl]);
 
   useEffect(() => {
     if (!noteId) return;
@@ -576,7 +588,12 @@ export default function ViewNotePage() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      // Delay revoking ObjectURL so mobile/Safari browsers finish streaming the blob to disk
+      setTimeout(() => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }, 10_000);
     } catch {
       alert(t.view.fileDownloadError);
     } finally {
