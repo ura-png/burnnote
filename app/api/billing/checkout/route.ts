@@ -180,22 +180,21 @@ export async function POST(req: NextRequest) {
 
     const npJson = await npRes.json().catch(() => null);
     if (!npRes.ok || !npJson?.invoice_url || !npJson?.id) {
-      const providerMsg = npJson?.message || npJson?.error || `HTTP ${npRes.status}`;
       return NextResponse.json(
         {
           success: false,
-          error: `Не вдалося створити крипто-інвойс у NOWPayments: ${providerMsg}`,
+          error: 'Не вдалося створити крипто-інвойс у платіжного провайдера. Спробуйте пізніше.',
         },
         { status: 502, headers: noStoreHeaders }
       );
     }
 
     invoiceData = npJson;
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
       {
         success: false,
-        error: `Помилка з'єднання з NOWPayments API: ${err?.message || 'Network error'}`,
+        error: 'Тимчасова помилка з’єднання з платіжним провайдером. Спробуйте пізніше.',
       },
       { status: 502, headers: noStoreHeaders }
     );
@@ -221,9 +220,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error:
-          'Не вдалося зберегти інвойс у БД (переконайтеся, що виконано docs/migration_stage5_auth.sql): ' +
-          dbErr.message,
+        error: 'Не вдалося зберегти інвойс. Спробуйте пізніше.',
       },
       { status: 500, headers: noStoreHeaders }
     );

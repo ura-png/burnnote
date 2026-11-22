@@ -395,16 +395,25 @@ export async function createBurnNoteAction(data: {
   }
   const resolvedMaxViews = cleanData.maxViews;
 
+  const ALLOWED_TTL_BY_TIER: Record<PlanType, readonly number[]> = {
+    FREE: [24],
+    PRO: [0.0833, 0.25, 1, 6, 12, 24],
+    ENTERPRISE: [0.0833, 0.25, 1, 6, 12, 24, 48, 72],
+  };
+  const allowedTtls = ALLOWED_TTL_BY_TIER[activeTier];
+  const matchedTtl = allowedTtls.find((allowed) => Math.abs(cleanData.expiresInHours - allowed) < 0.001);
   if (
     !Number.isFinite(cleanData.expiresInHours) ||
     cleanData.expiresInHours < 0.08 ||
-    cleanData.expiresInHours > planLimits.maxTtlHours
+    cleanData.expiresInHours > planLimits.maxTtlHours ||
+    matchedTtl === undefined
   ) {
     return {
       success: false,
-      error: `Максимальний час життя нотатки для вашого плану (${activeTier}): ${planLimits.maxTtlHours} год.`,
+      error: `Недопустимий час життя нотатки для вашого плану (${activeTier}). Дозволено до ${planLimits.maxTtlHours} год.`,
     };
   }
+  const resolvedExpiresInHours = matchedTtl;
 
   if (!planLimits.allowPassword && cleanData.passwordHash) {
     return {
@@ -524,7 +533,7 @@ export async function createBurnNoteAction(data: {
 
   const noteId = resolvedNoteId;
   const effectiveViews = resolvedMaxViews;
-  const effectiveHours = cleanData.expiresInHours;
+  const effectiveHours = resolvedExpiresInHours;
   const nowMs = Date.now();
   const maxAllowedExpiresMs = nowMs + planLimits.maxTtlHours * 60 * 60 * 1000;
   const targetExpiresMs = Math.min(maxAllowedExpiresMs, nowMs + effectiveHours * 60 * 60 * 1000);
@@ -2066,9 +2075,7 @@ export async function createSignedFileUploadUrlAction(input: {
     return {
       success: false,
       status: 500,
-      error:
-        'Не вдалося створити Signed Upload URL (переконайтеся, що виконано docs/migration_stage5_storage.sql): ' +
-        (error?.message || 'Storage error'),
+      error: 'Не вдалося підготувати захищене завантаження файлу. Спробуйте пізніше.',
     };
   }
 
@@ -2219,7 +2226,7 @@ export async function adminGrantPlanByEmailAction(input: {
   }
 
   const cleanEmail = (input.email || '').trim().toLowerCase();
-  if (!cleanEmail || !cleanEmail.includes('@')) {
+  if (!cleanEmail || cleanEmail.length > 254 || !/^[^\s@%_]+@[^\s@%_]+\.[^\s@%_]+$/.test(cleanEmail)) {
     return { success: false, error: 'Введіть коректну email-адресу користувача.' };
   }
 
@@ -2231,7 +2238,7 @@ export async function adminGrantPlanByEmailAction(input: {
     const { data: profile } = await supabaseAdmin
       .from('profiles')
       .select('id, email')
-      .ilike('email', cleanEmail)
+      .eq('email', cleanEmail)
       .maybeSingle();
 
     let targetUserId: string | null = profile?.id || null;

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { burnStorageFileAction } from '@/app/actions';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { isIpBlockedDistributed } from '@/lib/rate-limit-server';
 
 const MAX_BODY_BYTES = 4096;
 
@@ -10,6 +12,14 @@ const MAX_BODY_BYTES = 4096;
  */
 export async function POST(req: NextRequest) {
   const headers = { 'Cache-Control': 'no-store' };
+
+  const clientIp = extractClientIpFromHeaders(req.headers);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
+      { status: 403, headers }
+    );
+  }
 
   const contentLength = Number(req.headers.get('content-length') || '0');
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
