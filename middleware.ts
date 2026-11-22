@@ -26,6 +26,19 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isServerAction = Boolean(request.headers.get('next-action'));
 
+  // 0A. Defense-in-depth against CVE-2025-29927 middleware subrequest spoofing
+  if (request.headers.get('x-middleware-subrequest')) {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden request header.' },
+      { status: 403 }
+    );
+  }
+
+  // 0B. Block Next.js Image Optimization endpoint (unused; closes image proxy DoS/RCE surface)
+  if (pathname === '/_next/image' || pathname.startsWith('/_next/image/')) {
+    return new NextResponse(null, { status: 404 });
+  }
+
   // 1. Public /admin route is permanently removed (Spec Section 5)
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     return NextResponse.rewrite(new URL('/not-found', request.url), { status: 404 });

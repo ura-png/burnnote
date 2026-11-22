@@ -1,5 +1,6 @@
 import { Redis } from '@upstash/redis';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
+import { getRateLimitIpKey, normalizeIp } from '@/lib/client-ip';
 
 /**
  * Unified Distributed Security Engine (Rate Limiting, IP Bans, Anti-Bruteforce, Autonomous Threat Shield)
@@ -130,7 +131,13 @@ export async function checkDistributedRateLimit(
   maxRequests: number,
   windowSeconds: number
 ): Promise<boolean> {
-  const key = `burnnote:rl:${bucket}:${identifier}`;
+  // Normalize IPv4-mapped IPv6 and collapse global IPv6 to /64 subnet to prevent IPv6 rotation bypass
+  const normalizedId = identifier.startsWith('ip:')
+    ? `ip:${getRateLimitIpKey(identifier.slice(3))}`
+    : normalizeIp(identifier)
+    ? getRateLimitIpKey(identifier)
+    : identifier;
+  const key = `burnnote:rl:${bucket}:${normalizedId}`;
 
   // Tier 1: Upstash Redis atomic fixed/sliding window via INCR + EXPIRE
   if (isRedisHealthy()) {
@@ -196,39 +203,48 @@ export async function checkDistributedRateLimit(
 // ==============================================================================
 
 export async function isIpBlockedDistributed(ip: string): Promise<boolean> {
-  const cleanIp = (ip || '').trim();
-  if (!cleanIp) return false;
+  const raw = (ip || '').trim();
+  if (!raw || raw === 'unknown') return false;
+  const cleanIp = normalizeIp(raw) || raw.toLowerCase();
+  const subnetKey = getRateLimitIpKey(cleanIp);
+  const candidates = subnetKey !== cleanIp ? [cleanIp, subnetKey] : [cleanIp];
 
   const now = Date.now();
-  const memExp = inMemBlockedIps.get(cleanIp);
-  if (memExp) {
-    if (now < memExp) return true;
-    inMemBlockedIps.delete(cleanIp);
+  for (const key of candidates) {
+    const memExp = inMemBlockedIps.get(key);
+    if (memExp) {
+      if (now < memExp) return true;
+      inMemBlockedIps.delete(key);
+    }
   }
 
   // Tier 1: Redis
   if (isRedisHealthy()) {
-    const blocked = await withRedisTimeout((c) => c.get(`burnnote:blocked_ip:${cleanIp}`));
-    if (blocked) {
-      pruneMapIfNeeded(inMemBlockedIps);
-      inMemBlockedIps.set(cleanIp, now + 60_000);
-      return true;
+    for (const key of candidates) {
+      const blocked = await withRedisTimeout((c) => c.get(`burnnote:blocked_ip:${key}`));
+      if (blocked) {
+        pruneMapIfNeeded(inMemBlockedIps);
+        inMemBlockedIps.set(key, now + 60_000);
+        return true;
+      }
     }
   }
 
   // Tier 2: Postgres RPC `is_ip_blocked_db`
   if (isPgSecurityRpcHealthy()) {
     try {
-      const { data, error } = await supabaseAdmin.rpc('is_ip_blocked_db', { p_ip: cleanIp });
-      if (!error && typeof data === 'boolean') {
-        if (data) {
-          pruneMapIfNeeded(inMemBlockedIps);
-          inMemBlockedIps.set(cleanIp, now + 60_000);
+      for (const key of candidates) {
+        const { data, error } = await supabaseAdmin.rpc('is_ip_blocked_db', { p_ip: key });
+        if (!error && typeof data === 'boolean') {
+          if (data) {
+            pruneMapIfNeeded(inMemBlockedIps);
+            inMemBlockedIps.set(key, now + 60_000);
+            return true;
+          }
+        } else if (error && (error.code === 'PGRST202' || error.message?.includes('is_ip_blocked_db'))) {
+          pgSecurityRpcUnavailableUntil = Date.now() + 60_000;
+          break;
         }
-        return data;
-      }
-      if (error && (error.code === 'PGRST202' || error.message?.includes('is_ip_blocked_db'))) {
-        pgSecurityRpcUnavailableUntil = Date.now() + 60_000;
       }
     } catch {}
   }
@@ -241,8 +257,8 @@ export async function blockIpDistributed(
   reason = 'MANUAL_ADMIN_BLOCK',
   ttlSeconds = 24 * 60 * 60
 ): Promise<void> {
-  const cleanIp = (ip || '').trim();
-  if (!cleanIp) return;
+  const cleanIp = getRateLimitIpKey(ip);
+  if (!cleanIp || cleanIp === 'unknown') return;
 
   pruneMapIfNeeded(inMemBlockedIps);
   inMemBlockedIps.set(cleanIp, Date.now() + ttlSeconds * 1000);
@@ -268,24 +284,29 @@ export async function blockIpDistributed(
 }
 
 export async function unblockIpDistributed(ip: string): Promise<void> {
-  const cleanIp = (ip || '').trim();
-  if (!cleanIp) return;
+  const raw = (ip || '').trim();
+  if (!raw) return;
+  const normalized = normalizeIp(raw) || raw;
+  const subnet = getRateLimitIpKey(normalized);
+  const targets = Array.from(new Set([raw, normalized, subnet]));
 
-  inMemBlockedIps.delete(cleanIp);
+  for (const target of targets) {
+    inMemBlockedIps.delete(target);
 
-  if (isRedisHealthy()) {
-    await withRedisTimeout((c) =>
-      Promise.all([
-        c.del(`burnnote:blocked_ip:${cleanIp}`),
-        c.srem('burnnote:blocked_ips_set', cleanIp),
-      ])
-    );
-  }
+    if (isRedisHealthy()) {
+      await withRedisTimeout((c) =>
+        Promise.all([
+          c.del(`burnnote:blocked_ip:${target}`),
+          c.srem('burnnote:blocked_ips_set', target),
+        ])
+      );
+    }
 
-  if (isPgSecurityRpcHealthy()) {
-    try {
-      await supabaseAdmin.rpc('unblock_ip_db', { p_ip: cleanIp });
-    } catch {}
+    if (isPgSecurityRpcHealthy()) {
+      try {
+        await supabaseAdmin.rpc('unblock_ip_db', { p_ip: target });
+      } catch {}
+    }
   }
 }
 
@@ -341,8 +362,15 @@ export async function recordThreatStrikeDistributed(
   reason: 'RATE_LIMIT' | 'BRUTEFORCE_LOCKOUT' | 'ADMIN_BREACH' | 'STORAGE_ABUSE',
   immediateBan = false
 ): Promise<{ ipAutoBanned: boolean; autoShieldTriggered: boolean }> {
-  const cleanIp = (ip || '').trim();
-  if (!cleanIp || cleanIp === '127.0.0.1' || cleanIp === '::1') {
+  const raw = (ip || '').trim();
+  if (!raw || raw === 'unknown') {
+    return { ipAutoBanned: false, autoShieldTriggered: false };
+  }
+  const cleanIp = getRateLimitIpKey(raw);
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    (cleanIp === '127.0.0.1' || cleanIp === '::1')
+  ) {
     return { ipAutoBanned: false, autoShieldTriggered: false };
   }
 

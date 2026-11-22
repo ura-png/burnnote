@@ -91,6 +91,87 @@ export async function verifyUploadedStorageBlob(
 }
 
 /**
+ * Track the latest pending (uncommitted) Signed Upload URL for a user in `public.security_state`.
+ * Before issuing a new Signed Upload URL, if the user abandoned a previous upload without creating a note:
+ *   1. Inspect its real size in Storage (detects PRO users uploading 250 MB after claiming 100 B).
+ *   2. Immediately delete the abandoned orphan blob from `burnnote-files`.
+ *   3. Flag `oversizedAbuse = true` so the caller can auto-ban the attacker immediately.
+ */
+export async function inspectAndPurgePreviousPendingUpload(
+  userId: string,
+  maxAllowedBytes: number
+): Promise<{ oversizedAbuse: boolean }> {
+  if (!isSupabaseConfigured() || !userId) return { oversizedAbuse: false };
+  const stateKey = `pending_upload:${userId}`;
+  try {
+    const { data } = await supabaseAdmin
+      .from('security_state')
+      .select('state_value')
+      .eq('state_key', stateKey)
+      .maybeSingle();
+
+    const prevPath = data?.state_value;
+    if (!prevPath || !isValidStorageFilePath(prevPath)) {
+      return { oversizedAbuse: false };
+    }
+
+    // Check if the previous upload was actually committed to a note
+    const { data: noteRow } = await supabaseAdmin
+      .from('notes')
+      .select('id')
+      .eq('file_path', prevPath)
+      .maybeSingle();
+
+    if (noteRow) {
+      return { oversizedAbuse: false };
+    }
+
+    // Uncommitted orphan blob: inspect real size and purge immediately
+    const blobCheck = await verifyUploadedStorageBlob(prevPath);
+    let oversizedAbuse = false;
+    if (blobCheck.exists) {
+      if (blobCheck.actualSizeBytes > maxAllowedBytes) {
+        oversizedAbuse = true;
+      }
+      await deleteStorageFile(prevPath);
+    }
+
+    await supabaseAdmin.from('security_state').delete().eq('state_key', stateKey);
+    return { oversizedAbuse };
+  } catch {
+    return { oversizedAbuse: false };
+  }
+}
+
+export async function recordPendingStorageUpload(userId: string, filePath: string): Promise<void> {
+  if (!isSupabaseConfigured() || !userId || !isValidStorageFilePath(filePath)) return;
+  try {
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    await supabaseAdmin.from('security_state').upsert(
+      {
+        state_key: `pending_upload:${userId}`,
+        state_value: filePath,
+        expires_at: expiresAt,
+        updated_at: nowIso,
+      },
+      { onConflict: 'state_key' }
+    );
+  } catch {}
+}
+
+export async function clearPendingStorageUpload(userId: string | null | undefined, filePath: string | null | undefined): Promise<void> {
+  if (!isSupabaseConfigured() || !userId || !filePath) return;
+  try {
+    await supabaseAdmin
+      .from('security_state')
+      .delete()
+      .eq('state_key', `pending_upload:${userId}`)
+      .eq('state_value', filePath);
+  } catch {}
+}
+
+/**
  * Compute approximate active file storage bytes across all active notes in `public.notes`.
  */
 export async function getActiveStorageUsageBytes(): Promise<number> {
@@ -117,7 +198,7 @@ export interface CleanupResult {
 /**
  * Purge all expired notes (`expires_at <= NOW()`) and delete their encrypted blobs
  * from `burnnote-files`, remove orphaned blobs whose notes have already been burned
- * (older than the 5-minute in-flight upload/download grace window), and prune stale security rows.
+ * (older than the 3-minute in-flight upload/download grace window), and prune stale security rows.
  */
 export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
   if (!isSupabaseConfigured()) {
@@ -165,7 +246,7 @@ export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
   // 2. Paginated sweep of orphaned blobs under `notes/<noteId>/` whose parent note no longer exists
   let deletedOrphanFiles = 0;
   try {
-    const graceCutoffMs = Date.now() - 5 * 60 * 1000;
+    const graceCutoffMs = Date.now() - 3 * 60 * 1000;
     const orphanPaths: string[] = [];
 
     for (let page = 0; page < 10; page++) {
@@ -215,7 +296,6 @@ export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
   try {
     const { error: pruneErr } = await supabaseAdmin.rpc('purge_security_tables');
     if (pruneErr) {
-      // Fallback if stage6 migration isn't applied yet: keep security_logs <= 30 days
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       await supabaseAdmin.from('security_logs').delete().lt('created_at', thirtyDaysAgo);
     }
@@ -225,15 +305,14 @@ export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
 }
 
 /**
- * Throttled opportunistic cleanup (runs at most once every 10 minutes globally via distributed lock).
+ * Throttled opportunistic cleanup (runs at most once every 5 minutes globally via distributed lock).
  * Guarantees expired notes and orphaned files are continuously purged even on Vercel Hobby daily cron.
  */
 export async function maybeTriggerBackgroundCleanup(): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
-    const acquired = await claimOnceDistributed('auto_cleanup_10m', 600);
+    const acquired = await claimOnceDistributed('auto_cleanup_5m', 300);
     if (!acquired) return;
-    // Fire-and-forget cleanup without blocking user latency
     cleanupExpiredNotesAndFiles().catch(() => {});
   } catch {}
 }

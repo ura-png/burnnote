@@ -521,6 +521,10 @@
      - У `lib/app-url.ts` та `middleware.ts` закрито підміну `X-Forwarded-Host` (Password Reset Poisoning, OAuth Redirect Hijacking, IPN Webhook Callback Hijacking та обхід CSRF через підроблений `X-Forwarded-Host`).
      - У `createBurnNoteAction`, `createSignedFileUploadUrlAction` та `POST /api/billing/checkout` додано подвійний Rate-Limit (`user:<id>` + `ip:<ip>`), що блокує обхід лімітів шляхом ротації кількох безкоштовних акаунтів з однієї IP-адреси.
      - У `context/ModalContext.tsx` прибрано безумовний виклик `acceptTermsAction()` на кожному завантаженні сторінки, у `context/AuthContext.tsx` усунено подвійний виклик `/api/auth/session` на `INITIAL_SESSION`, а в `components/SecurityTerminalClient.tsx` прибрано клієнтський WebSocket-канал `supabaseBrowser.channel` на `security_logs` (розмір бандлу `/security` зменшився з `85.9 kB` до `14.9 kB`).
+     - У `next.config.mjs` та `middleware.ts` вимкнено та заблоковано `/_next/image` (`images: { unoptimized: true }` + `404` у middleware) для ліквідації поверхні Image Optimization CVE та додано блокування заголовка `x-middleware-subrequest` (`403`).
+     - У `lib/client-ip.ts` та `lib/rate-limit-server.ts` додано строгу RFC-валідацію IPv4/IPv6, нормалізацію IPv4-mapped IPv6 (`::ffff:1.2.3.4` → `1.2.3.4`) та агрегацію глобального IPv6 по підмережі `/64` (`getRateLimitIpKey`), щоб атакувальники з `/64` блоком не могли ротувати адреси для обходу банів і лімітів.
+     - У `lib/storage-server.ts` та `app/actions.ts` додано захист від «некомічених 250 МБ orphan-бомб» (`inspectAndPurgePreviousPendingUpload` / `recordPendingStorageUpload` із негайним видаленням та авто-баном при підміні розміру), закрито оракул пароля на прострочених нотатках у `consumeNoteAction`, прибрано неатомарний fallback при тимчасових помилках БД та додано логування `NOTE_CONSUMED`.
+     - У `app/n/[id]/page.tsx` додано синхронний замок `isConsumingRef` від подвійного зчитування та сувору перевірку типів полів розшифрованого JSON проти крашів React.
 - **Поточний статус:** ✅ Build & Full E2E Security Pentest PASS (Live Supabase RLS verified for both `anon` and real `authenticated` user JWTs)
 
 ---

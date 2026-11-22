@@ -3,6 +3,10 @@ const isProd = process.env.NODE_ENV === 'production';
 
 const nextConfig = {
   reactStrictMode: true,
+  images: {
+    // Permanently disable Next.js Image Optimization API (/_next/image) to eliminate SSRF/DoS/RCE/cache-exhaustion attack surface
+    unoptimized: true,
+  },
   webpack: (config, { dev }) => {
     if (dev) {
       // Disable persistent filesystem cache in dev on Windows to prevent packFile corruption

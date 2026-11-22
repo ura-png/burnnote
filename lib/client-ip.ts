@@ -1,13 +1,141 @@
 /**
- * Authoritative Client IP Extraction & Validation
- * Prevents IP spoofing via untrusted client headers (e.g. forged cf-connecting-ip on Vercel).
+ * Authoritative Client IP Extraction, RFC Validation & Subnet Normalization
+ * - Prevents IP spoofing via untrusted client headers (e.g. forged cf-connecting-ip on Vercel).
+ * - Rejects invalid IPv4 octets (e.g. 999.999.999.999) and malformed IPv6 strings.
+ * - Normalizes IPv4-mapped IPv6 (`::ffff:1.2.3.4` -> `1.2.3.4`) and lowercases IPv6 so bans/limits cannot be bypassed.
+ * - Collapses global IPv6 addresses to `/64` prefix for rate-limiting & threat-strike tracking so attackers with
+ *   a single `/64` IPv6 block cannot rotate `::1`, `::2`, `::3`... to evade rate limits or auto-bans.
  */
 
+function isValidIpv4(ip: string): boolean {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return false;
+    if (part.length > 1 && part.startsWith('0')) return false;
+    const num = Number(part);
+    if (num < 0 || num > 255) return false;
+  }
+  return true;
+}
+
+function expandIpv6Groups(raw: string): string[] | null {
+  let ip = raw.toLowerCase();
+  if (ip.startsWith('[') && ip.endsWith(']')) {
+    ip = ip.slice(1, -1);
+  }
+  // Handle IPv4-mapped suffix like ::ffff:192.0.2.1
+  if (ip.includes('.')) {
+    const lastColon = ip.lastIndexOf(':');
+    if (lastColon === -1) return null;
+    const v4Part = ip.slice(lastColon + 1);
+    if (!isValidIpv4(v4Part)) return null;
+    const octets = v4Part.split('.').map(Number);
+    const g1 = ((octets[0] << 8) | octets[1]).toString(16);
+    const g2 = ((octets[2] << 8) | octets[3]).toString(16);
+    ip = `${ip.slice(0, lastColon)}:${g1}:${g2}`;
+  }
+
+  const doubleColonParts = ip.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  let left: string[] = [];
+  let right: string[] = [];
+
+  if (doubleColonParts.length === 2) {
+    left = doubleColonParts[0] ? doubleColonParts[0].split(':') : [];
+    right = doubleColonParts[1] ? doubleColonParts[1].split(':') : [];
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    const groups = [...left, ...Array(missing).fill('0'), ...right];
+    if (groups.length !== 8) return null;
+    for (const g of groups) {
+      if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    }
+    return groups.map((g) => g.padStart(4, '0'));
+  }
+
+  const groups = ip.split(':');
+  if (groups.length !== 8) return null;
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+  }
+  return groups.map((g) => g.padStart(4, '0'));
+}
+
+export function normalizeIp(ip: string | null | undefined): string | null {
+  if (!ip || typeof ip !== 'string') return null;
+  let trimmed = ip.trim().toLowerCase();
+  if (!trimmed || trimmed.length > 45) return null;
+
+  // Strip optional brackets around IPv6
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    trimmed = trimmed.slice(1, -1);
+  }
+
+  if (isValidIpv4(trimmed)) {
+    return trimmed;
+  }
+
+  // Strip IPv4-mapped IPv6 prefix `::ffff:a.b.c.d` -> `a.b.c.d`
+  if (trimmed.startsWith('::ffff:')) {
+    const maybeV4 = trimmed.slice(7);
+    if (isValidIpv4(maybeV4)) {
+      return maybeV4;
+    }
+  }
+
+  const groups = expandIpv6Groups(trimmed);
+  if (!groups) return null;
+
+  // Detect hex-encoded IPv4-mapped IPv6 `0000:0000:0000:0000:0000:ffff:xxxx:yyyy`
+  if (
+    groups[0] === '0000' &&
+    groups[1] === '0000' &&
+    groups[2] === '0000' &&
+    groups[3] === '0000' &&
+    groups[4] === '0000' &&
+    groups[5] === 'ffff'
+  ) {
+    const hi = parseInt(groups[6], 16);
+    const lo = parseInt(groups[7], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+
+  // Loopback IPv6
+  if (
+    groups[0] === '0000' &&
+    groups[1] === '0000' &&
+    groups[2] === '0000' &&
+    groups[3] === '0000' &&
+    groups[4] === '0000' &&
+    groups[5] === '0000' &&
+    groups[6] === '0000' &&
+    groups[7] === '0001'
+  ) {
+    return '::1';
+  }
+
+  return trimmed;
+}
+
 export function isValidIp(ip: string | null | undefined): ip is string {
-  if (!ip || typeof ip !== 'string') return false;
-  const trimmed = ip.trim();
-  if (!trimmed || trimmed.length > 45) return false;
-  return /^([0-9]{1,3}\.){3}[0-9]{1,3}$|^([0-9a-fA-F]{0,4}:){1,7}[0-9a-fA-F]{0,4}$/.test(trimmed);
+  return normalizeIp(ip) !== null;
+}
+
+/**
+ * Returns the canonical rate-limit / abuse-tracking IP key:
+ * - For IPv4: exact normalized IPv4 (e.g. `194.44.57.158`)
+ * - For IPv6 loopback (`::1`): `::1`
+ * - For global IPv6: `/64` subnet prefix (e.g. `2001:0db8:abcd:1234::/64`) to defeat IPv6 address rotation
+ */
+export function getRateLimitIpKey(ip: string): string {
+  const norm = normalizeIp(ip);
+  if (!norm) return (ip || 'unknown').trim().toLowerCase() || 'unknown';
+  if (isValidIpv4(norm) || norm === '::1') return norm;
+  const groups = expandIpv6Groups(norm);
+  if (!groups) return norm;
+  return `${groups[0]}:${groups[1]}:${groups[2]}:${groups[3]}::/64`;
 }
 
 interface HeaderGetter {
@@ -15,7 +143,7 @@ interface HeaderGetter {
 }
 
 /**
- * Extract the real client IP from trusted proxy headers.
+ * Extract and normalize the real client IP from trusted proxy headers.
  * - On Vercel (`VERCEL === '1'`), strictly trusts `x-vercel-forwarded-for`, then `x-real-ip`, then `x-forwarded-for`.
  * - Only trusts `cf-connecting-ip` when explicitly behind Cloudflare (`TRUST_CLOUDFLARE_HEADERS === 'true'`).
  */
@@ -26,32 +154,33 @@ export function extractClientIpFromHeaders(headerList: HeaderGetter): string {
   // 1. Vercel Edge guaranteed header (cannot be forged by external clients on Vercel)
   const vercelIp = headerList.get('x-vercel-forwarded-for');
   if (vercelIp) {
-    const first = vercelIp.split(',')[0]?.trim();
-    if (isValidIp(first)) return first;
+    const first = normalizeIp(vercelIp.split(',')[0]);
+    if (first) return first;
   }
 
   // 2. Cloudflare guaranteed header (ONLY when explicitly running behind Cloudflare)
   if (trustCloudflare) {
-    const cfIp = headerList.get('cf-connecting-ip')?.trim();
-    if (isValidIp(cfIp)) return cfIp;
+    const cfIp = normalizeIp(headerList.get('cf-connecting-ip'));
+    if (cfIp) return cfIp;
   }
 
   // 3. Reverse proxy x-real-ip (set by Vercel / Nginx)
-  const realIp = headerList.get('x-real-ip')?.trim();
-  if (isValidIp(realIp)) return realIp;
+  const realIp = normalizeIp(headerList.get('x-real-ip'));
+  if (realIp) return realIp;
 
   // 4. Standard x-forwarded-for
   const forwardedFor = headerList.get('x-forwarded-for');
   if (forwardedFor) {
     const parts = forwardedFor.split(',').map((p) => p.trim());
-    // On Vercel/trusted single proxy, the first IP is the client; fallback scans for first valid IP
-    if (isVercel && isValidIp(parts[0])) {
-      return parts[0];
+    if (isVercel) {
+      const firstNorm = normalizeIp(parts[0]);
+      if (firstNorm) return firstNorm;
     }
     for (const part of parts) {
-      if (isValidIp(part)) return part;
+      const norm = normalizeIp(part);
+      if (norm) return norm;
     }
   }
 
-  return '127.0.0.1';
+  return process.env.NODE_ENV === 'production' ? 'unknown' : '127.0.0.1';
 }

@@ -87,6 +87,7 @@ export default function ViewNotePage() {
   const [isScreenBlurred, setIsScreenBlurred] = useState(false);
 
   const hasCheckedRef = useRef(false);
+  const isConsumingRef = useRef(false);
   const activeKeyRef = useRef<string | null>(null);
   const fileAccessRef = useRef<{ token: string; isFinalView: boolean; burned: boolean } | null>(null);
 
@@ -273,6 +274,7 @@ export default function ViewNotePage() {
   }, [stage, postReadSeconds, triggerBurnSequence]);
 
   const handleDecryptAndRead = async () => {
+    if (isConsumingRef.current) return;
     setPasswordError(null);
     setErrorMessage(null);
 
@@ -292,14 +294,21 @@ export default function ViewNotePage() {
         setPasswordError(t.view.passwordPrompt);
         return;
       }
+      isConsumingRef.current = true;
       setIsVerifyingPbkdf2(true);
       try {
         passwordHashAttempt = metadata.passwordSalt
           ? await hashPassword(password, metadata.passwordSalt, metadata.passwordIterations)
           : await hashPasswordLegacy(password);
+      } catch {
+        isConsumingRef.current = false;
+        setPasswordError(t.view.decryptionError);
+        return;
       } finally {
         setIsVerifyingPbkdf2(false);
       }
+    } else {
+      isConsumingRef.current = true;
     }
 
     try {
@@ -357,22 +366,25 @@ export default function ViewNotePage() {
 
       try {
         const parsed = JSON.parse(rawDecrypted);
-        if (parsed && typeof parsed === 'object') {
-          setDecryptedContent(parsed.text || '');
-          if (parsed.isCodeSnippet) {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          setDecryptedContent(typeof parsed.text === 'string' ? parsed.text : '');
+          if (parsed.isCodeSnippet === true) {
             setIsCodeMode(true);
           }
-          if (parsed.fileMeta && parsed.fileMeta.storage === 'supabase') {
+          if (parsed.fileMeta && typeof parsed.fileMeta === 'object' && parsed.fileMeta.storage === 'supabase') {
             setAttachedFile({
               storage: 'supabase',
-              name: parsed.fileMeta.name,
-              type: parsed.fileMeta.type,
-              size: parsed.fileMeta.size,
+              name: typeof parsed.fileMeta.name === 'string' ? parsed.fileMeta.name : 'attachment.bin',
+              type: typeof parsed.fileMeta.type === 'string' ? parsed.fileMeta.type : 'application/octet-stream',
+              size: Number.isFinite(Number(parsed.fileMeta.size)) ? Number(parsed.fileMeta.size) : 0,
             });
-          } else if (parsed.file) {
+          } else if (parsed.file && typeof parsed.file === 'object') {
             setAttachedFile({
               storage: 'inline',
-              ...parsed.file,
+              name: typeof parsed.file.name === 'string' ? parsed.file.name : 'attachment.bin',
+              type: typeof parsed.file.type === 'string' ? parsed.file.type : 'application/octet-stream',
+              size: Number.isFinite(Number(parsed.file.size)) ? Number(parsed.file.size) : 0,
+              data: typeof parsed.file.data === 'string' ? parsed.file.data : undefined,
             });
           }
           if (typeof parsed.burnAfterReadTimer === 'number' && Number.isFinite(parsed.burnAfterReadTimer) && parsed.burnAfterReadTimer > 0) {
@@ -393,6 +405,8 @@ export default function ViewNotePage() {
     } catch {
       setStage('ERROR');
       setErrorMessage(t.view.decryptionError);
+    } finally {
+      isConsumingRef.current = false;
     }
   };
 

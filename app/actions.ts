@@ -32,6 +32,9 @@ import {
   deleteStorageFile,
   cleanupExpiredNotesAndFiles,
   verifyUploadedStorageBlob,
+  inspectAndPurgePreviousPendingUpload,
+  recordPendingStorageUpload,
+  clearPendingStorageUpload,
   getActiveStorageUsageBytes,
   getMaxTotalStorageBytes,
   maybeTriggerBackgroundCleanup,
@@ -520,6 +523,9 @@ export async function createBurnNoteAction(data: {
       }
 
       if (!error) {
+        if (resolvedFilePath && effectiveUserId) {
+          clearPendingStorageUpload(effectiveUserId, resolvedFilePath).catch(() => {});
+        }
         supabaseAdmin
           .from('security_logs')
           .insert({
@@ -806,12 +812,21 @@ export async function consumeNoteAction(
   try {
     const { data: preCheck, error: preErr } = await supabaseAdmin
       .from('notes')
-      .select('id, password_hash')
+      .select('id, password_hash, expires_at, file_path')
       .eq('id', noteId)
       .maybeSingle();
 
     if (preErr || !preCheck) {
       return { success: false, message: 'Нотатку не знайдено або вже знищено.' };
+    }
+
+    // Immediately purge expired notes BEFORE password check (closes expired-note password oracle)
+    if (preCheck.expires_at && new Date(preCheck.expires_at) <= new Date()) {
+      await supabaseAdmin.from('notes').delete().eq('id', noteId);
+      if (isValidStorageFilePath(preCheck.file_path)) {
+        await deleteStorageFile(preCheck.file_path);
+      }
+      return { success: false, message: 'Термін дії нотатки вичерпано.' };
     }
 
     if (preCheck.password_hash) {
@@ -858,7 +873,12 @@ export async function consumeNoteAction(
     });
 
     if (error || !data || data.length === 0) {
-      // Fallback if migration_stage2.sql RPC hasn't been applied yet
+      // ONLY fall back if consume_note RPC is genuinely missing (PGRST202 in pre-migration dev DB).
+      // On transient errors or race conditions, FAIL CLOSED so a 1-view note can NEVER be read twice.
+      if (error?.code !== 'PGRST202') {
+        return { success: false, message: 'Нотатку вже знищено або сервер тимчасово недоступний.' };
+      }
+
       const { data: note, error: noteErr } = await supabaseAdmin
         .from('notes')
         .select('*')
@@ -883,9 +903,25 @@ export async function consumeNoteAction(
 
       const willBurn = note.max_views <= 1 || note.views_count + 1 >= note.max_views;
       if (willBurn) {
-        await supabaseAdmin.from('notes').delete().eq('id', noteId);
+        const { data: deletedRows } = await supabaseAdmin
+          .from('notes')
+          .delete()
+          .eq('id', noteId)
+          .eq('views_count', note.views_count)
+          .select('id');
+        if (!deletedRows || deletedRows.length === 0) {
+          return { success: false, message: 'Нотатку вже переглянуто та знищено.' };
+        }
       } else {
-        await supabaseAdmin.from('notes').update({ views_count: note.views_count + 1 }).eq('id', noteId);
+        const { data: updatedRows } = await supabaseAdmin
+          .from('notes')
+          .update({ views_count: note.views_count + 1 })
+          .eq('id', noteId)
+          .eq('views_count', note.views_count)
+          .select('id');
+        if (!updatedRows || updatedRows.length === 0) {
+          return { success: false, message: 'Нотатку вже переглянуто та знищено.' };
+        }
       }
 
       const fileDownloadToken = isValidStorageFilePath(note.file_path)
@@ -926,6 +962,18 @@ export async function consumeNoteAction(
       const fileDownloadToken = isValidStorageFilePath(result.out_file_path)
         ? signFileAccessToken({ noteId, filePath: result.out_file_path, isFinalView })
         : undefined;
+
+      // Non-blocking audit log for Admin Dashboard `burnedNotes` telemetry
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: ip,
+          action: 'NOTE_CONSUMED',
+          details: isFinalView
+            ? 'Зашифровану нотатку прочитано та остаточно знищено (BURNED).'
+            : `Зашифровану нотатку прочитано (залишилось переглядів: ${Math.max(0, (result.out_max_views ?? 1) - (result.out_views_count ?? 1))}).`,
+        })
+        .then(() => {}, () => {});
 
       return {
         success: true,
@@ -1873,13 +1921,13 @@ export async function createSignedFileUploadUrlAction(input: {
   }
 
   // 5. Strict Distributed Upload Rate Limit (prevents orphan storage bombs & multi-account rotation)
-  //    PRO: 5/min & 25/hour per user AND 8/min & 40/hour per IP
-  //    ENTERPRISE: 10/min & 60/hour per user AND 15/min & 90/hour per IP
+  //    PRO: 3/min & 15/hour per user AND 5/min & 25/hour per IP
+  //    ENTERPRISE: 6/min & 30/hour per user AND 10/min & 50/hour per IP
   const rlIdentifier = `upload:${effectiveUserId || ip}`;
-  const perMinUploadLimit = activeTier === 'ENTERPRISE' ? 10 : 5;
-  const perHourUploadLimit = activeTier === 'ENTERPRISE' ? 60 : 25;
-  const ipMinUploadLimit = activeTier === 'ENTERPRISE' ? 15 : 8;
-  const ipHourUploadLimit = activeTier === 'ENTERPRISE' ? 90 : 40;
+  const perMinUploadLimit = activeTier === 'ENTERPRISE' ? 6 : 3;
+  const perHourUploadLimit = activeTier === 'ENTERPRISE' ? 30 : 15;
+  const ipMinUploadLimit = activeTier === 'ENTERPRISE' ? 10 : 5;
+  const ipHourUploadLimit = activeTier === 'ENTERPRISE' ? 50 : 25;
 
   const [minOk, hourOk, ipMinOk, ipHourOk] = await Promise.all([
     checkDistributedRateLimit(`upload:${activeTier}:min`, rlIdentifier, perMinUploadLimit, 60),
@@ -1904,6 +1952,24 @@ export async function createSignedFileUploadUrlAction(input: {
       status: 503,
       error: 'Supabase Storage не налаштовано на сервері.',
     };
+  }
+
+  // 5A. Anti-Orphan-Storage-Bomb Guard:
+  // If this user previously requested a Signed Upload URL, uploaded a blob, and NEVER created a note,
+  // inspect its real byte size and immediately purge that uncommitted orphan blob before issuing a new URL.
+  if (effectiveUserId) {
+    const prevCheck = await inspectAndPurgePreviousPendingUpload(
+      effectiveUserId,
+      planLimits.maxFileSizeBytes + 64
+    );
+    if (prevCheck.oversizedAbuse) {
+      await recordThreatStrikeDistributed(ip, 'STORAGE_ABUSE', true);
+      return {
+        success: false,
+        status: 403,
+        error: 'Виявлено спробу перевищення ліміту розміру файлу у сховищі. Доступ заблоковано системою безпеки.',
+      };
+    }
   }
 
   // 5B. Global Storage Quota Guard (protects bucket from ever filling up)
@@ -1938,6 +2004,10 @@ export async function createSignedFileUploadUrlAction(input: {
         'Не вдалося створити Signed Upload URL (переконайтеся, що виконано docs/migration_stage5_storage.sql): ' +
         (error?.message || 'Storage error'),
     };
+  }
+
+  if (effectiveUserId) {
+    await recordPendingStorageUpload(effectiveUserId, filePath);
   }
 
   const uploadProofToken = signFileUploadProof({
