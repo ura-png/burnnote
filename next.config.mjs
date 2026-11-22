@@ -4,10 +4,28 @@ const isProd = process.env.NODE_ENV === 'production';
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  productionBrowserSourceMaps: false,
   images: {
     // Permanently disable Next.js Image Optimization API (/_next/image) to eliminate SSRF/DoS/RCE/cache-exhaustion attack surface
     unoptimized: true,
   },
+  redirects: async () => [
+    {
+      source: "/login",
+      destination: "/auth/login",
+      permanent: false,
+    },
+    {
+      source: "/register",
+      destination: "/auth/register",
+      permanent: false,
+    },
+    {
+      source: "/signup",
+      destination: "/auth/register",
+      permanent: false,
+    },
+  ],
   webpack: (config, { dev }) => {
     if (dev) {
       // Disable persistent filesystem cache in dev on Windows to prevent packFile corruption
