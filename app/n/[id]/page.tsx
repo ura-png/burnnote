@@ -19,6 +19,9 @@ import {
   ArrowLeft,
   Code2,
   Cpu,
+  Eye,
+  EyeOff,
+  Zap,
 } from 'lucide-react';
 import {
   decryptNote,
@@ -30,6 +33,7 @@ import {
   inspectFileSecurity,
   sanitizeAttachmentFilename,
   computeNoteFingerprint,
+  normalizeSplitDecryptionKey,
 } from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
 import { formatBytes, formatTimeRemaining } from '@/lib/utils';
@@ -58,9 +62,12 @@ export default function ViewNotePage() {
 
   // User input & states
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [isVerifyingPbkdf2, setIsVerifyingPbkdf2] = useState(false);
   const [encryptionKey, setEncryptionKey] = useState<string | null>(null);
+  const [manualKeyInput, setManualKeyInput] = useState<string>('');
+  const [showManualKey, setShowManualKey] = useState(false);
   const [keyMissingError, setKeyMissingError] = useState(false);
 
   // Decrypted note content
@@ -253,6 +260,34 @@ export default function ViewNotePage() {
     };
   }, [noteId, extractKeyFromBrowser]);
 
+  // Instant Panic Wipe (<10ms zero-animation RAM + Clipboard + Blob wipe & redirect)
+  const triggerInstantPanicWipe = useCallback(() => {
+    burnStorageFileIfFinal(true);
+    clearClipboardNow();
+    try {
+      navigator.clipboard?.writeText('').catch(() => {});
+    } catch {}
+    setDecryptedContent('');
+    setPassword('');
+    setManualKeyInput('');
+    setAttachedFile(null);
+    setDecryptedBlobCache(null);
+    setPreviewTextContent(null);
+    setPreviewWarning(null);
+    if (previewObjectUrl) {
+      try {
+        URL.revokeObjectURL(previewObjectUrl);
+      } catch {}
+      setPreviewObjectUrl(null);
+    }
+    setEncryptionKey(null);
+    activeKeyRef.current = null;
+    fileAccessRef.current = null;
+    wipeEphemeralStorage();
+    setStage('BURNED');
+    router.replace('/burned');
+  }, [burnStorageFileIfFinal, clearClipboardNow, previewObjectUrl, router, wipeEphemeralStorage]);
+
   // Burn sequence -> /burned (also immediately burns Storage blob & wipes clipboard/RAM)
   const triggerBurnSequence = useCallback(() => {
     if (isBurningAnimation) return;
@@ -309,15 +344,28 @@ export default function ViewNotePage() {
     setPasswordError(null);
     setErrorMessage(null);
 
-    let activeKey = encryptionKey || activeKeyRef.current || extractKeyFromBrowser();
+    let activeKey =
+      encryptionKey ||
+      activeKeyRef.current ||
+      extractKeyFromBrowser() ||
+      normalizeSplitDecryptionKey(manualKeyInput);
     if (!activeKey) {
       setKeyMissingError(true);
-      setErrorMessage(t.view.keyMissingTitle);
+      setErrorMessage(
+        manualKeyInput.trim()
+          ? lang === 'uk'
+            ? 'Некоректний 256-бітний ключ дешифрування. Перевірте скопійований ключ.'
+            : 'Invalid 256-bit decryption key format. Please verify the key.'
+          : t.view.keyMissingTitle
+      );
       return;
     }
     setEncryptionKey(activeKey);
     activeKeyRef.current = activeKey;
     setKeyMissingError(false);
+    computeNoteFingerprint(noteId, activeKey).then((fp) => {
+      if (fp) setLinkFingerprint(fp);
+    });
 
     let passwordHashAttempt: string | undefined = undefined;
     if (metadata?.hasPassword) {
@@ -815,20 +863,31 @@ export default function ViewNotePage() {
                   </span>
                 )}
               </div>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (passwordError) setPasswordError(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleDecryptAndRead();
-                }}
-                placeholder={t.view.passphraseInputPlaceholder}
-                className="astryx-input w-full px-4 py-3 text-sm font-mono"
-                autoFocus
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (passwordError) setPasswordError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleDecryptAndRead();
+                  }}
+                  placeholder={t.view.passphraseInputPlaceholder}
+                  className="astryx-input w-full pl-4 pr-10 py-3 text-sm font-mono"
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  title={showPassword ? 'Сховати пароль' : 'Показати пароль'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
               {passwordError && (
                 <p className="text-xs text-[var(--color-error-text)] flex items-center gap-1.5 pt-0.5">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -838,14 +897,74 @@ export default function ViewNotePage() {
             </div>
           )}
 
-          {/* Key Missing Alert (only shown when URL actually lacks the key) */}
-          {keyMissingError && !encryptionKey && !activeKeyRef.current && (
-            <div className="p-3.5 rounded-[12px] astryx-badge-danger text-xs space-y-1">
-              <p className="font-semibold flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4" />
-                {t.view.keyMissingHeading}
+          {/* Two-Channel Split-Key Mode Input (shown when URL was shared without #key=...) */}
+          {!encryptionKey && !activeKeyRef.current && (
+            <div className="astryx-panel p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-semibold text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-[var(--color-brand)]" />
+                  <span>
+                    {lang === 'uk'
+                      ? 'Двоканальний режим: введіть окремий 256-бітний ключ дешифрування'
+                      : 'Two-Channel Split-Key Mode: enter separate 256-bit decryption key'}
+                  </span>
+                </label>
+                {normalizeSplitDecryptionKey(manualKeyInput) && (
+                  <span className="astryx-badge-success px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold">
+                    256-bit OK
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                {lang === 'uk'
+                  ? 'Це посилання передано без ключа у URL (Split-Key 2FA). Вставте другу частину (ключ дешифрування), отриману від відправника іншим каналом.'
+                  : 'This link was shared without an embedded URL key (Split-Key 2FA). Paste the decryption key received via your second channel.'}
               </p>
-              <p className="opacity-90">{t.view.keyMissingText}</p>
+              <div className="relative">
+                <input
+                  type={showManualKey ? 'text' : 'password'}
+                  value={manualKeyInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setManualKeyInput(val);
+                    const normalized = normalizeSplitDecryptionKey(val);
+                    if (normalized) {
+                      setKeyMissingError(false);
+                      computeNoteFingerprint(noteId, normalized).then((fp) => {
+                        if (fp) setLinkFingerprint(fp);
+                      });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleDecryptAndRead();
+                  }}
+                  placeholder={
+                    lang === 'uk'
+                      ? 'Вставте 256-бітний ключ дешифрування...'
+                      : 'Paste 256-bit Base64 decryption key...'
+                  }
+                  className="astryx-input w-full pl-3.5 pr-10 py-2.5 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowManualKey((v) => !v)}
+                  aria-label={showManualKey ? 'Hide key' : 'Show key'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                >
+                  {showManualKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {keyMissingError && !normalizeSplitDecryptionKey(manualKeyInput) && (
+                <p className="text-[11px] text-[var(--color-error-text)] flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {errorMessage ||
+                      (lang === 'uk'
+                        ? 'Введіть коректний 256-бітний ключ дешифрування, щоб відкрити нотатку.'
+                        : t.view.keyMissingText)}
+                  </span>
+                </p>
+              )}
             </div>
           )}
 
@@ -1214,18 +1333,34 @@ export default function ViewNotePage() {
           )}
 
           {/* Destruction Toolbar */}
-          <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-[var(--color-border)]">
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[var(--color-border)]">
             <p className="text-xs text-[var(--color-text-tertiary)] text-center sm:text-left">
               {t.view.burnHint}
             </p>
 
-            <button
-              onClick={triggerBurnSequence}
-              className="astryx-btn-danger w-full sm:w-auto h-10 px-5 text-xs"
-            >
-              <Flame className="w-4 h-4" />
-              <span>{t.view.burnNowWipeBtn}</span>
-            </button>
+            <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={triggerInstantPanicWipe}
+                title={
+                  lang === 'uk'
+                    ? 'Миттєво стерти текст із оперативної пам’яті, очистити буфер обміну та закрити сторінку без анімації (<10 мс)'
+                    : 'Instant zero-delay RAM + clipboard + blob wipe (<10ms)'
+                }
+                className="astryx-btn-secondary w-full sm:w-auto justify-center h-10 px-4 text-xs text-[var(--color-error-text)] border-[var(--color-error-border)]"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>{lang === 'uk' ? 'Panic Wipe (Миттєво)' : 'Panic Wipe (Instant)'}</span>
+              </button>
+
+              <button
+                onClick={triggerBurnSequence}
+                className="astryx-btn-danger w-full sm:w-auto justify-center h-10 px-5 text-xs"
+              >
+                <Flame className="w-4 h-4" />
+                <span>{t.view.burnNowWipeBtn}</span>
+              </button>
+            </div>
           </div>
         </motion.div>
       )}

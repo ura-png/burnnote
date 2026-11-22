@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck, KeyRound, Lock, Mail, Smartphone, ArrowRight, AlertCircle } from 'lucide-react';
+import { ShieldCheck, KeyRound, Lock, Mail, Smartphone, ArrowRight, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
 export default function AdminAuthGatePage() {
   const router = useRouter();
@@ -10,6 +10,7 @@ export default function AdminAuthGatePage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [masterKey, setMasterKey] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,14 +126,25 @@ export default function AdminAuthGatePage() {
                   <Lock className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                   <span>Пароль</span>
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="astryx-input w-full px-3.5 py-2.5 text-sm"
-                />
+                <div className="relative">
+                  <input
+                    type={showSecret ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="astryx-input w-full pl-3.5 pr-10 py-2.5 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSecret((v) => !v)}
+                    aria-label={showSecret ? 'Сховати пароль' : 'Показати пароль'}
+                    title={showSecret ? 'Сховати пароль' : 'Показати пароль'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                  >
+                    {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             </>
           ) : (
@@ -141,14 +153,25 @@ export default function AdminAuthGatePage() {
                 <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                 <span>Резервний ключ доступу</span>
               </label>
-              <input
-                type="password"
-                required
-                value={masterKey}
-                onChange={(e) => setMasterKey(e.target.value)}
-                placeholder="Введіть ключ доступу..."
-                className="astryx-input w-full px-3.5 py-2.5 text-sm font-mono"
-              />
+              <div className="relative">
+                <input
+                  type={showSecret ? 'text' : 'password'}
+                  required
+                  value={masterKey}
+                  onChange={(e) => setMasterKey(e.target.value)}
+                  placeholder="Введіть ключ доступу..."
+                  className="astryx-input w-full pl-3.5 pr-10 py-2.5 text-sm font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowSecret((v) => !v)}
+                  aria-label={showSecret ? 'Сховати ключ' : 'Показати ключ'}
+                  title={showSecret ? 'Сховати ключ' : 'Показати ключ'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                >
+                  {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
           )}
 

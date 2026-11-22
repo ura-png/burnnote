@@ -75,9 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const lastRefreshAtRef = React.useRef<number>(0);
 
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (force: boolean = false) => {
     const now = Date.now();
-    if (now - lastRefreshAtRef.current < 1500) {
+    if (!force && now - lastRefreshAtRef.current < 1500) {
       return;
     }
     lastRefreshAtRef.current = now;
@@ -97,17 +97,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    // Safety net: if Supabase OAuth / email link falls back to Site URL root (`/?code=...`),
-    // forward it immediately to `/auth/callback?code=...` so PKCE exchange completes.
-    if (typeof window !== 'undefined' && window.location.pathname === '/') {
+    // Safety net: if Supabase OAuth / email link falls back to Site URL or any non-callback route with `?code=...`,
+    // forward it immediately to `/auth/callback?code=...` BEFORE loading `supabaseBrowser` so the browser client
+    // never races or consumes the single-use PKCE `code_verifier` cookie.
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/auth/callback')) {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('code')) {
-        window.location.replace(`/auth/callback${window.location.search}`);
+      const code = params.get('code');
+      if (code) {
+        let savedNext = '';
+        try {
+          savedNext = sessionStorage.getItem('burnnote_oauth_next') || '';
+          sessionStorage.removeItem('burnnote_oauth_next');
+        } catch {}
+        if (savedNext && !params.get('next')) {
+          params.set('next', savedNext);
+        }
+        window.location.replace(`/auth/callback?${params.toString()}`);
         return;
       }
     }
 
-    refreshUser();
+    refreshUser(true);
 
     let unsubscribe: (() => void) | null = null;
     let active = true;
@@ -119,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           data: { subscription },
         } = supabaseBrowser.auth.onAuthStateChange((event) => {
           if (event === 'INITIAL_SESSION') return;
-          refreshUser();
+          refreshUser(true);
         });
         unsubscribe = () => subscription.unsubscribe();
       })
@@ -173,11 +183,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         if (!data.needsEmailVerification) {
-          await refreshUser();
+          await refreshUser(true);
+          setIsAuthModalOpen(false);
+          setAuthModalNotice(null);
         }
         return {
           success: true,
-          needsEmailVerification: Boolean(data.needsEmailVerification ?? true),
+          needsEmailVerification: Boolean(data.needsEmailVerification ?? false),
           message: data.message,
         };
       }
@@ -229,15 +241,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         rawOrigin && (!isBrowserLocal || process.env.NODE_ENV !== 'production')
           ? rawOrigin
           : configuredProdOrigin || 'https://burnnote-vault.vercel.app';
-      const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/';
-      const callbackUrl =
-        safeNext && safeNext !== '/'
-          ? `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
-          : `${origin}/auth/callback`;
+      const normalizedNext =
+        nextPath &&
+        nextPath.startsWith('/') &&
+        !nextPath.startsWith('//') &&
+        !nextPath.startsWith('/auth/')
+          ? nextPath
+          : '/';
+      try {
+        if (normalizedNext !== '/') {
+          sessionStorage.setItem('burnnote_oauth_next', normalizedNext);
+        } else {
+          sessionStorage.removeItem('burnnote_oauth_next');
+        }
+      } catch {}
+      // Always pass a clean callback URL without query parameters so it matches exact Supabase Redirect URL rules
+      const callbackUrl = `${origin}/auth/callback`;
       const { error } = await supabaseBrowser.auth.signInWithOAuth({
         provider,
         options: {
           redirectTo: callbackUrl,
+          queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
         },
       });
       if (error) {

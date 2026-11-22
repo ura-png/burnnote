@@ -55,6 +55,9 @@ export default function CreatedNoteModal({
 }: CreatedNoteModalProps) {
   const { t, lang } = useLanguage();
   const [copied, setCopied] = useState(false);
+  const [splitModeOpen, setSplitModeOpen] = useState(false);
+  const [copiedSplitLink, setCopiedSplitLink] = useState(false);
+  const [copiedSplitKey, setCopiedSplitKey] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState(true);
@@ -415,6 +418,94 @@ export default function CreatedNoteModal({
             </>
           )}
         </button>
+
+        {/* Two-Channel Split-Key Delivery Mode (Zero-Knowledge 2FA Split Link + Key) */}
+        <div className="astryx-panel p-3.5 space-y-3 text-xs">
+          <button
+            type="button"
+            onClick={() => setSplitModeOpen((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 text-left font-medium text-[var(--color-text-primary)]"
+          >
+            <span className="inline-flex items-center gap-2">
+              <KeyRound className="w-3.5 h-3.5 text-[var(--color-brand)] shrink-0" />
+              <span>
+                {lang === 'uk'
+                  ? 'Двоканальний захист: розділити посилання і ключ (Split-Key 2FA)'
+                  : lang === 'pl'
+                  ? 'Tryb dwukanałowy: rozdziel link i klucz (Split-Key)'
+                  : lang === 'de'
+                  ? 'Zwei-Kanal-Schutz: Link und Schlüssel trennen (Split-Key)'
+                  : 'Two-Channel Split-Key Mode (send link & key separately)'}
+              </span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-[var(--color-text-tertiary)] transition-transform ${
+                splitModeOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {splitModeOpen && (
+            <div className="space-y-2.5 pt-2 border-t border-[var(--color-border)]">
+              <p className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                {lang === 'uk'
+                  ? 'Надішліть посилання без ключа в один месенджер (напр. Telegram/Email), а сам 256-бітний ключ — іншим каналом (SMS/Signal). Навіть при зломі чату відкрити нотатку без другої половини неможливо.'
+                  : 'Send the keyless URL over one channel (Telegram/Slack/Email) and the 256-bit key over a second channel (SMS/Signal). Even if chat history is compromised, the link contains 0% of the decryption key.'}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(publicUrlPart);
+                      setCopiedSplitLink(true);
+                      setTimeout(() => setCopiedSplitLink(false), 2000);
+                    } catch {}
+                  }}
+                  className={`h-9 px-3 rounded-full text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    copiedSplitLink ? 'astryx-badge-success' : 'astryx-btn-secondary'
+                  }`}
+                >
+                  {copiedSplitLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>
+                    {copiedSplitLink
+                      ? lang === 'uk'
+                        ? 'Посилання скопійовано!'
+                        : 'Keyless link copied!'
+                      : lang === 'uk'
+                      ? '1. Посилання без ключа'
+                      : '1. Copy keyless link'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(encryptionKey);
+                      setCopiedSplitKey(true);
+                      setTimeout(() => setCopiedSplitKey(false), 2000);
+                    } catch {}
+                  }}
+                  className={`h-9 px-3 rounded-full text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    copiedSplitKey ? 'astryx-badge-success' : 'astryx-btn-secondary'
+                  }`}
+                >
+                  {copiedSplitKey ? <Check className="w-3.5 h-3.5" /> : <KeyRound className="w-3.5 h-3.5" />}
+                  <span>
+                    {copiedSplitKey
+                      ? lang === 'uk'
+                        ? 'Ключ скопійовано!'
+                        : '256-bit key copied!'
+                      : lang === 'uk'
+                      ? '2. Окремий 256-бітний ключ'
+                      : '2. Copy 256-bit key only'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Quiet Auto-Clear Toggle + Live Status Row */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">

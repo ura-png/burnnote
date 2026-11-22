@@ -57,6 +57,7 @@ export default function CreateNoteForm() {
   const [enablePassword, setEnablePassword] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNotePassword, setShowNotePassword] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -1220,13 +1221,23 @@ export default function CreateNoteForm() {
                     <label className="text-xs font-medium text-[var(--color-text-secondary)]">
                       {t.form.passphraseLabel}
                     </label>
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={t.form.passphrasePlaceholder}
-                      className="astryx-input w-full px-3.5 py-2 text-xs font-mono"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showNotePassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={t.form.passphrasePlaceholder}
+                        className="astryx-input w-full pl-3.5 pr-9 py-2 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNotePassword((v) => !v)}
+                        aria-label={showNotePassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                      >
+                        {showNotePassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
                     {passwordStrength && (
                       <div className="pt-1 space-y-1">
                         <div className="grid grid-cols-4 gap-1 h-1">
@@ -1275,13 +1286,23 @@ export default function CreateNoteForm() {
                     <label className="text-xs font-medium text-[var(--color-text-secondary)]">
                       {t.form.passphraseConfirmLabel}
                     </label>
-                    <input
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder={t.form.passphraseRepeatPlaceholder}
-                      className="astryx-input w-full px-3.5 py-2 text-xs font-mono"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showNotePassword ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder={t.form.passphraseRepeatPlaceholder}
+                        className="astryx-input w-full pl-3.5 pr-9 py-2 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNotePassword((v) => !v)}
+                        aria-label={showNotePassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                      >
+                        {showNotePassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
               )}

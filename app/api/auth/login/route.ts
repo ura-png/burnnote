@@ -119,7 +119,21 @@ export async function POST(req: NextRequest) {
 
   // 2. Authenticate with Supabase Auth
   const supabase = createSupabaseServerClient();
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  let { data, error } = await supabase.auth.signInWithPassword({ email, password });
+
+  // If an older account was left unconfirmed due to Supabase free SMTP limits, confirm & retry once
+  if (error && (error.message || '').toLowerCase().includes('email not confirmed') && isSupabaseConfigured()) {
+    try {
+      const { data: listData } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      const targetUser = listData?.users?.find((u) => (u.email || '').toLowerCase() === email.toLowerCase());
+      if (targetUser) {
+        await supabaseAdmin.auth.admin.updateUserById(targetUser.id, { email_confirm: true });
+        const retryRes = await supabase.auth.signInWithPassword({ email, password });
+        data = retryRes.data;
+        error = retryRes.error;
+      }
+    } catch {}
+  }
 
   if (error || !data?.user) {
     const msg = (error?.message || '').toLowerCase();
@@ -134,9 +148,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Neutral message to avoid leaking whether the email exists
+    // Neutral message with a helpful hint if the user registered via Google OAuth
     return NextResponse.json(
-      { success: false, error: 'Невірний email або пароль.' },
+      {
+        success: false,
+        error:
+          'Невірний email або пароль. Якщо ви реєструвалися через Google — натисніть «Продовжити з Google».',
+      },
       { status: 401, headers: noStoreHeaders }
     );
   }

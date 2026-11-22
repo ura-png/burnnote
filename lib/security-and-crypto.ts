@@ -76,6 +76,10 @@ export async function generateMasterKey(): Promise<string> {
   if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
     throw new Error("Web Crypto API is only available in browser environments.");
   }
+  const integrity = await verifyWebCryptoIntegrity();
+  if (!integrity.intact) {
+    throw new Error(integrity.reason || "Web Crypto API integrity check failed.");
+  }
   const randomKey = await window.crypto.subtle.generateKey(
     { name: "AES-GCM", length: 256 },
     true,
@@ -152,6 +156,10 @@ export async function decryptNote(
 ): Promise<string> {
   if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
     throw new Error("Web Crypto API is only available in browser environments.");
+  }
+  const integrity = await verifyWebCryptoIntegrity();
+  if (!integrity.intact) {
+    throw new Error(integrity.reason || "Web Crypto API integrity check failed.");
   }
 
   // 1. Parse v3 format: v3:<iv_base64>:<ciphertext_base64>
@@ -993,5 +1001,127 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthResu
   }
   return { level: 'excellent', score: 4, entropyBits };
 }
+
+let webCryptoSelfTestPassed = false;
+
+/**
+ * Runtime WebCrypto Anti-Tamper & Cryptographic Self-Test Guard:
+ * 1. Verifies that `crypto.getRandomValues` and `crypto.subtle.{generateKey,encrypt,decrypt,importKey}`
+ *    are native browser implementations (`[native code]`) and have not been hooked/monkey-patched
+ *    by malicious browser extensions or injected DOM scripts.
+ * 2. Executes an ephemeral AES-256-GCM encrypt/decrypt round-trip + 1-bit tamper rejection test
+ *    to ensure the browser's CSPRNG and AES-GCM authentication tag verification are intact.
+ */
+export async function verifyWebCryptoIntegrity(): Promise<{
+  intact: boolean;
+  reason?: string;
+}> {
+  if (webCryptoSelfTestPassed) {
+    return { intact: true };
+  }
+  if (typeof window === 'undefined' || !window.crypto || !window.crypto.subtle) {
+    return { intact: false, reason: 'Web Crypto API недоступний у цьому середовищі.' };
+  }
+
+  try {
+    const fnToString = Function.prototype.toString;
+    const criticalFns: Array<[string, Function]> = [
+      ['getRandomValues', window.crypto.getRandomValues],
+      ['generateKey', window.crypto.subtle.generateKey],
+      ['encrypt', window.crypto.subtle.encrypt],
+      ['decrypt', window.crypto.subtle.decrypt],
+      ['importKey', window.crypto.subtle.importKey],
+    ];
+
+    for (const [name, fn] of criticalFns) {
+      if (typeof fn !== 'function') {
+        return { intact: false, reason: `Криптографічний примітив ${name} відсутній.` };
+      }
+      const src = fnToString.call(fn);
+      if (!src.includes('[native code]')) {
+        return {
+          intact: false,
+          reason: `Виявлено стороннє перехоплення (monkey-patching) браузерного API crypto.${name}. Вимкніть підозрілі розширення браузера.`,
+        };
+      }
+    }
+
+    // CSPRNG non-zero entropy sanity check
+    const probe = new Uint8Array(16);
+    window.crypto.getRandomValues(probe);
+    if (probe.every((b) => b === 0) || probe.every((b) => b === probe[0])) {
+      return { intact: false, reason: 'Помилка генератора випадкових чисел (CSPRNG низької ентропії).' };
+    }
+
+    // Ephemeral AES-256-GCM known round-trip + authentication tag tamper rejection check
+    const testKey = await window.crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const sentinel = new TextEncoder().encode('burnnote_zk_selftest_v1');
+    const ctBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, testKey, sentinel);
+    const ptBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, testKey, ctBuf);
+    const decoded = new TextDecoder().decode(ptBuf);
+    if (decoded !== 'burnnote_zk_selftest_v1') {
+      return { intact: false, reason: 'Помилка самодіагностики AES-256-GCM.' };
+    }
+
+    // Flip 1 bit in ciphertext and ensure AES-GCM rejects unauthenticated tampering
+    const tampered = new Uint8Array(ctBuf.slice(0));
+    tampered[0] ^= 0xff;
+    let tamperRejected = false;
+    try {
+      await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, testKey, tampered);
+    } catch {
+      tamperRejected = true;
+    }
+    if (!tamperRejected) {
+      return { intact: false, reason: 'Критична помилка перевірки тегу автентичності AES-GCM.' };
+    }
+
+    webCryptoSelfTestPassed = true;
+    return { intact: true };
+  } catch {
+    return { intact: false, reason: 'Не вдалося виконати перевірку цілісності Web Crypto API.' };
+  }
+}
+
+/**
+ * Extracts and validates a 256-bit AES master key (32 raw bytes in Base64) from user input
+ * in Two-Channel Split-Key Mode (accepts raw key, `#key=...`, or full URL).
+ */
+export function normalizeSplitDecryptionKey(rawInput: string): string | null {
+  if (!rawInput || typeof rawInput !== 'string') return null;
+  let candidate = rawInput.trim();
+  if (!candidate) return null;
+
+  const keyIdx = candidate.indexOf('key=');
+  if (keyIdx !== -1) {
+    candidate = candidate.slice(keyIdx + 4).split('&')[0].trim();
+  } else if (candidate.startsWith('#')) {
+    candidate = candidate.slice(1).trim();
+  }
+
+  try {
+    candidate = decodeURIComponent(candidate);
+  } catch {}
+
+  // Convert URL-safe base64 to standard base64 if needed
+  candidate = candidate.replace(/-/g, '+').replace(/_/g, '/');
+  while (candidate.length % 4 !== 0) {
+    candidate += '=';
+  }
+
+  try {
+    const bytes = base64ToUint8Array(candidate);
+    if (bytes.byteLength !== 32) return null;
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
 
 

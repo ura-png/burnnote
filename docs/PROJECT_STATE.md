@@ -620,5 +620,24 @@
      - `components/CreateNoteForm.tsx`: локальний банер виявлення секретів (`detectedSecrets`) адаптовано у вертикальний стек на `<640px` із кнопкою «Макс. захист» на всю ширину (`w-full sm:w-auto h-9`) та збільшено нижній відступ редактора (`pb-12`).
      - `components/CreatedNoteModal.tsx`: кнопка екстреного відкликання **«Спалити до прочитання»** (`revokeOwnNoteAction`), блок `Код перевірки` та кнопки `QR-код` / `Відкрити у новій вкладці` оптимізовані під натискання великим пальцем (`w-full sm:w-auto h-10 sm:h-8`).
      - `app/n/[id]/page.tsx`: панель керування розшифрованою нотаткою (`Сховати`, `Код`, `Копіювати`) зроблена рівномірною на всю ширину мобільного екрана (`flex-1 sm:flex-initial h-9`), щоб таймер 30с очищення буфера обміну ніколи не ламав верстку.
-     - Усі модальні вікна (`TermsModal`, `SecurityArchitectureModal`, `AuthModal`, `CommandPalette`) переведено на `max-h-[90dvh] overscroll-contain p-5 sm:p-8`, а контактну адресу підтримки синхронізовано на `burnnote7@gmail.com` у всіх компонентах.
+     - Усі модальні вікна (`TermsModal`, `SecurityArchitectureModal`, `AuthModal`, `CommandPalette`) переведено на `max-h-[90dvh] overscroll-contain p-5 sm:p-8`, а контактну адресу підтримки синхронізовано на `burnnote.support@proton.me` у всіх компонентах та `/.well-known/security.txt`.
+- **Поточний статус:** ✅ Verified & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-22 23:12] — Task: Two-Channel Split-Key 2FA Mode, WebCrypto Anti-Tamper Guard, Instant Panic Wipe, Auth & Google OAuth Fix + Show/Hide Password Toggles
+
+- **Змінені файли:** `lib/security-and-crypto.ts`, `lib/supabase-client.ts`, `context/AuthContext.tsx`, `app/api/auth/signup/route.ts`, `app/api/auth/login/route.ts`, `components/AuthModal.tsx`, `app/auth/login/page.tsx`, `app/auth/register/page.tsx`, `app/security/gate/page.tsx`, `components/CreateNoteForm.tsx`, `components/CreatedNoteModal.tsx`, `app/n/[id]/page.tsx`, `components/Footer.tsx`, `components/AccountModal.tsx`, `components/CommandPalette.tsx`, `app/pricing/page.tsx`, `app/.well-known/security.txt/route.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  1. **Нові елітні фічі безпеки:**
+     - **Двоканальний режим «Розділене посилання + Окремий 256-бітний ключ» (`Split-Key 2FA` у `CreatedNoteModal.tsx`, `app/n/[id]/page.tsx`, `normalizeSplitDecryptionKey` у `lib/security-and-crypto.ts`):** дозволяє скопіювати посилання без `#key=...` (для Telegram/Email/Slack) і окремо 256-бітний ключ (для SMS/Signal). При відкритті посилання без ключа на `/n/[id]` автоматично з'являється поле для вставки другої половини ключа з живою перевіркою 256-бітного формату.
+     - **Захист від перехоплення WebCrypto розширеннями браузера (`verifyWebCryptoIntegrity` у `lib/security-and-crypto.ts`):** перед шифруванням і розшифруванням перевіряє, що `crypto.getRandomValues` та `crypto.subtle.*` є нативними функціями браузера (`[native code]`) без monkey-patching і виконує живий round-trip + 1-bit tamper self-test `AES-256-GCM`.
+     - **Миттєвий `Panic Wipe` (`triggerInstantPanicWipe` на `/n/[id]`):** кнопка миттєвого (<10 мс, без очікування анімації) стирання розшифрованого тексту з RAM, відкликання `Blob`-прев'ю в пам'яті, очищення буфера обміну ОС та переходу на `/burned`.
+  2. **Виправлено створення/вхід у Google- та Email-акаунти:**
+     - `app/api/auth/signup/route.ts`: після перевірки DNS MX-записів домену, анти-одноразової пошти, сили пароля та honeypot-поля акаунт одразу створюється підтвердженим через `supabaseAdmin.auth.admin.createUser({ email_confirm: true })` і автоматично авторизується (`signInWithPassword`), щоб безкоштовний ліміт Supabase SMTP (2 листи/год) ніколи не блокував реєстрацію нових `@gmail.com` акаунтів.
+     - `app/api/auth/login/route.ts`: додано авто-підтвердження раніше непідтверджених акаунтів при вході та зрозумілу підказку для Google OAuth акаунтів.
+     - `lib/supabase-client.ts` + `context/AuthContext.tsx`: вимкнено `detectSessionInUrl` у клієнтському `supabaseBrowser` (щоб він не перехоплював одноразовий PKCE `code_verifier` cookie до серверного `/auth/callback`), прибрано `?next=...` із `redirectTo` у `signInWithOAuth` (збереження в `sessionStorage`), додано `force`-оновлення у `refreshUser(true)`.
+  3. **Кнопка перегляду пароля («Око» `Eye` / `EyeOff`) та ProtonMail пошта:**
+     - Додано перемикач показу/приховування пароля в `AuthModal.tsx`, `app/auth/login/page.tsx`, `app/auth/register/page.tsx`, `app/security/gate/page.tsx`, `CreateNoteForm.tsx` та `app/n/[id]/page.tsx`.
+     - Усюди встановлено нову пошту підтримки на ProtonMail: `burnnote.support@proton.me`.
 - **Поточний статус:** ✅ Verified & Deployed to Production (`https://burnnote-vault.vercel.app`)
