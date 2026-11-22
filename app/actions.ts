@@ -2,8 +2,6 @@
 
 import { headers, cookies } from 'next/headers';
 import crypto from 'crypto';
-import { Ratelimit } from '@upstash/ratelimit';
-import { Redis } from '@upstash/redis';
 import { nanoid } from 'nanoid';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { createSupabaseServerClient, getAuthenticatedSupabaseUser, isSupabaseAuthConfigured } from '@/lib/supabase-server';
@@ -14,8 +12,6 @@ import {
   consumeNoteSchema,
   fileUploadUrlSchema,
 } from '@/lib/validations';
-
-// In-Memory fallback store for development when database is unreachable or using demo keys
 import {
   safeTimingCompare,
   ADMIN_SESSION_COOKIE,
@@ -32,13 +28,40 @@ import {
   verifyFileAccessToken,
   type AdminSessionPayload,
 } from '@/lib/crypto-server';
-import { deleteStorageFile, cleanupExpiredNotesAndFiles } from '@/lib/storage-server';
+import {
+  deleteStorageFile,
+  cleanupExpiredNotesAndFiles,
+  verifyUploadedStorageBlob,
+  getActiveStorageUsageBytes,
+  getMaxTotalStorageBytes,
+  maybeTriggerBackgroundCleanup,
+} from '@/lib/storage-server';
 import {
   hashUserIdForBilling,
   planSlugToPlanType,
   planTypeToSlug,
   resolveEffectiveSubscriptionFromDb,
 } from '@/lib/billing-server';
+import { extractClientIpFromHeaders, isValidIp } from '@/lib/client-ip';
+import {
+  checkDistributedRateLimit,
+  isIpBlockedDistributed,
+  blockIpDistributed,
+  unblockIpDistributed,
+  listBlockedIpsDistributed,
+  recordThreatStrikeDistributed,
+  getDefenseShieldStateDistributed,
+  setDefenseShieldModeDistributed,
+  checkAntiBruteforceDistributed,
+  recordFailedBruteforceDistributed,
+  clearBruteforceLockDistributed,
+  claimOnceDistributed,
+  shouldLogSecurityEvent,
+  getRedisHealthStatus,
+  type DefenseShieldState,
+} from '@/lib/rate-limit-server';
+
+export type { DefenseShieldState };
 
 interface InMemNote {
   id: string;
@@ -51,80 +74,10 @@ interface InMemNote {
   createdAt: string;
 }
 
-// Global in-memory cache preserved during server runtime
+// Dev-only bounded in-memory stores (capped to prevent RAM exhaustion)
+const MAX_INMEM_NOTES = 100;
+const MAX_INMEM_LOGS = 200;
 const globalInMemoryNotes = new Map<string, InMemNote>();
-
-// Anti-Bruteforce Protection (NoteId + IP)
-const inMemoryBruteForceMap = new Map<string, { count: number; lockedUntil: number }>();
-
-async function checkAntiBruteforce(noteId: string, ip: string): Promise<{ locked: boolean; remainingAttempts: number }> {
-  const lockKey = `burnnote:brute:${noteId}:${ip}`;
-
-  // 1. Check Redis if healthy (fast-fail circuit breaker)
-  if (isRedisHealthy()) {
-    const attemptsStr = await withRedisTimeout(() => redisClient!.get(lockKey));
-    if (attemptsStr !== null) {
-      const attempts = parseInt(String(attemptsStr), 10) || 0;
-      if (attempts >= 3) {
-        return { locked: true, remainingAttempts: 0 };
-      }
-      return { locked: false, remainingAttempts: Math.max(0, 3 - attempts) };
-    }
-  }
-
-  // 2. In-Memory fallback
-  const record = inMemoryBruteForceMap.get(lockKey);
-  const now = Date.now();
-  if (record) {
-    if (now < record.lockedUntil) {
-      return { locked: true, remainingAttempts: 0 };
-    }
-    if (now > record.lockedUntil && record.count >= 3) {
-      inMemoryBruteForceMap.delete(lockKey);
-      return { locked: false, remainingAttempts: 3 };
-    }
-    return { locked: false, remainingAttempts: Math.max(0, 3 - record.count) };
-  }
-  return { locked: false, remainingAttempts: 3 };
-}
-
-async function recordFailedBruteforceAttempt(noteId: string, ip: string): Promise<{ locked: boolean; remainingAttempts: number }> {
-  const lockKey = `burnnote:brute:${noteId}:${ip}`;
-  const lockoutMs = 15 * 60 * 1000; // 15 mins
-
-  if (isRedisHealthy()) {
-    const current = await withRedisTimeout(async () => {
-      const val = await redisClient!.incr(lockKey);
-      if (val === 1) {
-        await redisClient!.expire(lockKey, 900);
-      }
-      return val;
-    });
-    if (typeof current === 'number') {
-      if (current >= 3) {
-        return { locked: true, remainingAttempts: 0 };
-      }
-      return { locked: false, remainingAttempts: Math.max(0, 3 - current) };
-    }
-  }
-
-  const record = inMemoryBruteForceMap.get(lockKey) || { count: 0, lockedUntil: 0 };
-  record.count += 1;
-  if (record.count >= 3) {
-    record.lockedUntil = Date.now() + lockoutMs;
-  }
-  inMemoryBruteForceMap.set(lockKey, record);
-  return { locked: record.count >= 3, remainingAttempts: Math.max(0, 3 - record.count) };
-}
-
-async function clearBruteforceLock(noteId: string, ip: string) {
-  const lockKey = `burnnote:brute:${noteId}:${ip}`;
-  if (isRedisHealthy()) {
-    await withRedisTimeout(() => redisClient!.del(lockKey));
-  }
-  inMemoryBruteForceMap.delete(lockKey);
-}
-
 const globalInMemoryLogs: Array<{
   id: number;
   ip_address: string;
@@ -132,102 +85,6 @@ const globalInMemoryLogs: Array<{
   details: string;
   created_at: string;
 }> = [];
-
-// Initialize Upstash Redis & Tiered Rate Limiters (Spec Section 7)
-let ratelimit: Ratelimit | null = null;
-let createFreeRatelimit: Ratelimit | null = null;
-let createProRatelimit: Ratelimit | null = null;
-let createEnterpriseRatelimit: Ratelimit | null = null;
-let consumeIpRatelimit: Ratelimit | null = null;
-let consumeNoteProbeRatelimit: Ratelimit | null = null;
-let redisClient: Redis | null = null;
-const redisUrl = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
-const redisToken = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-
-if (
-  redisUrl && 
-  redisToken && 
-  !redisUrl.includes('your-redis') && 
-  !redisUrl.includes('placeholder')
-) {
-  try {
-    redisClient = new Redis({
-      url: redisUrl,
-      token: redisToken,
-      retry: false, // Never retry 5x with exponential backoff when Upstash is unreachable (prevents 18s hangs)
-    });
-    createFreeRatelimit = new Ratelimit({
-      redis: redisClient,
-      limiter: Ratelimit.slidingWindow(15, '1 m'), // Free: 15 req/min per IP
-      prefix: 'burnnote:rl:create:free',
-      analytics: false,
-      timeout: 800,
-    });
-    createProRatelimit = new Ratelimit({
-      redis: redisClient,
-      limiter: Ratelimit.slidingWindow(60, '1 m'), // Pro: 60 req/min per User
-      prefix: 'burnnote:rl:create:pro',
-      analytics: false,
-      timeout: 800,
-    });
-    createEnterpriseRatelimit = new Ratelimit({
-      redis: redisClient,
-      limiter: Ratelimit.slidingWindow(180, '1 m'), // Enterprise: priority limit
-      prefix: 'burnnote:rl:create:ent',
-      analytics: false,
-      timeout: 800,
-    });
-    consumeIpRatelimit = new Ratelimit({
-      redis: redisClient,
-      limiter: Ratelimit.slidingWindow(20, '1 m'), // Consume: 20 req/min per IP
-      prefix: 'burnnote:rl:consume:ip',
-      analytics: false,
-      timeout: 800,
-    });
-    consumeNoteProbeRatelimit = new Ratelimit({
-      redis: redisClient,
-      limiter: Ratelimit.slidingWindow(10, '1 m'), // Serial probe defense per noteId:ip
-      prefix: 'burnnote:rl:consume:note',
-      analytics: false,
-      timeout: 800,
-    });
-    ratelimit = createFreeRatelimit;
-  } catch (err) {
-    console.warn('Upstash Redis initialization skipped:', err);
-  }
-}
-
-/**
- * Fast-failing Redis circuit breaker: if Upstash Redis fails a request (DNS/network/archived DB),
- * immediately short-circuit to in-memory fallback for 60s instead of hanging requests for 15-20s.
- */
-let redisUnhealthyUntil = 0;
-
-function isRedisHealthy(): boolean {
-  return Boolean(redisClient) && Date.now() >= redisUnhealthyUntil;
-}
-
-async function withRedisTimeout<T>(op: () => Promise<T>, timeoutMs = 800): Promise<T | null> {
-  if (!isRedisHealthy()) return null;
-  try {
-    return await Promise.race([
-      op(),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Redis timeout')), timeoutMs)
-      ),
-    ]);
-  } catch {
-    redisUnhealthyUntil = Date.now() + 60_000;
-    return null;
-  }
-}
-
-// Blocked IP Registry (Abuse Prevention — Upstash Redis + In-Memory fallback)
-const inMemoryBlockedIps = new Set<string>();
-const inMemoryIpStrikes = new Map<string, { count: number; resetAt: number }>();
-let inMemoryGlobalThreatSpikes: number[] = [];
-let inMemoryShieldMode: 'AUTO' | 'FORCE_ON' | 'FORCE_OFF' = 'AUTO';
-let inMemoryAutoShieldUntil = 0;
 
 const inMemoryAdminAuditLogs: Array<{
   id: string;
@@ -238,180 +95,39 @@ const inMemoryAdminAuditLogs: Array<{
   created_at: string;
 }> = [];
 
-async function isIpBlocked(ip: string): Promise<boolean> {
-  if (inMemoryBlockedIps.has(ip)) return true;
-  if (isRedisHealthy()) {
-    const blocked = await withRedisTimeout(() => redisClient!.get(`burnnote:blocked_ip:${ip}`));
-    if (blocked) return true;
+function pushInMemoryLog(entry: { ip_address: string; action: string; details: string }) {
+  globalInMemoryLogs.unshift({
+    id: Date.now(),
+    ...entry,
+    created_at: new Date().toISOString(),
+  });
+  if (globalInMemoryLogs.length > MAX_INMEM_LOGS) {
+    globalInMemoryLogs.length = MAX_INMEM_LOGS;
   }
-  return false;
 }
 
-/**
- * Autonomous Self-Defense Engine (IPS):
- * 1. Records security strikes per IP (Rate-Limit 429, Bruteforce Lockout, Admin Breach).
- *    If an IP accumulates >= 3 strikes within 10 minutes (or 1 severe admin breach),
- *    it is automatically banned globally for 24h in Upstash Redis (`burnnote:blocked_ip:<ip>`).
- * 2. Tracks global attack wave intensity across all IPs (`burnnote:shield:global_spikes`).
- *    If >= 15 attack events occur within 5 minutes, automatically engages Under-Attack Shield
- *    for 15 minutes (`burnnote:shield:auto_until`), throttling anonymous guest creation while
- *    keeping authenticated users and note decryption 100% uninterrupted.
- */
 export async function recordAutonomousThreatStrike(
   ip: string,
-  reason: 'RATE_LIMIT' | 'BRUTEFORCE_LOCKOUT' | 'ADMIN_BREACH',
+  reason: 'RATE_LIMIT' | 'BRUTEFORCE_LOCKOUT' | 'ADMIN_BREACH' | 'STORAGE_ABUSE',
   immediateBan = false
 ): Promise<{ ipAutoBanned: boolean; autoShieldTriggered: boolean }> {
-  let ipAutoBanned = false;
-  let autoShieldTriggered = false;
-  const cleanIp = (ip || '').trim();
-  if (!cleanIp || cleanIp === '127.0.0.1' || cleanIp === '::1') {
-    return { ipAutoBanned: false, autoShieldTriggered: false };
-  }
-
-  const strikeWeight = immediateBan || reason === 'ADMIN_BREACH' ? 3 : 1;
-
-  // 1. Per-IP Strike Counter -> Auto-Ban at >= 3 strikes within 10 minutes
-  if (redisClient) {
-    try {
-      const strikeKey = `burnnote:shield:strikes:${cleanIp}`;
-      const currentStrikes = await redisClient.incrby(strikeKey, strikeWeight);
-      if (currentStrikes <= strikeWeight) {
-        await redisClient.expire(strikeKey, 600); // 10 min window
-      }
-      if (currentStrikes >= 3) {
-        ipAutoBanned = true;
-        inMemoryBlockedIps.add(cleanIp);
-        await Promise.all([
-          redisClient.set(`burnnote:blocked_ip:${cleanIp}`, '1', { ex: 24 * 60 * 60 }),
-          redisClient.sadd('burnnote:blocked_ips_set', cleanIp),
-        ]);
-      }
-    } catch {}
-  } else {
-    const now = Date.now();
-    const rec = inMemoryIpStrikes.get(cleanIp);
-    const nextCount = !rec || now > rec.resetAt ? strikeWeight : rec.count + strikeWeight;
-    inMemoryIpStrikes.set(cleanIp, { count: nextCount, resetAt: now + 10 * 60 * 1000 });
-    if (nextCount >= 3) {
-      ipAutoBanned = true;
-      inMemoryBlockedIps.add(cleanIp);
-    }
-  }
-
-  // 2. Global Wave Detector -> Auto Under-Attack Mode at >= 12 spikes within 5 minutes
-  const shieldDurationSec = 15 * 60; // 15 minutes automatic shield
-  if (redisClient) {
-    try {
-      const globalKey = 'burnnote:shield:global_spikes';
-      const totalSpikes = await redisClient.incr(globalKey);
-      if (totalSpikes === 1) {
-        await redisClient.expire(globalKey, 300); // 5 min window
-      }
-      if (totalSpikes >= 12) {
-        const autoUntilMs = Date.now() + shieldDurationSec * 1000;
-        inMemoryAutoShieldUntil = autoUntilMs;
-        await redisClient.set('burnnote:shield:auto_until', String(autoUntilMs), {
-          ex: shieldDurationSec,
-        });
-        autoShieldTriggered = true;
-      }
-    } catch {}
-  } else {
-    const now = Date.now();
-    inMemoryGlobalThreatSpikes = inMemoryGlobalThreatSpikes.filter((ts) => now - ts < 5 * 60 * 1000);
-    inMemoryGlobalThreatSpikes.push(now);
-    if (inMemoryGlobalThreatSpikes.length >= 12) {
-      inMemoryAutoShieldUntil = now + shieldDurationSec * 1000;
-      autoShieldTriggered = true;
-    }
-  }
-
-  if (ipAutoBanned && isSupabaseConfigured()) {
-    supabaseAdmin
-      .from('security_logs')
-      .insert({
-        ip_address: cleanIp,
-        action: 'AUTO_IP_BANNED',
-        details: `Автономний щит автоматично заблокував IP ${cleanIp} на 24 год (причина: ${reason}).`,
-      })
-      .then(() => {}, () => {});
-  }
-
-  return { ipAutoBanned, autoShieldTriggered };
-}
-
-export interface DefenseShieldState {
-  mode: 'AUTO' | 'FORCE_ON' | 'FORCE_OFF';
-  isUnderAttackActive: boolean;
-  autoTriggeredUntil: string | null;
-  globalSpikesLast5m: number;
-}
-
-async function getDefenseShieldState(): Promise<DefenseShieldState> {
-  let mode: 'AUTO' | 'FORCE_ON' | 'FORCE_OFF' = inMemoryShieldMode;
-  let autoUntilMs = inMemoryAutoShieldUntil;
-  let globalSpikes = inMemoryGlobalThreatSpikes.filter((ts) => Date.now() - ts < 5 * 60 * 1000).length;
-
-  if (isRedisHealthy()) {
-    const stored = await withRedisTimeout(() =>
-      Promise.all([
-        redisClient!.get('burnnote:shield:mode'),
-        redisClient!.get('burnnote:shield:auto_until'),
-        redisClient!.get('burnnote:shield:global_spikes'),
-      ])
-    );
-    if (stored) {
-      const [storedMode, storedUntil, storedSpikes] = stored;
-      if (storedMode === 'AUTO' || storedMode === 'FORCE_ON' || storedMode === 'FORCE_OFF') {
-        mode = storedMode;
-        inMemoryShieldMode = storedMode;
-      }
-      if (storedUntil) {
-        const parsed = Number(storedUntil);
-        if (Number.isFinite(parsed)) autoUntilMs = parsed;
-      }
-      if (storedSpikes) {
-        const parsedSpikes = Number(storedSpikes);
-        if (Number.isFinite(parsedSpikes)) globalSpikes = parsedSpikes;
-      }
-    }
-  }
-
-  const now = Date.now();
-  const isAutoActive = autoUntilMs > now;
-  const isUnderAttackActive =
-    mode === 'FORCE_ON' ? true : mode === 'FORCE_OFF' ? false : isAutoActive;
-
-  return {
-    mode,
-    isUnderAttackActive,
-    autoTriggeredUntil: isAutoActive ? new Date(autoUntilMs).toISOString() : null,
-    globalSpikesLast5m: globalSpikes,
-  };
-}
-
-// Fallback in-memory rate limiter (keyed by bucket:identifier)
-const inMemoryRateLimitMap = new Map<string, { count: number; resetAt: number }>();
-function checkFallbackRateLimit(key: string, limit = 15, windowMs = 60000): boolean {
-  const now = Date.now();
-  const record = inMemoryRateLimitMap.get(key);
-  if (!record || now > record.resetAt) {
-    inMemoryRateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-  if (record.count >= limit) {
-    return false;
-  }
-  record.count += 1;
-  return true;
+  return recordThreatStrikeDistributed(ip, reason, immediateBan);
 }
 
 /**
  * Server Action: Accept Terms of Service (sets HMAC-signed HttpOnly cookie for Terms Gate)
  */
-export async function acceptTermsAction(): Promise<{ success: boolean }> {
+export async function acceptTermsAction(): Promise<{ success: boolean; error?: string }> {
   try {
+    const ip = getClientIp();
+    if (await isIpBlockedDistributed(ip)) {
+      return { success: false, error: 'Доступ обмежено системою безпеки.' };
+    }
+    const allowed = await checkDistributedRateLimit('terms:accept', ip, 10, 60);
+    if (!allowed) {
+      return { success: false, error: 'Забагато запитів. Спробуйте через хвилину.' };
+    }
+
     const cookieStore = cookies();
     cookieStore.set(TERMS_COOKIE_NAME, signTermsToken(), {
       httpOnly: true,
@@ -426,38 +142,13 @@ export async function acceptTermsAction(): Promise<{ success: boolean }> {
   }
 }
 
-function isValidIp(ip: string): boolean {
-  if (!ip || ip.length > 45) return false;
-  return /^([0-9]{1,3}\.){3}[0-9]{1,3}$|^([0-9a-fA-F]{0,4}:){1,7}[0-9a-fA-F]{0,4}$/.test(ip.trim());
-}
-
 function getClientIp(): string {
   try {
     const headerList = headers();
-    // Prioritize Vercel / Cloudflare proxy-guaranteed headers that cannot be spoofed by end clients
-    const vercelIp = headerList.get('x-vercel-forwarded-for');
-    if (vercelIp) {
-      const first = vercelIp.split(',')[0]?.trim();
-      if (first && isValidIp(first)) return first;
-    }
-
-    const cfIp = headerList.get('cf-connecting-ip');
-    if (cfIp && isValidIp(cfIp)) return cfIp.trim();
-
-    const realIp = headerList.get('x-real-ip');
-    if (realIp && isValidIp(realIp)) return realIp.trim();
-
-    const forwardedFor = headerList.get('x-forwarded-for');
-    if (forwardedFor) {
-      const parts = forwardedFor.split(',').map((p) => p.trim());
-      for (const ip of parts) {
-        if (isValidIp(ip)) return ip;
-      }
-    }
+    return extractClientIpFromHeaders(headerList);
   } catch {
-    // In environments where headers() is unavailable
+    return '127.0.0.1';
   }
-  return '127.0.0.1';
 }
 
 function isNetworkOrDnsError(err: any): boolean {
@@ -469,6 +160,14 @@ function isNetworkOrDnsError(err: any): boolean {
     str.includes('ECONNREFUSED') ||
     str.includes('EAI_AGAIN')
   );
+}
+
+function getMaxActiveNotesCap(): number {
+  const configured = Number(process.env.MAX_ACTIVE_NOTES || '');
+  if (Number.isFinite(configured) && configured >= 100) {
+    return Math.floor(configured);
+  }
+  return 5000;
 }
 
 /**
@@ -502,8 +201,8 @@ export async function createBurnNoteAction(data: {
 }) {
   const ip = getClientIp();
 
-  // 0. Abuse Prevention: Check Admin IP Blocklist
-  if (await isIpBlocked(ip)) {
+  // 0. Abuse Prevention: Check Distributed IP Blocklist
+  if (await isIpBlockedDistributed(ip)) {
     return {
       success: false,
       blocked: true,
@@ -511,13 +210,16 @@ export async function createBurnNoteAction(data: {
     };
   }
 
-  // 1. Zod Validation Check
+  // Trigger throttled opportunistic cleanup (every 10 min globally) so expired notes & orphan blobs never accumulate
+  maybeTriggerBackgroundCleanup().catch(() => {});
+
+  // 1. Strict Zod Validation Check
   const validation = createNoteSchema.safeParse(data);
   if (!validation.success) {
     const errorMsg = validation.error.issues.map((i) => i.message).join('; ');
     return { success: false, error: `Помилка валідації вхідних даних: ${errorMsg}` };
   }
-  let cleanData = validation.data;
+  const cleanData = validation.data;
 
   // 2. Check user session (Supabase Auth ONLY) & Terms Gate cookie
   let isPro = false;
@@ -542,23 +244,25 @@ export async function createBurnNoteAction(data: {
     };
   }
 
-  // 2B. Autonomous Defense Shield (Under-Attack Mode Check)
-  // When active (either auto-triggered by a flood wave or manually forced ON by admin),
-  // anonymous unauthenticated guests are throttled to 3 notes/min to stop botnet DB flooding,
-  // while authenticated users & Pro/Enterprise accounts continue with full normal limits.
-  const shieldState = await getDefenseShieldState();
+  // 2B. Autonomous Defense Shield (Distributed Under-Attack Mode Check)
+  // When active, anonymous unauthenticated guests are strictly throttled to 2 notes/min & 6 notes/hour.
+  const shieldState = await getDefenseShieldStateDistributed();
   if (shieldState.isUnderAttackActive && !effectiveUserId) {
-    const underAttackAllowed = checkFallbackRateLimit(`shield_anon:${ip}`, 3, 60_000);
-    if (!underAttackAllowed) {
-      await recordAutonomousThreatStrike(ip, 'RATE_LIMIT');
+    const [shieldMinOk, shieldHourOk] = await Promise.all([
+      checkDistributedRateLimit('shield:anon:min', ip, 2, 60),
+      checkDistributedRateLimit('shield:anon:hour', ip, 6, 3600),
+    ]);
+    if (!shieldMinOk || !shieldHourOk) {
+      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
       return {
         success: false,
         rateLimited: true,
         error:
-          'Система активного захисту відбиває атаку ботів. Для створення нотаток без черги увійдіть у свій акаунт або зачекайте 1 хвилину.',
+          'Система активного захисту відбиває атаку ботів. Для створення нотаток без черги увійдіть у свій акаунт або зачекайте.',
       };
     }
   }
+
   // Enforce confirmed Supabase Auth email before enabling Pro/Enterprise limits
   let activeTier: PlanType = 'FREE';
   if (isSupabaseConfigured() && effectiveUserId && isEmailConfirmed) {
@@ -570,67 +274,76 @@ export async function createBurnNoteAction(data: {
   isPro = activeTier !== 'FREE';
   const planLimits = PLAN_LIMITS[activeTier];
 
-  // 3. Tiered Upstash Rate Limiting (Free: 15/min IP, Pro: 60/min User, Enterprise: 180/min User)
-  const rlIdentifier = activeTier === 'FREE' ? ip : `user:${effectiveUserId || ip}`;
-  const activeLimiter =
-    activeTier === 'ENTERPRISE'
-      ? createEnterpriseRatelimit
-      : activeTier === 'PRO'
-      ? createProRatelimit
-      : createFreeRatelimit;
-  const fallbackLimit = activeTier === 'ENTERPRISE' ? 180 : activeTier === 'PRO' ? 60 : 15;
+  // 3. Tight Tiered Distributed Rate Limiting (Per-Minute + Per-Hour; Redis -> Postgres RPC -> RAM)
+  //    Anonymous Guest: 5/min & 25/hour per IP
+  //    Authenticated FREE: 10/min & 60/hour per User (+ IP cap)
+  //    PRO: 30/min & 300/hour per User
+  //    ENTERPRISE: 60/min & 600/hour per User
+  const isAnon = !effectiveUserId;
+  const rlIdentifier = activeTier === 'FREE' ? (isAnon ? ip : `user:${effectiveUserId}`) : `user:${effectiveUserId || ip}`;
+  const perMinLimit =
+    activeTier === 'ENTERPRISE' ? 60 : activeTier === 'PRO' ? 30 : isAnon ? 5 : 10;
+  const perHourLimit =
+    activeTier === 'ENTERPRISE' ? 600 : activeTier === 'PRO' ? 300 : isAnon ? 25 : 60;
 
-  let isAllowed = true;
-  if (activeLimiter && isRedisHealthy()) {
-    const rlRes = await withRedisTimeout(() => activeLimiter.limit(rlIdentifier));
-    isAllowed = rlRes ? rlRes.success : checkFallbackRateLimit(`create:${activeTier}:${rlIdentifier}`, fallbackLimit);
-  } else {
-    isAllowed = checkFallbackRateLimit(`create:${activeTier}:${rlIdentifier}`, fallbackLimit);
-  }
+  const [minAllowed, hourAllowed] = await Promise.all([
+    checkDistributedRateLimit(`create:${activeTier}:min`, rlIdentifier, perMinLimit, 60),
+    checkDistributedRateLimit(`create:${activeTier}:hour`, rlIdentifier, perHourLimit, 3600),
+  ]);
 
-  if (!isAllowed) {
-    await recordAutonomousThreatStrike(ip, 'RATE_LIMIT');
-    if (isSupabaseConfigured()) {
+  if (!minAllowed || !hourAllowed) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    const detailsMsg = !minAllowed
+      ? `Перевищено ліміт створення нотаток [${activeTier}: ${perMinLimit}/min] для ${ip}.`
+      : `Перевищено годинний ліміт створення нотаток [${activeTier}: ${perHourLimit}/h] для ${ip}.`;
+
+    // Deduplicate DB log writes (max 1 per IP per 60s) so spammers cannot flood `security_logs`
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`rl:create:${ip}`, 60_000)) {
       supabaseAdmin
         .from('security_logs')
         .insert({
           ip_address: ip,
           action: 'RATE_LIMIT_EXCEEDED',
-          details: `Перевищено ліміт створення нотаток [${activeTier}: ${fallbackLimit}/min] для ${ip}.`,
+          details: detailsMsg,
         })
         .then(() => {}, () => {});
     }
 
-    globalInMemoryLogs.unshift({
-      id: Date.now(),
+    pushInMemoryLog({
       ip_address: ip,
       action: 'RATE_LIMIT_EXCEEDED',
-      details: `Перевищено ліміт створення нотаток [${activeTier}: ${fallbackLimit}/min] для ${ip}.`,
-      created_at: new Date().toISOString(),
+      details: detailsMsg,
     });
 
-    return { 
-      success: false, 
-      rateLimited: true,
-      error: 'Забагато запитів. Зачекайте 1 хвилину перед повторною спробою (429 Too Many Requests).' 
-    };
-  }
-
-  // Enforce plan-aware limits
-  const maxAllowedViews = planLimits.allowedViews[planLimits.allowedViews.length - 1];
-  if (cleanData.maxViews > maxAllowedViews) {
     return {
       success: false,
-      error: `Максимально допустима кількість переглядів для вашого плану (${activeTier}): ${maxAllowedViews}.`,
+      rateLimited: true,
+      error: !minAllowed
+        ? 'Забагато запитів. Зачекайте 1 хвилину перед повторною спробою (429 Too Many Requests).'
+        : 'Перевищено годинний ліміт створення нотаток. Спробуйте пізніше або увійдіть у свій акаунт (429).',
     };
   }
 
-  // Validate exact maxViews against allowedViews or clamp cleanly within range
-  const resolvedMaxViews = cleanData.maxViews >= 1 && cleanData.maxViews <= maxAllowedViews
-    ? cleanData.maxViews
-    : 1;
+  // 4. Strict Plan-Aware Whitelist Enforcement for maxViews & expiresInHours
+  const maxAllowedViews = planLimits.allowedViews[planLimits.allowedViews.length - 1];
+  if (
+    !Number.isInteger(cleanData.maxViews) ||
+    cleanData.maxViews < 1 ||
+    cleanData.maxViews > maxAllowedViews ||
+    !planLimits.allowedViews.includes(cleanData.maxViews)
+  ) {
+    return {
+      success: false,
+      error: `Недопустима кількість переглядів для тарифу ${activeTier}. Дозволені значення: ${planLimits.allowedViews.join(', ')}.`,
+    };
+  }
+  const resolvedMaxViews = cleanData.maxViews;
 
-  if (cleanData.expiresInHours > planLimits.maxTtlHours) {
+  if (
+    !Number.isFinite(cleanData.expiresInHours) ||
+    cleanData.expiresInHours < 0.08 ||
+    cleanData.expiresInHours > planLimits.maxTtlHours
+  ) {
     return {
       success: false,
       error: `Максимальний час життя нотатки для вашого плану (${activeTier}): ${planLimits.maxTtlHours} год.`,
@@ -644,21 +357,21 @@ export async function createBurnNoteAction(data: {
     };
   }
 
+  // Strict per-plan ciphertext caps (file binaries live in Storage, NOT in DB ciphertext!)
   if (activeTier === 'FREE') {
-    if (cleanData.expiresInHours < 24) {
+    if (cleanData.expiresInHours !== 24) {
       return {
         success: false,
-        error: 'Налаштування точного таймера автознищення (5 хв, 1 год тощо) доступне лише для користувачів тарифу PRO.',
+        error: 'Налаштування таймера автознищення доступне лише для користувачів тарифів PRO та ENTERPRISE (для FREE фіксовано 24 год).',
       };
     }
-    if (cleanData.filePath || (cleanData.fileSizeBytes && cleanData.fileSizeBytes > 0)) {
+    if (cleanData.filePath || cleanData.uploadProofToken || (cleanData.fileSizeBytes && cleanData.fileSizeBytes > 0)) {
       return {
         success: false,
         error: 'Прикріплення зашифрованих файлів доступне лише для тарифів PRO (до 50 МБ) та ENTERPRISE (до 250 МБ).',
       };
     }
-    // ~2000 UTF-8 chars encrypted + JSON metadata + base64 overhead fits well under 32 KB
-    if (cleanData.ciphertext.length > 32_768) {
+    if (cleanData.ciphertext.length > 16_384) {
       return {
         success: false,
         error: 'Перевищено ліміт розміру нотатки для тарифу FREE (до 2 000 символів). Оновіться до PRO або ENTERPRISE.',
@@ -673,22 +386,20 @@ export async function createBurnNoteAction(data: {
         error: `Максимальний розмір файлу для тарифу ${activeTier}: ${maxMb} МБ.`,
       };
     }
-    const maxCipherChars = Math.ceil(planLimits.maxFileSizeBytes * 1.45) + planLimits.maxChars * 4 + 65_536;
+    // PRO (100k chars): max 550 KB ciphertext; ENTERPRISE (500k chars): max 2.75 MB ciphertext
+    const maxCipherChars = activeTier === 'ENTERPRISE' ? 2_750_000 : 550_000;
     if (cleanData.ciphertext.length > maxCipherChars) {
       return {
         success: false,
-        error: `Перевищено максимальний обсяг даних для тарифу ${activeTier}.`,
+        error: `Перевищено максимальний текстовий обсяг нотатки для тарифу ${activeTier}.`,
       };
     }
   }
 
-  // Verify signed Storage upload proof when attaching a Supabase Storage blob (`notes/<noteId>/<randomId>.bin`)
+  // 5. Verify signed Storage upload proof + single-use replay guard + REAL uploaded blob size verification!
   let resolvedNoteId = nanoid(32);
-  let resolvedFilePath: string | null = cleanData.filePath || null;
-  let resolvedFileSizeBytes: number | null =
-    typeof cleanData.fileSizeBytes === 'number' && cleanData.fileSizeBytes > 0
-      ? cleanData.fileSizeBytes
-      : null;
+  let resolvedFilePath: string | null = null;
+  let resolvedFileSizeBytes: number | null = null;
 
   if (cleanData.uploadProofToken) {
     const proof = verifyFileUploadProof(cleanData.uploadProofToken);
@@ -698,7 +409,7 @@ export async function createBurnNoteAction(data: {
         error: 'Термін дії підпису завантаження файлу вичерпано або він недійсний. Спробуйте ще раз.',
       };
     }
-    if (proof.userId && proof.userId !== effectiveUserId) {
+    if (!effectiveUserId || (proof.userId && proof.userId !== effectiveUserId)) {
       return {
         success: false,
         error: 'Невідповідність власника завантаженого файлу.',
@@ -710,10 +421,44 @@ export async function createBurnNoteAction(data: {
     if (cleanData.preAllocatedNoteId && cleanData.preAllocatedNoteId !== proof.noteId) {
       return { success: false, error: 'Невідповідність ідентифікатора нотатки для файлу.' };
     }
+
+    // Single-use claim on uploadProofToken (prevents replaying one upload proof across multiple notes)
+    const claimed = await claimOnceDistributed(`upload_proof:${proof.noteId}`, 15 * 60);
+    if (!claimed) {
+      return {
+        success: false,
+        error: 'Цей токен завантаження файлу вже використано.',
+      };
+    }
+
+    // Verify the blob ACTUALLY exists in Supabase Storage and its REAL byte size obeys the user's plan limit!
+    if (isSupabaseConfigured()) {
+      const blobCheck = await verifyUploadedStorageBlob(proof.filePath);
+      if (!blobCheck.exists) {
+        return {
+          success: false,
+          error: 'Зашифрований файл не знайдено у сховищі. Спробуйте завантажити ще раз.',
+        };
+      }
+      const maxAllowedBlobBytes = planLimits.maxFileSizeBytes + 64;
+      if (blobCheck.actualSizeBytes > maxAllowedBlobBytes) {
+        // Attacker lied about fileSizeBytes to bypass PRO 50 MB limit -> delete blob immediately & auto-ban!
+        await deleteStorageFile(proof.filePath);
+        await recordThreatStrikeDistributed(ip, 'STORAGE_ABUSE', true);
+        return {
+          success: false,
+          blocked: true,
+          error: 'Фактичний розмір завантаженого файлу перевищує ліміт тарифу. Файл видалено системою безпеки.',
+        };
+      }
+      resolvedFileSizeBytes = blobCheck.actualSizeBytes || proof.fileSizeBytes;
+    } else {
+      resolvedFileSizeBytes = proof.fileSizeBytes;
+    }
+
     resolvedNoteId = proof.noteId;
     resolvedFilePath = proof.filePath;
-    resolvedFileSizeBytes = proof.fileSizeBytes;
-  } else if (resolvedFilePath) {
+  } else if (cleanData.filePath) {
     // Reject ANY filePath supplied without a valid server-signed uploadProofToken
     return {
       success: false,
@@ -724,11 +469,34 @@ export async function createBurnNoteAction(data: {
   const noteId = resolvedNoteId;
   const effectiveViews = resolvedMaxViews;
   const effectiveHours = cleanData.expiresInHours;
-  const expiresAt = new Date(Date.now() + effectiveHours * 60 * 60 * 1000).toISOString();
+  const nowMs = Date.now();
+  const maxAllowedExpiresMs = nowMs + planLimits.maxTtlHours * 60 * 60 * 1000;
+  const targetExpiresMs = Math.min(maxAllowedExpiresMs, nowMs + effectiveHours * 60 * 60 * 1000);
+  const expiresAt = new Date(targetExpiresMs).toISOString();
 
-  // 1. Try writing to Supabase
+  // 6. Write to Supabase (with Global Active Notes Cap protection)
   if (isSupabaseConfigured()) {
     try {
+      const maxActiveNotes = getMaxActiveNotesCap();
+      const { count: currentActiveNotes } = await supabaseAdmin
+        .from('notes')
+        .select('id', { count: 'exact', head: true });
+
+      if (typeof currentActiveNotes === 'number' && currentActiveNotes >= maxActiveNotes) {
+        // Emergency purge of expired notes before rejecting
+        await cleanupExpiredNotesAndFiles();
+        const { count: afterPurgeCount } = await supabaseAdmin
+          .from('notes')
+          .select('id', { count: 'exact', head: true });
+        if (typeof afterPurgeCount === 'number' && afterPurgeCount >= maxActiveNotes) {
+          if (resolvedFilePath) await deleteStorageFile(resolvedFilePath);
+          return {
+            success: false,
+            error: 'Сховище тимчасово перевантажене. Спробуйте через кілька хвилин.',
+          };
+        }
+      }
+
       const insertPayload: Record<string, any> = {
         id: noteId,
         ciphertext: cleanData.ciphertext,
@@ -751,35 +519,42 @@ export async function createBurnNoteAction(data: {
       }
 
       if (!error) {
-        try {
-          await supabaseAdmin.from('security_logs').insert({
+        supabaseAdmin
+          .from('security_logs')
+          .insert({
             ip_address: ip,
             action: 'NOTE_CREATED',
             details: `Створено зашифровану нотатку [${activeTier} TIER]. Ліміт: ${effectiveViews} перегляд(ів), термін: ${effectiveHours} год.`,
-          });
-        } catch {}
+          })
+          .then(() => {}, () => {});
         return { success: true, noteId };
       }
 
-      // Check if error is DNS / network failure
-      if (isNetworkOrDnsError(error)) {
-        console.warn(
-          `[BurnNote Notice] Supabase domain is unreachable (${process.env.NEXT_PUBLIC_SUPABASE_URL}). Using local in-memory fallback.`
-        );
-      } else {
-        return { success: false, error: 'Помилка збереження в Supabase: ' + error.message };
+      if (resolvedFilePath) {
+        await deleteStorageFile(resolvedFilePath);
+      }
+
+      if (!isNetworkOrDnsError(error)) {
+        return { success: false, error: 'Не вдалося зберегти нотатку. Перевірте параметри та спробуйте ще раз.' };
+      }
+      if (process.env.NODE_ENV === 'production') {
+        return { success: false, error: 'Сервіс тимчасово недоступний. Спробуйте через хвилину.' };
       }
     } catch (err: any) {
-      if (!isNetworkOrDnsError(err)) {
-        return { success: false, error: 'Помилка підключення до бази: ' + err.message };
+      if (resolvedFilePath) {
+        await deleteStorageFile(resolvedFilePath);
       }
-      console.warn(
-        `[BurnNote Notice] Supabase connection failed (${process.env.NEXT_PUBLIC_SUPABASE_URL}). Using local in-memory fallback.`
-      );
+      if (!isNetworkOrDnsError(err) || process.env.NODE_ENV === 'production') {
+        return { success: false, error: 'Тимчасова помилка сервера при збереженні нотатки.' };
+      }
     }
   }
 
-  // 2. Fallback to In-Memory store (ensures development & demo testing works seamlessly)
+  // 7. Development-only bounded in-memory fallback (never used in production when Supabase is configured)
+  if (globalInMemoryNotes.size >= MAX_INMEM_NOTES) {
+    const oldestKey = globalInMemoryNotes.keys().next().value;
+    if (oldestKey) globalInMemoryNotes.delete(oldestKey);
+  }
   globalInMemoryNotes.set(noteId, {
     id: noteId,
     ciphertext: cleanData.ciphertext,
@@ -787,23 +562,21 @@ export async function createBurnNoteAction(data: {
     viewsCount: 0,
     expiresAt: expiresAt,
     passwordHash: cleanData.passwordHash || null,
-    filePath: cleanData.filePath || null,
+    filePath: resolvedFilePath,
     createdAt: new Date().toISOString(),
   });
 
-  globalInMemoryLogs.unshift({
-    id: Date.now(),
+  pushInMemoryLog({
     ip_address: ip,
     action: 'NOTE_CREATED',
     details: `Створено зашифровану нотатку [${isPro ? 'PRO TIER' : 'FREE TIER'}] (Локальний буфер). Ліміт: ${effectiveViews} перегляд(ів).`,
-    created_at: new Date().toISOString(),
   });
 
-  return { 
-    success: true, 
-    noteId, 
+  return {
+    success: true,
+    noteId,
     isDemoMode: true,
-    notice: 'Нотатку збережено в пам’яті сервера (Supabase домен недоступний або не налаштований у DNS).' 
+    notice: 'Нотатку збережено в пам’яті сервера (локальний режим розробки).',
   };
 }
 
@@ -818,23 +591,18 @@ export async function getNoteMetadataAction(noteId: string) {
   }
 
   const ip = getClientIp();
-  if (await isIpBlocked(ip)) {
+  if (await isIpBlockedDistributed(ip)) {
     return { exists: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки.' };
   }
 
-  // Enforce Consume IP Rate Limit on metadata probing to block automated scraping/enumeration
-  let metadataAllowed = true;
-  if (consumeIpRatelimit && isRedisHealthy()) {
-    const rlRes = await withRedisTimeout(() => consumeIpRatelimit!.limit(`meta:${ip}`));
-    metadataAllowed = rlRes ? rlRes.success : checkFallbackRateLimit(`meta:${ip}`, 30);
-  } else {
-    metadataAllowed = checkFallbackRateLimit(`meta:${ip}`, 30);
-  }
+  // Distributed rate limit on metadata probing to block automated scraping/enumeration (30/min per IP)
+  const metadataAllowed = await checkDistributedRateLimit('meta:ip', ip, 30, 60);
   if (!metadataAllowed) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     return { exists: false, error: 'Забагато запитів. Зачекайте 1 хвилину.' };
   }
 
-  // 1. Check in-memory store first
+  // 1. Check in-memory store first (dev fallback)
   const inMem = globalInMemoryNotes.get(noteId);
   if (inMem) {
     if (new Date(inMem.expiresAt) < new Date()) {
@@ -883,6 +651,9 @@ export async function getNoteMetadataAction(noteId: string) {
 
     if (note.views_count >= note.max_views) {
       await supabaseAdmin.from('notes').delete().eq('id', noteId);
+      if (isValidStorageFilePath(note.file_path)) {
+        await deleteStorageFile(note.file_path);
+      }
       return { exists: false, error: 'Нотатку вже переглянуто та знищено.' };
     }
 
@@ -897,14 +668,14 @@ export async function getNoteMetadataAction(noteId: string) {
     };
   } catch (err: any) {
     if (isNetworkOrDnsError(err)) {
-      return { exists: false, error: 'Неможливо зв’язатися з Supabase сервером (DNS / Network Error).' };
+      return { exists: false, error: 'Тимчасова помилка мережі при перевірці нотатки.' };
     }
-    return { exists: false, error: err.message || 'Помилка перевірки нотатки.' };
+    return { exists: false, error: 'Помилка перевірки нотатки.' };
   }
 }
 
 /**
- * Consume note: atomic read & destroy with Anti-Bruteforce Defense
+ * Consume note: atomic read & destroy with Distributed Anti-Bruteforce Defense
  */
 export async function consumeNoteAction(
   noteId: string,
@@ -918,8 +689,8 @@ export async function consumeNoteAction(
 
   const ip = getClientIp();
 
-  // 1B. Abuse Prevention: Check Admin IP Blocklist
-  if (await isIpBlocked(ip)) {
+  // 1B. Abuse Prevention: Check Distributed IP Blocklist
+  if (await isIpBlockedDistributed(ip)) {
     return {
       success: false,
       locked: true,
@@ -927,31 +698,15 @@ export async function consumeNoteAction(
     };
   }
 
-  // 1C. Upstash Consume Rate Limits (20 req/min per IP + 10 req/min serial probe per noteId:ip)
-  let consumeIpAllowed = true;
-  let consumeNoteAllowed = true;
-  if (consumeIpRatelimit && consumeNoteProbeRatelimit && isRedisHealthy()) {
-    const rlRes = await withRedisTimeout(() =>
-      Promise.all([
-        consumeIpRatelimit!.limit(ip),
-        consumeNoteProbeRatelimit!.limit(`${noteId}:${ip}`),
-      ])
-    );
-    if (rlRes) {
-      consumeIpAllowed = rlRes[0].success;
-      consumeNoteAllowed = rlRes[1].success;
-    } else {
-      consumeIpAllowed = checkFallbackRateLimit(`consume:ip:${ip}`, 20);
-      consumeNoteAllowed = checkFallbackRateLimit(`consume:note:${noteId}:${ip}`, 10);
-    }
-  } else {
-    consumeIpAllowed = checkFallbackRateLimit(`consume:ip:${ip}`, 20);
-    consumeNoteAllowed = checkFallbackRateLimit(`consume:note:${noteId}:${ip}`, 10);
-  }
+  // 1C. Distributed Consume Rate Limits (20 req/min per IP + 10 req/min serial probe per noteId:ip)
+  const [consumeIpAllowed, consumeNoteAllowed] = await Promise.all([
+    checkDistributedRateLimit('consume:ip', ip, 20, 60),
+    checkDistributedRateLimit('consume:note', `${noteId}:${ip}`, 10, 60),
+  ]);
 
   if (!consumeIpAllowed || !consumeNoteAllowed) {
-    await recordAutonomousThreatStrike(ip, 'RATE_LIMIT');
-    if (isSupabaseConfigured()) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`rl:consume:${ip}`, 60_000)) {
       supabaseAdmin
         .from('security_logs')
         .insert({
@@ -970,8 +725,8 @@ export async function consumeNoteAction(
     };
   }
 
-  // 2. Strict Anti-Bruteforce Rate-Limiter Check (Max 3 failed attempts)
-  const bruteCheck = await checkAntiBruteforce(noteId, ip);
+  // 2. Strict Distributed Anti-Bruteforce Check (Max 3 failed attempts / 15 min)
+  const bruteCheck = await checkAntiBruteforceDistributed(noteId, ip);
   if (bruteCheck.locked) {
     return {
       success: false,
@@ -980,24 +735,22 @@ export async function consumeNoteAction(
     };
   }
 
-  // 3. Check in-memory store
+  // 3. Check in-memory store (dev fallback)
   const inMem = globalInMemoryNotes.get(noteId);
   if (inMem) {
     if (inMem.passwordHash && !safeTimingCompare(inMem.passwordHash, passwordHashAttempt)) {
-      const bruteResult = await recordFailedBruteforceAttempt(noteId, ip);
+      const bruteResult = await recordFailedBruteforceDistributed(noteId, ip);
 
-      globalInMemoryLogs.unshift({
-        id: Date.now(),
+      pushInMemoryLog({
         ip_address: ip,
         action: bruteResult.locked ? 'BRUTEFORCE_LOCKOUT' : 'BRUTEFORCE_ATTEMPT',
         details: bruteResult.locked
           ? `IP ${ip} заблоковано на 15 хв після 3 помилок введення пароля.`
           : `Невірний пароль до захищеної нотатки. Залишилося спроб: ${bruteResult.remainingAttempts}.`,
-        created_at: new Date().toISOString(),
       });
 
       if (bruteResult.locked) {
-        await recordAutonomousThreatStrike(ip, 'BRUTEFORCE_LOCKOUT');
+        await recordThreatStrikeDistributed(ip, 'BRUTEFORCE_LOCKOUT');
         return {
           success: false,
           locked: true,
@@ -1023,30 +776,24 @@ export async function consumeNoteAction(
       return { success: false, message: 'Нотатку вже переглянуто та знищено.' };
     }
 
-    // Atomically claim single-view consumption by deleting from map SYNCHRONOUSLY before any async calls
-    // This strictly eliminates race conditions and double-read concurrency attacks (CWE-362)
     if (inMem.maxViews <= 1 || inMem.viewsCount + 1 >= inMem.maxViews) {
       globalInMemoryNotes.delete(noteId);
     } else {
       inMem.viewsCount += 1;
     }
 
-    // Password verified: clear any recorded bruteforce failures asynchronously
-    clearBruteforceLock(noteId, ip).catch(() => {});
+    clearBruteforceLockDistributed(noteId, ip).catch(() => {});
 
-    globalInMemoryLogs.unshift({
-      id: Date.now(),
+    pushInMemoryLog({
       ip_address: ip,
       action: 'NOTE_CONSUMED',
       details: `Зашифрована нотатка успішно прочитана та безповоротно знищена з пам’яті.`,
-      created_at: new Date().toISOString(),
     });
 
     return {
       success: true,
       ciphertext: inMem.ciphertext,
       filePath: inMem.filePath,
-      passwordHash: inMem.passwordHash,
     };
   }
 
@@ -1064,19 +811,23 @@ export async function consumeNoteAction(
 
     if (preCheck && preCheck.password_hash) {
       if (!passwordHashAttempt || !safeTimingCompare(preCheck.password_hash, passwordHashAttempt)) {
-        const bruteResult = await recordFailedBruteforceAttempt(noteId, ip);
+        const bruteResult = await recordFailedBruteforceDistributed(noteId, ip);
 
-        try {
-          await supabaseAdmin.from('security_logs').insert({
-            ip_address: ip,
-            action: bruteResult.locked ? 'BRUTEFORCE_LOCKOUT' : 'BRUTEFORCE_ATTEMPT',
-            details: bruteResult.locked
-              ? `IP ${ip} заблоковано на 15 хв для нотатки [${noteId.slice(0, 8)}...] після 3 помилок введення пароля.`
-              : `Невірний пароль для нотатки [${noteId.slice(0, 8)}...]. Залишилося спроб: ${bruteResult.remainingAttempts}.`,
-          });
-        } catch {}
+        if (shouldLogSecurityEvent(`brute:${noteId}:${ip}:${bruteResult.remainingAttempts}`, 5_000)) {
+          supabaseAdmin
+            .from('security_logs')
+            .insert({
+              ip_address: ip,
+              action: bruteResult.locked ? 'BRUTEFORCE_LOCKOUT' : 'BRUTEFORCE_ATTEMPT',
+              details: bruteResult.locked
+                ? `IP ${ip} заблоковано на 15 хв для нотатки [${noteId.slice(0, 8)}...] після 3 помилок введення пароля.`
+                : `Невірний пароль для нотатки [${noteId.slice(0, 8)}...]. Залишилося спроб: ${bruteResult.remainingAttempts}.`,
+            })
+            .then(() => {}, () => {});
+        }
 
         if (bruteResult.locked) {
+          await recordThreatStrikeDistributed(ip, 'BRUTEFORCE_LOCKOUT');
           return {
             success: false,
             locked: true,
@@ -1094,7 +845,7 @@ export async function consumeNoteAction(
     }
 
     // Password verified: clear any recorded bruteforce failures
-    await clearBruteforceLock(noteId, ip);
+    await clearBruteforceLockDistributed(noteId, ip);
 
     // Call atomic FOR UPDATE RPC: consume_note(target_id TEXT)
     const { data, error } = await supabaseAdmin.rpc('consume_note', {
@@ -1136,7 +887,6 @@ export async function consumeNoteAction(
         success: true,
         ciphertext: note.ciphertext,
         filePath: note.file_path,
-        passwordHash: note.password_hash,
         status: willBurn ? 'BURNED' : 'READ',
         isFinalView: willBurn,
         fileDownloadToken,
@@ -1146,13 +896,12 @@ export async function consumeNoteAction(
 
     const result = data[0];
 
-    // New atomic RPC format (migration_stage2/stage5): out_status / out_ciphertext / out_file_path
+    // Atomic RPC format (migration_stage2/stage5): out_status / out_ciphertext / out_file_path
     if ('out_status' in result) {
       if (result.out_status === 'NOT_FOUND') {
         return { success: false, message: 'Нотатку не знайдено або вже знищено.' };
       }
       if (result.out_status === 'EXPIRED') {
-        // Immediately delete expired blob from private bucket `burnnote-files`
         if (isValidStorageFilePath(result.out_file_path)) {
           await deleteStorageFile(result.out_file_path);
         }
@@ -1168,7 +917,6 @@ export async function consumeNoteAction(
         success: true,
         ciphertext: result.out_ciphertext,
         filePath: result.out_file_path,
-        passwordHash: result.out_password_hash,
         status: result.out_status as 'BURNED' | 'READ',
         isFinalView,
         fileDownloadToken,
@@ -1185,10 +933,9 @@ export async function consumeNoteAction(
       success: true,
       ciphertext: result.ciphertext,
       filePath: result.file_path,
-      passwordHash: result.password_hash,
     };
-  } catch (err: any) {
-    return { success: false, message: 'Помилка читання нотатки: ' + err.message };
+  } catch {
+    return { success: false, message: 'Помилка читання нотатки. Спробуйте ще раз.' };
   }
 }
 
@@ -1362,16 +1109,7 @@ export async function adminBlockIpAction(targetIp: string): Promise<{ success: b
     return { success: false, error: 'Невалідна IP-адреса.' };
   }
 
-  inMemoryBlockedIps.add(cleanIp);
-  if (redisClient) {
-    try {
-      await Promise.all([
-        redisClient.set(`burnnote:blocked_ip:${cleanIp}`, '1', { ex: 24 * 60 * 60 }),
-        redisClient.sadd('burnnote:blocked_ips_set', cleanIp),
-      ]);
-    } catch {}
-  }
-
+  await blockIpDistributed(cleanIp, 'ADMIN_MANUAL_BLOCK', 24 * 60 * 60);
   await recordAdminAuditLog(adminSession, 'ADMIN_BLOCK_IP', cleanIp);
   return { success: true };
 }
@@ -1385,16 +1123,7 @@ export async function adminUnblockIpAction(targetIp: string): Promise<{ success:
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
   const cleanIp = (targetIp || '').trim();
-  inMemoryBlockedIps.delete(cleanIp);
-  if (redisClient) {
-    try {
-      await Promise.all([
-        redisClient.del(`burnnote:blocked_ip:${cleanIp}`),
-        redisClient.srem('burnnote:blocked_ips_set', cleanIp),
-      ]);
-    } catch {}
-  }
-
+  await unblockIpDistributed(cleanIp);
   await recordAdminAuditLog(adminSession, 'ADMIN_UNBLOCK_IP', cleanIp);
   return { success: true };
 }
@@ -1543,23 +1272,25 @@ export interface AdminTelemetry {
  */
 export async function logUnauthorizedAdminAttemptAction() {
   const ip = getClientIp();
+  // Deduplicate unauthorized /security probe logs per IP (1 per 60s) to prevent security_logs flooding
+  if (!shouldLogSecurityEvent(`unauth_admin:${ip}`, 60_000)) {
+    return { success: true };
+  }
   try {
     if (isSupabaseConfigured()) {
       await supabaseAdmin.from('security_logs').insert({
         ip_address: ip,
         action: 'UNAUTHORIZED_ADMIN_ATTEMPT',
-        details: 'Спроба несанкціонованого доступу до панелі /security без валідного ADMIN_SECRET_KEY.',
+        details: 'Спроба несанкціонованого доступу до панелі /security без валідного доступу адміністратора.',
       });
       return { success: true };
     }
   } catch {}
 
-  globalInMemoryLogs.unshift({
-    id: Date.now(),
+  pushInMemoryLog({
     ip_address: ip,
     action: 'UNAUTHORIZED_ADMIN_ATTEMPT',
     details: 'Спроба несанкціонованого входу до /security (Буфер).',
-    created_at: new Date().toISOString(),
   });
   return { success: true };
 }
@@ -1589,18 +1320,7 @@ export async function getAdminTelemetryAction(): Promise<{
   let totalEvents = 0;
 
   // 1. Check Redis Ping (fast-fail 800ms)
-  if (redisClient) {
-    const rStart = performance.now();
-    const pong = await withRedisTimeout(() => redisClient!.ping(), 800);
-    if (pong) {
-      const rLatency = Math.round(performance.now() - rStart);
-      redisHealth = { status: 'ONLINE', latencyMs: rLatency };
-    } else {
-      redisHealth = { status: 'FALLBACK', latencyMs: 0 };
-    }
-  } else if (ratelimit) {
-    redisHealth = { status: 'ARMORED', latencyMs: 1 };
-  }
+  redisHealth = await getRedisHealthStatus();
 
   // 2. Check Supabase Health & Fetch Metrics
   if (isSupabaseConfigured()) {
@@ -1741,16 +1461,7 @@ export async function getAdminTelemetryAction(): Promise<{
   let topAbuseIps: Array<{ ip: string; hits: number }> = [];
   let recentAuditLogs: AdminAuditLogEntry[] = [...inMemoryAdminAuditLogs].slice(0, 20);
   let recentInvoices: AdminInvoiceInfo[] = [];
-  const blockedIpsSet = new Set<string>(inMemoryBlockedIps);
-
-  if (isRedisHealthy()) {
-    const redisBlocked = await withRedisTimeout(() => redisClient!.smembers('burnnote:blocked_ips_set'));
-    if (Array.isArray(redisBlocked)) {
-      redisBlocked.forEach((ipItem) => {
-        if (typeof ipItem === 'string' && ipItem) blockedIpsSet.add(ipItem);
-      });
-    }
-  }
+  const blockedIpsList = await listBlockedIpsDistributed();
 
   if (isSupabaseConfigured()) {
     try {
@@ -1827,7 +1538,7 @@ export async function getAdminTelemetryAction(): Promise<{
     environment: process.env.NODE_ENV || 'production',
   };
 
-  const defenseShield = await getDefenseShieldState();
+  const defenseShield = await getDefenseShieldStateDistributed();
 
   return {
     success: true,
@@ -1841,7 +1552,7 @@ export async function getAdminTelemetryAction(): Promise<{
       adminBreaches,
       totalEvents,
       totalFileBytes,
-      blockedIps: Array.from(blockedIpsSet),
+      blockedIps: blockedIpsList,
       topAbuseIps,
       recentAuditLogs,
       recentInvoices,
@@ -1993,18 +1704,12 @@ export async function claimDailyCreditsAction(): Promise<{
     return { success: true, credits: 999999, message: 'Платний тариф має безлімітні кредити.' };
   }
 
-  const claimKey = `burnnote:daily_credits:${authUser.id}`;
-  if (redisClient) {
-    try {
-      const alreadyClaimed = await redisClient.get(claimKey);
-      if (alreadyClaimed) {
-        return {
-          success: false,
-          message: 'Ви вже отримували щоденні кредити сьогодні. Повертайтеся завтра!',
-        };
-      }
-      await redisClient.set(claimKey, '1', { ex: 24 * 60 * 60 });
-    } catch {}
+  const claimed = await claimOnceDistributed(`daily_credits:${authUser.id}`, 24 * 60 * 60);
+  if (!claimed) {
+    return {
+      success: false,
+      message: 'Ви вже отримували щоденні кредити сьогодні. Повертайтеся завтра!',
+    };
   }
 
   return { success: true, credits: 75, message: 'Вам нараховано +25 Burn-кредитів!' };
@@ -2039,14 +1744,17 @@ export async function createSignedFileUploadUrlAction(input: {
 }> {
   const ip = getClientIp();
 
-  // 1. IP Blocklist check
-  if (await isIpBlocked(ip)) {
+  // 1. Distributed IP Blocklist check
+  if (await isIpBlockedDistributed(ip)) {
     return {
       success: false,
       status: 403,
       error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403 Blocked).',
     };
   }
+
+  // Opportunistic throttled cleanup (every 10m globally)
+  maybeTriggerBackgroundCleanup().catch(() => {});
 
   // 2. Validate size payload
   const parsed = fileUploadUrlSchema.safeParse({ fileSizeBytes: input.fileSizeBytes });
@@ -2112,26 +1820,24 @@ export async function createSignedFileUploadUrlAction(input: {
     };
   }
 
-  // 5. Tiered Upstash Rate Limit
+  // 5. Strict Distributed Upload Rate Limit (prevents orphan storage bombs)
+  //    PRO: 5/min & 25/hour | ENTERPRISE: 10/min & 60/hour
   const rlIdentifier = `upload:${effectiveUserId || ip}`;
-  const activeLimiter =
-    activeTier === 'ENTERPRISE' ? createEnterpriseRatelimit : createProRatelimit;
-  const fallbackLimit = activeTier === 'ENTERPRISE' ? 180 : 60;
+  const perMinUploadLimit = activeTier === 'ENTERPRISE' ? 10 : 5;
+  const perHourUploadLimit = activeTier === 'ENTERPRISE' ? 60 : 25;
 
-  let isAllowed = true;
-  if (activeLimiter && isRedisHealthy()) {
-    const rlRes = await withRedisTimeout(() => activeLimiter.limit(rlIdentifier));
-    isAllowed = rlRes ? rlRes.success : checkFallbackRateLimit(rlIdentifier, fallbackLimit);
-  } else {
-    isAllowed = checkFallbackRateLimit(rlIdentifier, fallbackLimit);
-  }
+  const [minOk, hourOk] = await Promise.all([
+    checkDistributedRateLimit(`upload:${activeTier}:min`, rlIdentifier, perMinUploadLimit, 60),
+    checkDistributedRateLimit(`upload:${activeTier}:hour`, rlIdentifier, perHourUploadLimit, 3600),
+  ]);
 
-  if (!isAllowed) {
+  if (!minOk || !hourOk) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     return {
       success: false,
       status: 429,
       rateLimited: true,
-      error: 'Забагато запитів на завантаження файлів. Зачекайте 1 хвилину (429).',
+      error: 'Забагато запитів на завантаження файлів. Зачекайте перед повторною спробою (429).',
     };
   }
 
@@ -2141,6 +1847,21 @@ export async function createSignedFileUploadUrlAction(input: {
       status: 503,
       error: 'Supabase Storage не налаштовано на сервері.',
     };
+  }
+
+  // 5B. Global Storage Quota Guard (protects bucket from ever filling up)
+  const maxTotalStorageBytes = getMaxTotalStorageBytes();
+  let activeStorageBytes = await getActiveStorageUsageBytes();
+  if (activeStorageBytes + fileSizeBytes > maxTotalStorageBytes) {
+    await cleanupExpiredNotesAndFiles();
+    activeStorageBytes = await getActiveStorageUsageBytes();
+    if (activeStorageBytes + fileSizeBytes > maxTotalStorageBytes) {
+      return {
+        success: false,
+        status: 507,
+        error: 'Сховище файлів тимчасово заповнене. Спробуйте через кілька хвилин.',
+      };
+    }
   }
 
   // 6. Allocate strict storage path: notes/<noteId>/<randomId>.bin
@@ -2195,18 +1916,12 @@ export async function getSignedFileDownloadUrlAction(
 }> {
   const ip = getClientIp();
 
-  if (await isIpBlocked(ip)) {
+  if (await isIpBlockedDistributed(ip)) {
     return { success: false, status: 403, error: 'IP заблоковано системою безпеки (403).' };
   }
 
-  // Enforce Consume IP rate limit (20/min)
-  let allowed = true;
-  if (consumeIpRatelimit && isRedisHealthy()) {
-    const rlRes = await withRedisTimeout(() => consumeIpRatelimit!.limit(`file_dl:${ip}`));
-    allowed = rlRes ? rlRes.success : checkFallbackRateLimit(`file_dl:${ip}`, 20);
-  } else {
-    allowed = checkFallbackRateLimit(`file_dl:${ip}`, 20);
-  }
+  // Enforce Distributed Consume IP rate limit (20/min)
+  const allowed = await checkDistributedRateLimit('file:dl', ip, 20, 60);
   if (!allowed) {
     return { success: false, status: 429, error: 'Забагато запитів на завантаження файлу (429).' };
   }
@@ -2252,6 +1967,15 @@ export async function getSignedFileDownloadUrlAction(
 export async function burnStorageFileAction(
   accessToken: string
 ): Promise<{ success: boolean; deleted?: boolean; error?: string }> {
+  const ip = getClientIp();
+  if (await isIpBlockedDistributed(ip)) {
+    return { success: false, error: 'Доступ обмежено системою безпеки.' };
+  }
+  const allowed = await checkDistributedRateLimit('file:burn', ip, 30, 60);
+  if (!allowed) {
+    return { success: false, error: 'Забагато запитів (429).' };
+  }
+
   const verified = verifyFileAccessToken(accessToken);
   if (!verified) {
     return { success: false, error: 'Недійсний токен знищення файлу.' };
@@ -2266,7 +1990,7 @@ export async function burnStorageFileAction(
     supabaseAdmin
       .from('security_logs')
       .insert({
-        ip_address: getClientIp(),
+        ip_address: ip,
         action: 'STORAGE_FILE_BURNED',
         details: `Зашифрований файл остаточно видалено з bucket ${STORAGE_BUCKET}.`,
       })
@@ -2387,23 +2111,8 @@ export async function adminSetDefenseShieldModeAction(
     return { success: false, error: 'Невалідний режим захисного щита.' };
   }
 
-  inMemoryShieldMode = mode;
-  if (mode === 'FORCE_OFF') {
-    inMemoryAutoShieldUntil = 0;
-  }
-
-  if (redisClient) {
-    try {
-      await redisClient.set('burnnote:shield:mode', mode);
-      if (mode === 'FORCE_OFF') {
-        await redisClient.del('burnnote:shield:auto_until');
-        await redisClient.del('burnnote:shield:global_spikes');
-      }
-    } catch {}
-  }
-
+  const shield = await setDefenseShieldModeDistributed(mode);
   await recordAdminAuditLog(adminSession, `ADMIN_SHIELD_MODE_${mode}`, mode);
-  const shield = await getDefenseShieldState();
   return { success: true, shield };
 }
 

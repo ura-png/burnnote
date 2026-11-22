@@ -6,6 +6,8 @@ import {
   isSupabaseUserAdmin,
 } from '@/lib/supabase-server';
 import { checkAuthRateLimit } from '@/lib/auth-server';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { isIpBlockedDistributed, recordThreatStrikeDistributed, shouldLogSecurityEvent } from '@/lib/rate-limit-server';
 import { resolveEffectiveSubscriptionFromDb, planSlugToPlanType } from '@/lib/billing-server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { UserSession } from '@/lib/auth-and-subscription';
@@ -23,13 +25,7 @@ const loginSchema = z.object({
 });
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
-    req.headers.get('cf-connecting-ip')?.trim() ||
-    req.headers.get('x-real-ip')?.trim() ||
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    '127.0.0.1'
-  );
+  return extractClientIpFromHeaders(req.headers);
 }
 
 export async function POST(req: NextRequest) {
@@ -72,10 +68,18 @@ export async function POST(req: NextRequest) {
   const { email, password } = parsed.data;
   const clientIp = extractClientIp(req);
 
-  // 1. Upstash Rate Limit (anti-bruteforce: 10 req / 15 min per IP + per email hash)
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
+
+  // 1. Distributed Rate Limit (anti-bruteforce: 10 req / 15 min per IP + per email hash)
   const allowed = await checkAuthRateLimit('login', clientIp, email);
   if (!allowed) {
-    if (isSupabaseConfigured()) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`auth:login:rl:${clientIp}`, 60_000)) {
       supabaseAdmin
         .from('security_logs')
         .insert({

@@ -1,5 +1,17 @@
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { STORAGE_BUCKET, isValidStorageFilePath } from '@/lib/crypto-server';
+import { claimOnceDistributed } from '@/lib/rate-limit-server';
+
+// Default hard cap for total active storage in `burnnote-files` (750 MB protects Supabase Free 1 GB tier)
+const DEFAULT_MAX_STORAGE_BYTES = 750 * 1024 * 1024;
+
+export function getMaxTotalStorageBytes(): number {
+  const configured = Number(process.env.MAX_TOTAL_STORAGE_BYTES || '');
+  if (Number.isFinite(configured) && configured >= 50 * 1024 * 1024) {
+    return Math.floor(configured);
+  }
+  return DEFAULT_MAX_STORAGE_BYTES;
+}
 
 /**
  * Delete a single encrypted blob from private bucket `burnnote-files`.
@@ -39,6 +51,63 @@ export async function deleteStorageFilesBatch(filePaths: string[]): Promise<numb
   return deleted;
 }
 
+/**
+ * Verify that an encrypted blob actually exists in `burnnote-files` and return its real stored byte size.
+ * Closes the signed-URL size-bypass attack where a client claims 100 bytes to get a URL, then uploads 250 MB.
+ */
+export async function verifyUploadedStorageBlob(
+  filePath: string
+): Promise<{ exists: boolean; actualSizeBytes: number }> {
+  if (!isSupabaseConfigured() || !isValidStorageFilePath(filePath)) {
+    return { exists: false, actualSizeBytes: 0 };
+  }
+
+  try {
+    const lastSlash = filePath.lastIndexOf('/');
+    const folder = filePath.slice(0, lastSlash);
+    const fileName = filePath.slice(lastSlash + 1);
+
+    const { data, error } = await supabaseAdmin.storage
+      .from(STORAGE_BUCKET)
+      .list(folder, { limit: 20, search: fileName });
+
+    if (error || !Array.isArray(data)) {
+      return { exists: false, actualSizeBytes: 0 };
+    }
+
+    const match = data.find((item) => item.name === fileName);
+    if (!match) {
+      return { exists: false, actualSizeBytes: 0 };
+    }
+
+    const rawSize = Number((match.metadata as any)?.size ?? 0);
+    return {
+      exists: true,
+      actualSizeBytes: Number.isFinite(rawSize) && rawSize > 0 ? rawSize : 0,
+    };
+  } catch {
+    return { exists: false, actualSizeBytes: 0 };
+  }
+}
+
+/**
+ * Compute approximate active file storage bytes across all active notes in `public.notes`.
+ */
+export async function getActiveStorageUsageBytes(): Promise<number> {
+  if (!isSupabaseConfigured()) return 0;
+  try {
+    const { data } = await supabaseAdmin
+      .from('notes')
+      .select('file_size_bytes')
+      .not('file_size_bytes', 'is', null)
+      .limit(2000);
+    if (!Array.isArray(data)) return 0;
+    return data.reduce((sum: number, row: any) => sum + (Number(row.file_size_bytes) || 0), 0);
+  } catch {
+    return 0;
+  }
+}
+
 export interface CleanupResult {
   purgedNotes: number;
   deletedExpiredFiles: number;
@@ -47,8 +116,8 @@ export interface CleanupResult {
 
 /**
  * Purge all expired notes (`expires_at <= NOW()`) and delete their encrypted blobs
- * from `burnnote-files`, plus remove orphaned blobs whose notes have already been burned
- * and are older than the 5-minute in-flight download grace window.
+ * from `burnnote-files`, remove orphaned blobs whose notes have already been burned
+ * (older than the 5-minute in-flight upload/download grace window), and prune stale security rows.
  */
 export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
   if (!isSupabaseConfigured()) {
@@ -58,7 +127,7 @@ export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
   let purgedNotes = 0;
   const expiredFilePaths: string[] = [];
 
-  // 1. Atomically purge expired rows via purge_expired_notes() RPC (or fallback query)
+  // 1. Atomically purge expired rows via purge_expired_notes() RPC (or paginated fallback query)
   try {
     const { data: rpcRows, error: rpcErr } = await supabaseAdmin.rpc('purge_expired_notes');
     if (!rpcErr && Array.isArray(rpcRows)) {
@@ -69,38 +138,44 @@ export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
         }
       }
     } else {
-      // Fallback if migration_stage5_storage.sql RPC isn't applied yet
       const nowIso = new Date().toISOString();
-      const { data: expired } = await supabaseAdmin
-        .from('notes')
-        .select('id, file_path')
-        .lte('expires_at', nowIso)
-        .limit(500);
+      for (let page = 0; page < 5; page++) {
+        const { data: expired } = await supabaseAdmin
+          .from('notes')
+          .select('id, file_path')
+          .lte('expires_at', nowIso)
+          .limit(500);
 
-      if (expired && expired.length > 0) {
+        if (!expired || expired.length === 0) break;
         const ids = expired.map((n: any) => n.id);
         await supabaseAdmin.from('notes').delete().in('id', ids);
-        purgedNotes = ids.length;
+        purgedNotes += ids.length;
         for (const n of expired as any[]) {
           if (n.file_path && isValidStorageFilePath(n.file_path)) {
             expiredFilePaths.push(n.file_path);
           }
         }
+        if (expired.length < 500) break;
       }
     }
   } catch {}
 
   const deletedExpiredFiles = await deleteStorageFilesBatch(expiredFilePaths);
 
-  // 2. Sweep orphaned blobs under `notes/<noteId>/` whose parent note no longer exists
-  //    (covers abandoned uploads or burned notes whose tab closed before burn beacon completed)
+  // 2. Paginated sweep of orphaned blobs under `notes/<noteId>/` whose parent note no longer exists
   let deletedOrphanFiles = 0;
   try {
-    const { data: folders, error: listErr } = await supabaseAdmin.storage
-      .from(STORAGE_BUCKET)
-      .list('notes', { limit: 200 });
+    const graceCutoffMs = Date.now() - 5 * 60 * 1000;
+    const orphanPaths: string[] = [];
 
-    if (!listErr && folders && folders.length > 0) {
+    for (let page = 0; page < 10; page++) {
+      const offset = page * 100;
+      const { data: folders, error: listErr } = await supabaseAdmin.storage
+        .from(STORAGE_BUCKET)
+        .list('notes', { limit: 100, offset });
+
+      if (listErr || !folders || folders.length === 0) break;
+
       const candidateNoteIds = folders
         .map((f) => f.name)
         .filter((name) => /^[A-Za-z0-9_-]{8,64}$/.test(name));
@@ -111,9 +186,6 @@ export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
           .select('id')
           .in('id', candidateNoteIds);
         const activeIds = new Set((existingRows || []).map((r: any) => r.id));
-
-        const graceCutoffMs = Date.now() - 5 * 60 * 1000; // 5-minute grace window for active uploads/downloads
-        const orphanPaths: string[] = [];
 
         for (const noteId of candidateNoteIds) {
           if (activeIds.has(noteId)) continue;
@@ -131,11 +203,37 @@ export async function cleanupExpiredNotesAndFiles(): Promise<CleanupResult> {
             }
           }
         }
-
-        deletedOrphanFiles = await deleteStorageFilesBatch(orphanPaths);
       }
+
+      if (folders.length < 100) break;
+    }
+
+    deletedOrphanFiles = await deleteStorageFilesBatch(orphanPaths);
+  } catch {}
+
+  // 3. Prune expired rate-limit buckets, expired IP bans, and stale security_logs (>30d / >5000 rows)
+  try {
+    const { error: pruneErr } = await supabaseAdmin.rpc('purge_security_tables');
+    if (pruneErr) {
+      // Fallback if stage6 migration isn't applied yet: keep security_logs <= 30 days
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      await supabaseAdmin.from('security_logs').delete().lt('created_at', thirtyDaysAgo);
     }
   } catch {}
 
   return { purgedNotes, deletedExpiredFiles, deletedOrphanFiles };
+}
+
+/**
+ * Throttled opportunistic cleanup (runs at most once every 10 minutes globally via distributed lock).
+ * Guarantees expired notes and orphaned files are continuously purged even on Vercel Hobby daily cron.
+ */
+export async function maybeTriggerBackgroundCleanup(): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  try {
+    const acquired = await claimOnceDistributed('auto_cleanup_10m', 600);
+    if (!acquired) return;
+    // Fire-and-forget cleanup without blocking user latency
+    cleanupExpiredNotesAndFiles().catch(() => {});
+  } catch {}
 }

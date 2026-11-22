@@ -9,34 +9,22 @@ import {
   checkBillingCheckoutRateLimit,
   hashUserIdForBilling,
 } from '@/lib/billing-server';
+import { getCanonicalAppOrigin, getIpnCallbackOrigin } from '@/lib/app-url';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { isIpBlockedDistributed } from '@/lib/rate-limit-server';
 
 export const runtime = 'nodejs';
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
-    req.headers.get('cf-connecting-ip')?.trim() ||
-    req.headers.get('x-real-ip')?.trim() ||
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    '127.0.0.1'
-  );
+  return extractClientIpFromHeaders(req.headers);
 }
 
 function getAppBaseUrl(req: NextRequest): string {
-  return req.nextUrl.origin.replace(/\/+$/, '');
+  return getCanonicalAppOrigin(req);
 }
 
 function getIpnBaseUrl(req: NextRequest): string {
-  const origin = req.nextUrl.origin.replace(/\/+$/, '');
-  const hostname = req.nextUrl.hostname.toLowerCase();
-  if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
-    return origin;
-  }
-  const configured = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
-  if (configured && (configured.startsWith('https://') || configured.startsWith('http://'))) {
-    return configured;
-  }
-  return origin;
+  return getIpnCallbackOrigin(req);
 }
 
 export async function POST(req: NextRequest) {
@@ -103,8 +91,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 4. Upstash Rate Limit Check (10 checkout attempts / min)
+  // 4. IP Blocklist & Distributed Rate Limit Check (5 checkout attempts / min + 20 / hour)
   const clientIp = extractClientIp(req);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
   const isAllowed = await checkBillingCheckoutRateLimit(`user:${authUser.id}`);
   if (!isAllowed) {
     return NextResponse.json(

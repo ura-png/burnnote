@@ -12,7 +12,7 @@ const nextConfig = {
   },
   experimental: {
     serverActions: {
-      bodySizeLimit: "60mb",
+      bodySizeLimit: "4mb",
     },
     serverComponentsExternalPackages: ["@supabase/supabase-js", "@supabase/ssr"],
   },

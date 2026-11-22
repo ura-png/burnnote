@@ -3,6 +3,8 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { isSupabaseUserAdmin } from '@/lib/supabase-server';
 import { sanitizeNextRedirectPath } from '@/lib/auth-server';
+import { getCanonicalAppOrigin } from '@/lib/app-url';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_TTL_SECONDS,
@@ -12,11 +14,6 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function getAppBaseUrl(req: NextRequest): string {
-  // Always redirect back to the exact origin the user authenticated on (supports burnnote-vault.vercel.app, burnnote-eta.vercel.app, localhost)
-  return req.nextUrl.origin.replace(/\/+$/, '');
-}
-
 /**
  * Supabase Auth OAuth & Email Confirmation Callback (`/auth/callback`)
  * Exchanges PKCE `code` for an authenticated Supabase session cookie.
@@ -25,7 +22,7 @@ export async function GET(req: NextRequest) {
   const url = req.nextUrl;
   const code = url.searchParams.get('code');
   const nextPath = sanitizeNextRedirectPath(url.searchParams.get('next'));
-  const appBase = getAppBaseUrl(req);
+  const appBase = getCanonicalAppOrigin(req);
 
   const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
@@ -75,11 +72,7 @@ export async function GET(req: NextRequest) {
 
   // Automatically issue signed Admin Session cookie if the authenticated user has admin privileges
   if (isSupabaseUserAdmin(data.user)) {
-    const ip =
-      req.headers.get('cf-connecting-ip')?.trim() ||
-      req.headers.get('x-real-ip')?.trim() ||
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      '127.0.0.1';
+    const ip = extractClientIpFromHeaders(req.headers);
     const adminToken = signAdminSession({
       adminId: data.user.id,
       email: data.user.email || 'admin@burnnote.security',

@@ -2,28 +2,65 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createBurnNoteAction } from '@/app/actions';
 import { createNoteSchema } from '@/lib/validations';
 
+const MAX_CREATE_BODY_BYTES = 3_000_000; // 3 MB hard HTTP body cap (matches Enterprise 2.75 MB ciphertext + JSON)
+
 export async function POST(req: NextRequest) {
+  const baseHeaders: Record<string, string> = {
+    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+    Pragma: 'no-cache',
+    Expires: '0',
+  };
+
   // Enforce JSON Content-Type
   const contentType = req.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     return NextResponse.json(
       { success: false, error: 'Content-Type must be application/json' },
-      { status: 415 }
+      { status: 415, headers: baseHeaders }
     );
   }
 
+  // Enforce hard Content-Length pre-check before reading body into memory
+  const contentLengthHeader = req.headers.get('content-length');
+  if (contentLengthHeader) {
+    const parsedLength = Number(contentLengthHeader);
+    if (!Number.isFinite(parsedLength) || parsedLength > MAX_CREATE_BODY_BYTES) {
+      return NextResponse.json(
+        { success: false, error: 'Розмір запиту перевищує максимально допустимий ліміт (413 Payload Too Large).' },
+        { status: 413, headers: baseHeaders }
+      );
+    }
+  }
+
   try {
-    let body: unknown;
+    let rawText: string;
     try {
-      body = await req.json();
+      rawText = await req.text();
     } catch {
       return NextResponse.json(
-        { success: false, error: 'Invalid JSON body' },
-        { status: 400 }
+        { success: false, error: 'Invalid request body' },
+        { status: 400, headers: baseHeaders }
       );
     }
 
-    // 1. Zod Validation
+    if (Buffer.byteLength(rawText, 'utf8') > MAX_CREATE_BODY_BYTES) {
+      return NextResponse.json(
+        { success: false, error: 'Розмір запиту перевищує максимально допустимий ліміт (413 Payload Too Large).' },
+        { status: 413, headers: baseHeaders }
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON body' },
+        { status: 400, headers: baseHeaders }
+      );
+    }
+
+    // 1. Strict Zod Validation
     const validation = createNoteSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
@@ -32,18 +69,12 @@ export async function POST(req: NextRequest) {
           error: 'Помилка валідації вхідних даних (Validation Error)',
           issues: validation.error.issues.map((i) => ({ field: i.path.join('.'), message: i.message })),
         },
-        { status: 400 }
+        { status: 400, headers: baseHeaders }
       );
     }
 
     // 2. Delegate to validated Server Action logic (extracts IP directly from trusted request headers)
     const result = await createBurnNoteAction(validation.data);
-
-    const baseHeaders: Record<string, string> = {
-      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
-      'Pragma': 'no-cache',
-      'Expires': '0',
-    };
 
     if (!result.success) {
       const status = (result as any).rateLimited
@@ -52,16 +83,16 @@ export async function POST(req: NextRequest) {
         ? 403
         : 400;
       const headers = (result as any).rateLimited
-        ? { ...baseHeaders, 'Retry-After': '60', 'X-RateLimit-Limit': '15' }
+        ? { ...baseHeaders, 'Retry-After': '60' }
         : baseHeaders;
       return NextResponse.json(result, { status, headers });
     }
 
     return NextResponse.json(result, { status: 201, headers: baseHeaders });
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, error: 'Помилка обробки запиту: ' + (err.message || 'Unknown error') },
-      { status: 500 }
+      { success: false, error: 'Внутрішня помилка обробки запиту.' },
+      { status: 500, headers: baseHeaders }
     );
   }
 }

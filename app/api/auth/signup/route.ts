@@ -6,6 +6,9 @@ import {
   validateRealEmailForSignup,
   NEUTRAL_SIGNUP_MESSAGE,
 } from '@/lib/auth-server';
+import { getCanonicalAppOrigin } from '@/lib/app-url';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { isIpBlockedDistributed, recordThreatStrikeDistributed } from '@/lib/rate-limit-server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 
 export const runtime = 'nodejs';
@@ -19,17 +22,11 @@ const signupSchema = z.object({
 });
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
-    req.headers.get('cf-connecting-ip')?.trim() ||
-    req.headers.get('x-real-ip')?.trim() ||
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    '127.0.0.1'
-  );
+  return extractClientIpFromHeaders(req.headers);
 }
 
 function getAppBaseUrl(req: NextRequest): string {
-  return req.nextUrl.origin.replace(/\/+$/, '');
+  return getCanonicalAppOrigin(req);
 }
 
 export async function POST(req: NextRequest) {
@@ -72,9 +69,17 @@ export async function POST(req: NextRequest) {
   const { email, password } = parsed.data;
   const clientIp = extractClientIp(req);
 
-  // 1. Upstash Rate Limit (anti-spam signup protection: 5 req / 15 min)
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
+
+  // 1. Distributed Rate Limit (anti-spam signup protection: 3 req / 15 min + 10 / 24h)
   const allowed = await checkAuthRateLimit('signup', clientIp);
   if (!allowed) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
     return NextResponse.json(
       {
         success: false,

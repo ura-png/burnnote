@@ -1,7 +1,6 @@
 import crypto from 'crypto';
 import dns from 'dns';
-import { Ratelimit } from '@upstash/ratelimit';
-import { Redis } from '@upstash/redis';
+import { checkDistributedRateLimit } from '@/lib/rate-limit-server';
 
 // ==============================================================================
 // 1. Disposable / Temporary Email Domain Blocklist
@@ -322,48 +321,17 @@ export async function validateRealEmailForSignup(email: string): Promise<{
 }
 
 // ==============================================================================
-// 2. Upstash Redis Rate Limiters for Auth (Signup / Login / Reset)
+// 2. Distributed Rate Limiters for Auth (Signup / Login / Reset)
+//    Uses Upstash Redis -> Supabase PostgreSQL atomic RPC -> Bounded RAM fallback
 // ==============================================================================
 
 type AuthRateLimitKind = 'signup' | 'login' | 'reset';
 
-let authRedisClient: Redis | null = null;
-const authLimiters: Partial<Record<AuthRateLimitKind, Ratelimit>> = {};
-const authFallbackMap = new Map<string, { count: number; resetAt: number }>();
-
-const AUTH_LIMIT_CONFIG: Record<AuthRateLimitKind, { max: number; windowStr: '15 m'; windowMs: number }> = {
-  signup: { max: 5, windowStr: '15 m', windowMs: 15 * 60 * 1000 },
-  login: { max: 10, windowStr: '15 m', windowMs: 15 * 60 * 1000 },
-  reset: { max: 3, windowStr: '15 m', windowMs: 15 * 60 * 1000 },
+const AUTH_LIMIT_CONFIG: Record<AuthRateLimitKind, { max: number; windowSeconds: number }> = {
+  signup: { max: 3, windowSeconds: 15 * 60 },
+  login: { max: 10, windowSeconds: 15 * 60 },
+  reset: { max: 3, windowSeconds: 15 * 60 },
 };
-
-function getAuthLimiter(kind: AuthRateLimitKind): Ratelimit | null {
-  if (authLimiters[kind]) return authLimiters[kind]!;
-
-  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
-  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-  if (!url || !token || url.includes('your-redis') || url.includes('placeholder')) {
-    return null;
-  }
-
-  try {
-    if (!authRedisClient) {
-      authRedisClient = new Redis({ url, token, retry: false });
-    }
-    const cfg = AUTH_LIMIT_CONFIG[kind];
-    const limiter = new Ratelimit({
-      redis: authRedisClient,
-      limiter: Ratelimit.slidingWindow(cfg.max, cfg.windowStr),
-      prefix: `burnnote:rl:auth:${kind}`,
-      analytics: false,
-      timeout: 800,
-    });
-    authLimiters[kind] = limiter;
-    return limiter;
-  } catch {
-    return null;
-  }
-}
 
 export function hashEmailForRateLimit(email: string): string {
   return crypto.createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 24);
@@ -375,36 +343,25 @@ export async function checkAuthRateLimit(
   email?: string
 ): Promise<boolean> {
   const cfg = AUTH_LIMIT_CONFIG[kind];
-  const identifiers = [`ip:${ip}`];
+  const ipAllowed = await checkDistributedRateLimit(`auth:${kind}`, `ip:${ip}`, cfg.max, cfg.windowSeconds);
+  if (!ipAllowed) return false;
+
+  if (kind === 'signup') {
+    // Additional daily signup cap per IP (10 accounts / 24h) to stop mass fake account spam
+    const dailyAllowed = await checkDistributedRateLimit('auth:signup:day', `ip:${ip}`, 10, 24 * 60 * 60);
+    if (!dailyAllowed) return false;
+  }
+
   if (email) {
-    identifiers.push(`email:${hashEmailForRateLimit(email)}`);
+    const emailAllowed = await checkDistributedRateLimit(
+      `auth:${kind}`,
+      `email:${hashEmailForRateLimit(email)}`,
+      cfg.max,
+      cfg.windowSeconds
+    );
+    if (!emailAllowed) return false;
   }
 
-  const limiter = getAuthLimiter(kind);
-  if (limiter) {
-    try {
-      for (const id of identifiers) {
-        const { success } = await limiter.limit(id);
-        if (!success) return false;
-      }
-      return true;
-    } catch {
-      // Fall through to in-memory limiter
-    }
-  }
-
-  const now = Date.now();
-  for (const id of identifiers) {
-    const key = `${kind}:${id}`;
-    const existing = authFallbackMap.get(key);
-    if (!existing || now > existing.resetAt) {
-      authFallbackMap.set(key, { count: 1, resetAt: now + cfg.windowMs });
-    } else if (existing.count >= cfg.max) {
-      return false;
-    } else {
-      existing.count += 1;
-    }
-  }
   return true;
 }
 

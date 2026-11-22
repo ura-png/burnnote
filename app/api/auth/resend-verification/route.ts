@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
 import { checkAuthRateLimit, NEUTRAL_SIGNUP_MESSAGE } from '@/lib/auth-server';
+import { getCanonicalAppOrigin } from '@/lib/app-url';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { isIpBlockedDistributed } from '@/lib/rate-limit-server';
 
 export const runtime = 'nodejs';
 
@@ -10,17 +13,11 @@ const resendSchema = z.object({
 });
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
-    req.headers.get('cf-connecting-ip')?.trim() ||
-    req.headers.get('x-real-ip')?.trim() ||
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    '127.0.0.1'
-  );
+  return extractClientIpFromHeaders(req.headers);
 }
 
 function getAppBaseUrl(req: NextRequest): string {
-  return req.nextUrl.origin.replace(/\/+$/, '');
+  return getCanonicalAppOrigin(req);
 }
 
 export async function POST(req: NextRequest) {
@@ -61,6 +58,12 @@ export async function POST(req: NextRequest) {
   }
 
   const clientIp = extractClientIp(req);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
   const allowed = await checkAuthRateLimit('reset', clientIp, parsed.data.email);
   if (!allowed) {
     return NextResponse.json(

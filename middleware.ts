@@ -1,15 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-
-function extractMiddlewareIp(request: NextRequest): string {
-  return (
-    request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
-    request.headers.get('cf-connecting-ip')?.trim() ||
-    request.headers.get('x-real-ip')?.trim() ||
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    '127.0.0.1'
-  );
-}
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
 
 function isIpAllowedForAdmin(ip: string): boolean {
   const raw = (process.env.ADMIN_ALLOWED_IPS || '').trim();
@@ -22,6 +13,15 @@ function isIpAllowedForAdmin(ip: string): boolean {
   return allowed.includes(ip);
 }
 
+function isSameOriginUrl(urlValue: string | null, host: string | null): boolean {
+  if (!urlValue || !host) return false;
+  try {
+    return new URL(urlValue).host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -31,9 +31,8 @@ export function middleware(request: NextRequest) {
   }
 
   // 2. Network Gate / IP Allowlist for protected Admin routes (/security and /api/admin)
-  // NOTE: Legacy ?key=... query-parameter authentication is permanently disabled.
   if (pathname.startsWith('/security') || pathname.startsWith('/api/admin')) {
-    const clientIp = extractMiddlewareIp(request);
+    const clientIp = extractClientIpFromHeaders(request.headers);
     if (!isIpAllowedForAdmin(clientIp)) {
       return pathname.startsWith('/api/')
         ? NextResponse.json({ success: false, error: 'Not Found' }, { status: 404 })
@@ -44,18 +43,12 @@ export function middleware(request: NextRequest) {
   // 3. Strict CORS & Cross-Origin Request Defense for API routes
   if (pathname.startsWith('/api')) {
     const origin = request.headers.get('origin');
-    const host = request.headers.get('host');
+    const referer = request.headers.get('referer');
+    const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || request.headers.get('host');
 
     // Preflight OPTIONS handling
     if (request.method === 'OPTIONS') {
-      let isAllowedOrigin = false;
-      if (origin && host) {
-        try {
-          isAllowedOrigin = new URL(origin).host === host;
-        } catch {
-          isAllowedOrigin = false;
-        }
-      }
+      const isAllowedOrigin = isSameOriginUrl(origin, host);
       return new NextResponse(null, {
         status: 204,
         headers: {
@@ -67,13 +60,14 @@ export function middleware(request: NextRequest) {
       });
     }
 
-    // Strict Cross-Site Request Forgery / CORS defense for state-changing POST requests
     // Exempt server-to-server webhook endpoints authenticated via cryptographic HMAC signature
     const isWebhookRoute = pathname.startsWith('/api/billing/webhook/');
-    if (request.method === 'POST' && origin && !isWebhookRoute) {
-      try {
-        const originHost = new URL(origin).host;
-        if (host && originHost !== host) {
+    const isCronRoute = pathname.startsWith('/api/cron/');
+
+    if (request.method === 'POST' && !isWebhookRoute && !isCronRoute) {
+      // If Origin header is present, it MUST strictly match the request Host
+      if (origin) {
+        if (!isSameOriginUrl(origin, host)) {
           return NextResponse.json(
             {
               success: false,
@@ -82,11 +76,22 @@ export function middleware(request: NextRequest) {
             { status: 403 }
           );
         }
-      } catch {
-        return NextResponse.json(
-          { success: false, error: 'Недійсний заголовок Origin (Malformed Origin Header).' },
-          { status: 400 }
-        );
+      } else {
+        // For browser-session-authenticated state-changing routes, also block missing Origin/Referer
+        // unless same-origin Referer is present (blocks trivial cross-site form / bot POSTs)
+        const requiresBrowserOrigin =
+          pathname.startsWith('/api/billing/checkout') ||
+          pathname.startsWith('/api/files/upload-url') ||
+          pathname.startsWith('/api/auth/logout');
+        if (requiresBrowserOrigin && !isSameOriginUrl(referer, host)) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'Відсутній заголовок Origin для захищеної операції (CSRF Shield).',
+            },
+            { status: 403 }
+          );
+        }
       }
     }
   }

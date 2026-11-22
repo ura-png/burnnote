@@ -1,30 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSignedFileUploadUrlAction } from '@/app/actions';
 
+const MAX_BODY_BYTES = 4096;
+
 export async function POST(req: NextRequest) {
+  const headers: Record<string, string> = {
+    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+    Pragma: 'no-cache',
+  };
+
   const contentType = req.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     return NextResponse.json(
       { success: false, error: 'Content-Type must be application/json' },
-      { status: 415 }
+      { status: 415, headers }
     );
+  }
+
+  const contentLength = Number(req.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ success: false, error: 'Payload too large' }, { status: 413, headers });
   }
 
   let body: any;
   try {
-    body = await req.json();
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) {
+      return NextResponse.json({ success: false, error: 'Payload too large' }, { status: 413, headers });
+    }
+    body = JSON.parse(raw);
   } catch {
-    return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
+    return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400, headers });
   }
 
   const result = await createSignedFileUploadUrlAction({
     fileSizeBytes: Number(body?.fileSizeBytes),
   });
-
-  const headers: Record<string, string> = {
-    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-    Pragma: 'no-cache',
-  };
 
   if (!result.success) {
     if (result.rateLimited) {

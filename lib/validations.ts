@@ -2,117 +2,139 @@ import { z } from 'zod';
 
 /**
  * Strict Input Validation Schemas for BurnNote
- * Enforces Zero-Knowledge boundaries, prevents SQL injection, XSS, and parameter tampering.
+ * Enforces Zero-Knowledge boundaries, prevents SQL injection, XSS, DoS payload bombs, and parameter tampering.
  *
- * Plan-aware limits are enforced at the action layer (actions.ts).
- * These schemas accept the maximum possible values; server actions cross-check against
- * the authenticated user's plan limits (PLAN_LIMITS[session.plan]).
+ * Plan-aware limits are cross-checked at the action layer (actions.ts) AND enforced at the DB layer (PostgreSQL CHECK constraints).
  */
 
-const PASSWORD_HASH_REGEX = /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$([1-9]\d{5}|1000000)\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
+const PASSWORD_HASH_REGEX =
+  /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$([1-9]\d{5}|1000000)\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
 
 const STORAGE_PATH_REGEX = /^notes\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{8,64}\.bin$/;
 
+// Maximum ciphertext ceiling: Enterprise 500k UTF-8 chars (~2 MB) + AES-GCM/Base64/JSON overhead <= 2.75 MB.
+// Encrypted file binaries are uploaded directly to Supabase Storage (`burnnote-files`), NEVER stored inside ciphertext.
+export const MAX_CIPHERTEXT_CHARS = 2_750_000;
+
 // Note Creation Validation
-export const createNoteSchema = z.object({
-  ciphertext: z
-    .string()
-    .min(10, 'Ciphertext payload is too short.')
-    .max(360_000_000, 'Payload exceeds maximum allowable size (250MB binary base64).'),
-  maxViews: z
-    .number()
-    .int()
-    .min(1, 'Minimum views must be 1.')
-    .max(20, 'Maximum allowed views is 20 (Enterprise plan).')
-    .default(1),
-  expiresInHours: z
-    .number()
-    .min(0.05, 'Час життя нотатки повинен бути не менше 3 хвилин.')
-    .max(72, 'Максимальний термін життя нотатки не може перевищувати 72 години (Enterprise).'),
-  passwordHash: z
-    .string()
-    .max(200, 'Password hash cannot exceed 200 characters.')
-    .regex(PASSWORD_HASH_REGEX, 'Password hash format is invalid.')
-    .optional()
-    .nullable(),
-  filePath: z
-    .string()
-    .max(255, 'Filename/path is too long.')
-    .refine(
-      (val) =>
-        STORAGE_PATH_REGEX.test(val) ||
-        (!val.includes('..') && !val.includes('/') && !val.includes('\\')),
-      {
-        message: 'File path contains forbidden path traversal characters.',
-      }
-    )
-    .optional()
-    .nullable(),
-  fileSizeBytes: z.number().int().min(0).max(262_200_000).optional().nullable(),
-  preAllocatedNoteId: z
-    .string()
-    .min(8)
-    .max(64)
-    .regex(/^[a-zA-Z0-9_-]+$/)
-    .optional()
-    .nullable(),
-  uploadProofToken: z.string().max(512).optional().nullable(),
-});
+export const createNoteSchema = z
+  .object({
+    ciphertext: z
+      .string()
+      .min(10, 'Ciphertext payload is too short.')
+      .max(MAX_CIPHERTEXT_CHARS, 'Payload exceeds maximum allowable size (2.75 MB).')
+      .refine((val) => !val.includes('\u0000'), {
+        message: 'Ciphertext contains forbidden null bytes.',
+      }),
+    maxViews: z
+      .number()
+      .finite('maxViews must be finite.')
+      .int('maxViews must be an integer.')
+      .min(1, 'Minimum views must be 1.')
+      .max(20, 'Maximum allowed views is 20 (Enterprise plan).'),
+    expiresInHours: z
+      .number()
+      .finite('expiresInHours must be finite.')
+      .min(0.08, 'Час життя нотатки повинен бути не менше 5 хвилин.')
+      .max(72, 'Максимальний термін життя нотатки не може перевищувати 72 години (Enterprise).'),
+    passwordHash: z
+      .string()
+      .max(200, 'Password hash cannot exceed 200 characters.')
+      .regex(PASSWORD_HASH_REGEX, 'Password hash format is invalid.')
+      .optional()
+      .nullable(),
+    filePath: z
+      .string()
+      .max(255, 'Filename/path is too long.')
+      .refine((val) => STORAGE_PATH_REGEX.test(val), {
+        message: 'File path must match strict storage path format.',
+      })
+      .optional()
+      .nullable(),
+    fileSizeBytes: z
+      .number()
+      .finite()
+      .int()
+      .min(0)
+      .max(262_200_000)
+      .optional()
+      .nullable(),
+    preAllocatedNoteId: z
+      .string()
+      .min(8)
+      .max(64)
+      .regex(/^[a-zA-Z0-9_-]+$/)
+      .optional()
+      .nullable(),
+    uploadProofToken: z.string().max(512).optional().nullable(),
+  })
+  .strict();
 
 // Signed File Upload URL Request Validation
-export const fileUploadUrlSchema = z.object({
-  fileSizeBytes: z
-    .number()
-    .int()
-    .min(1, 'File size must be at least 1 byte.')
-    .max(262_200_000, 'File size exceeds maximum Enterprise limit (250 MB).'),
-});
+export const fileUploadUrlSchema = z
+  .object({
+    fileSizeBytes: z
+      .number()
+      .finite()
+      .int()
+      .min(1, 'File size must be at least 1 byte.')
+      .max(262_200_000, 'File size exceeds maximum Enterprise limit (250 MB).'),
+  })
+  .strict();
 
 // Note Retrieval & Preview Check Validation
-export const getNoteMetadataSchema = z.object({
-  noteId: z
-    .string()
-    .min(8, 'Invalid note ID.')
-    .max(64, 'Invalid note ID.')
-    .regex(/^[a-zA-Z0-9_-]+$/, 'Note ID contains invalid characters.'),
-});
+export const getNoteMetadataSchema = z
+  .object({
+    noteId: z
+      .string()
+      .min(8, 'Invalid note ID.')
+      .max(64, 'Invalid note ID.')
+      .regex(/^[a-zA-Z0-9_-]+$/, 'Note ID contains invalid characters.'),
+  })
+  .strict();
 
 // Note Consumption Validation (Atomic Read & Destroy)
-export const consumeNoteSchema = z.object({
-  noteId: z
-    .string()
-    .min(8, 'Invalid note ID.')
-    .max(64, 'Invalid note ID.')
-    .regex(/^[a-zA-Z0-9_-]+$/, 'Note ID contains invalid characters.'),
-  passwordHashAttempt: z
-    .string()
-    .max(200, 'Password attempt hash exceeds maximum length.')
-    .regex(PASSWORD_HASH_REGEX, 'Password hash attempt format is invalid.')
-    .optional()
-    .nullable(),
-});
+export const consumeNoteSchema = z
+  .object({
+    noteId: z
+      .string()
+      .min(8, 'Invalid note ID.')
+      .max(64, 'Invalid note ID.')
+      .regex(/^[a-zA-Z0-9_-]+$/, 'Note ID contains invalid characters.'),
+    passwordHashAttempt: z
+      .string()
+      .max(200, 'Password attempt hash exceeds maximum length.')
+      .regex(PASSWORD_HASH_REGEX, 'Password hash attempt format is invalid.')
+      .optional()
+      .nullable(),
+  })
+  .strict();
 
 // User Authentication Validation
-export const authSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .email('Invalid email address format.')
-    .max(255, 'Email address is too long.'),
-  password: z
-    .string()
-    .min(6, 'Password must contain at least 6 characters.')
-    .max(100, 'Password is too long.'),
-});
+export const authSchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email('Invalid email address format.')
+      .max(255, 'Email address is too long.'),
+    password: z
+      .string()
+      .min(6, 'Password must contain at least 6 characters.')
+      .max(100, 'Password is too long.'),
+  })
+  .strict();
 
 // Crypto Billing Checkout Validation (NOWPayments)
-export const billingCheckoutSchema = z.object({
-  plan: z
-    .string()
-    .transform((val) => val.trim().toLowerCase())
-    .pipe(z.enum(['pro', 'enterprise'])),
-});
+export const billingCheckoutSchema = z
+  .object({
+    plan: z
+      .string()
+      .transform((val) => val.trim().toLowerCase())
+      .pipe(z.enum(['pro', 'enterprise'])),
+  })
+  .strict();
 
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;
 export type ConsumeNoteInput = z.infer<typeof consumeNoteSchema>;

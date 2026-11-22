@@ -5,17 +5,12 @@ import {
   mapNowPaymentsStatus,
   verifyNowPaymentsSignature,
 } from '@/lib/billing-server';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
 
 export const runtime = 'nodejs';
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
-    req.headers.get('cf-connecting-ip')?.trim() ||
-    req.headers.get('x-real-ip')?.trim() ||
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    '127.0.0.1'
-  );
+  return extractClientIpFromHeaders(req.headers);
 }
 
 export async function POST(req: NextRequest) {

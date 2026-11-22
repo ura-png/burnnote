@@ -478,6 +478,32 @@
 
 ---
 
+## [2026-11-22 18:36] — Task: Stage 6 — Incident Response & Full Security Hardening (Anti-Spam, Storage Quotas, DB Constraints, OAuth Domain Fix)
+
+- **Змінені файли:** `lib/client-ip.ts` (створено), `lib/app-url.ts` (створено), `lib/rate-limit-server.ts` (створено), `docs/migration_stage6_security_hardening.sql` (створено), `lib/validations.ts`, `lib/storage-server.ts`, `lib/auth-server.ts`, `lib/billing-server.ts`, `app/actions.ts`, `middleware.ts`, `next.config.mjs`, `app/api/notes/create/route.ts`, `app/api/notes/[id]/consume/route.ts`, `app/api/files/upload-url/route.ts`, `app/api/files/download/route.ts`, `app/api/files/burn/route.ts`, `app/api/admin/auth/route.ts`, `app/api/auth/login/route.ts`, `app/api/auth/signup/route.ts`, `app/api/auth/reset-password/route.ts`, `app/api/auth/resend-verification/route.ts`, `app/api/billing/checkout/route.ts`, `app/api/billing/webhook/nowpayments/route.ts`, `app/auth/callback/route.ts`, `context/AuthContext.tsx`, `app/n/[id]/page.tsx`, `.env.local`, `.env.example`, `docs/PROJECT_STATE.md`
+- **Що знайдено та виправлено:**
+  1. **Чому заспамили й забили сховище/квоту:**
+     - **Upstash Redis (`witty-bengal-11387.upstash.io`) був мертвий (`fetch failed`)**, через що всі ліміти падали в локальну RAM окремих Vercel Lambda і скидалися між інстансами. У `recordAutonomousThreatStrike` була критична помилка (`if (redisClient)` із порожнім `catch {}`), через яку авто-бан (`AUTO_IP_BANNED`) та Under-Attack Shield не спрацьовували взагалі.
+     - Створено єдиний розподілений движок `lib/rate-limit-server.ts` із 3 рівнями: **Upstash Redis (800ms circuit breaker) → Supabase PostgreSQL атомарні RPC (`check_rate_limit`, `record_threat_strike_db`, `is_ip_blocked_db`) → обмежений RAM-буфер**.
+     - Посилено ліміти створення (Анонім: `5/хв`, `25/год`; Free: `10/хв`, `60/год`; Pro: `30/хв`, `300/год`; Ent: `60/хв`, `600/год`), завантаження файлів (`PRO 5/хв, 25/год`; `ENT 10/хв, 60/год`), реєстрації (`3/15хв`, `10/24год`) і дедупліковано записи `RATE_LIMIT_EXCEEDED` у `security_logs` (макс. 1/хв на IP).
+     - Закрито **360 MB ciphertext-бомбу в Postgres**: зменшено максимум `ciphertext` із `360 MB` до `16 KB` (Free) / `550 KB` (Pro) / `2.75 MB` (Ent), `serverActions.bodySizeLimit` із `60mb` до `4mb`, додано жорсткі ліміти `Content-Length` на всіх API-роутах.
+     - Закрито **обхід ліміту розміру Signed Upload URL (15 ГБ/хв orphan-бомба)**: додано перевірку реального розміру завантаженого blob у Supabase Storage (`verifyUploadedStorageBlob` із негайним видаленням та авто-баном при підміні), одноразовість `uploadProofToken`, глобальну квоту сховища (`MAX_TOTAL_STORAGE_BYTES = 750 MB`) та ліміт активних нотаток (`5 000`).
+     - Очищено **78 прострочених спам-нотаток** із live Supabase та додано автоматичне фонове самоочищення кожні 10 хвилин (`maybeTriggerBackgroundCleanup`).
+  2. **Захист від довільного TTL (`100000000` год) та довільної кількості відкриттів (`maxViews`):**
+     - Суворі `.finite().int()` + `.strict()` схеми в `lib/validations.ts`, перевірка точного whitelist `allowedViews` і `maxTtlHours` у `app/actions.ts`, обмеження клієнтського `burnAfterReadTimer` (`60–3600с`) у `app/n/[id]/page.tsx`, а також **фізичні `CHECK`-обмеження на рівні PostgreSQL** у `docs/migration_stage6_security_hardening.sql`.
+  3. **Google OAuth / localhost редирект:**
+     - Створено єдиний `lib/app-url.ts` (`getCanonicalAppOrigin`), який у `production` ніколи не повертає `localhost` / `127.0.0.1` і захищає від Host Header Injection; оновлено `.env.local` та `.env.example` на `https://burnnote-vault.vercel.app`.
+  4. **Додаткові знайдені та закриті баги:**
+     - Закрито IP-спуфінг через недовірений `cf-connecting-ip` на Vercel (`lib/client-ip.ts`).
+     - Прибрано витік `passwordHash` із відповіді `consumeNoteAction`, додано `BRUTEFORCE_LOCKOUT` strike на гілці Supabase, додано видалення файлу у `getNoteMetadataAction` при `views_count >= max_views`, додано `isIpBlockedDistributed` на auth/billing/admin/burn роути та CSRF Origin-перевірку на чутливі POST-роути в `middleware.ts`.
+- **Поточний статус:** ✅ Verified (`tsc --noEmit` PASS, `npm run build` PASS — 26/26 маршрутів, 9/9 Live Production Security Checks PASS; 78 expired notes purged from Supabase)
+- **Обов'язкові дії користувача у панелях (Supabase / Vercel / Google):**
+  1. Виконати `docs/migration_stage6_security_hardening.sql` у Supabase SQL Editor.
+  2. У Supabase Dashboard → `Authentication → URL Configuration`: поставити **Site URL** = `https://burnnote-vault.vercel.app`, а в **Redirect URLs** додати `https://burnnote-vault.vercel.app/auth/callback` та `https://burnnote-vault.vercel.app/**`.
+  3. Перевірити Vercel Dashboard (деплой `burnnote-vault.vercel.app` зараз повертає `402 DEPLOYMENT_DISABLED`) та оновити `NEXT_PUBLIC_APP_URL=https://burnnote-vault.vercel.app` (і за потреби новий `UPSTASH_REDIS_REST_URL`/`TOKEN`).
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |

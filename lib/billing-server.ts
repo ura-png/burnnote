@@ -1,8 +1,7 @@
 import crypto from 'crypto';
-import { Ratelimit } from '@upstash/ratelimit';
-import { Redis } from '@upstash/redis';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { PLAN_LIMITS, PlanType } from '@/lib/auth-and-subscription';
+import { checkDistributedRateLimit } from '@/lib/rate-limit-server';
 
 export const BILLING_TOKEN_COOKIE = 'burnnote_billing_token';
 export const NOWPAYMENTS_API_URL = 'https://api.nowpayments.io/v1/invoice';
@@ -363,54 +362,11 @@ export async function getLatestInvoiceFromDb(params: {
 }
 
 // ==============================================================================
-// Upstash Rate Limiter for Billing Checkout (10 req / 1 min)
+// Distributed Rate Limiter for Billing Checkout (5 req / 1 min + 20 / hour)
 // ==============================================================================
 
-let billingCheckoutRatelimit: Ratelimit | null = null;
-const billingFallbackMap = new Map<string, { count: number; resetAt: number }>();
-
-function initBillingRatelimit(): Ratelimit | null {
-  if (billingCheckoutRatelimit) return billingCheckoutRatelimit;
-  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
-  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-  if (!url || !token || url.includes('your-redis') || url.includes('placeholder')) {
-    return null;
-  }
-  try {
-    const redis = new Redis({ url, token, retry: false });
-    billingCheckoutRatelimit = new Ratelimit({
-      redis,
-      limiter: Ratelimit.slidingWindow(10, '1 m'),
-      prefix: 'burnnote:rl:billing:checkout',
-      analytics: false,
-      timeout: 800,
-    });
-    return billingCheckoutRatelimit;
-  } catch {
-    return null;
-  }
-}
-
 export async function checkBillingCheckoutRateLimit(identifier: string): Promise<boolean> {
-  const limiter = initBillingRatelimit();
-  if (limiter) {
-    try {
-      const { success } = await limiter.limit(identifier);
-      return success;
-    } catch {
-      // Fall through to in-memory limiter
-    }
-  }
-
-  const now = Date.now();
-  const existing = billingFallbackMap.get(identifier);
-  if (!existing || now > existing.resetAt) {
-    billingFallbackMap.set(identifier, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (existing.count >= 10) {
-    return false;
-  }
-  existing.count += 1;
-  return true;
+  const minAllowed = await checkDistributedRateLimit('billing:checkout:min', identifier, 5, 60);
+  if (!minAllowed) return false;
+  return checkDistributedRateLimit('billing:checkout:hour', identifier, 20, 3600);
 }

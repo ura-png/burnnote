@@ -363,9 +363,10 @@ export default function ViewNotePage() {
               ...parsed.file,
             });
           }
-          if (typeof parsed.burnAfterReadTimer === 'number' && parsed.burnAfterReadTimer > 0) {
-            setPostReadSeconds(parsed.burnAfterReadTimer);
-            setInitialPostReadSeconds(parsed.burnAfterReadTimer);
+          if (typeof parsed.burnAfterReadTimer === 'number' && Number.isFinite(parsed.burnAfterReadTimer) && parsed.burnAfterReadTimer > 0) {
+            const clampedTimer = Math.min(3600, Math.max(60, Math.floor(parsed.burnAfterReadTimer)));
+            setPostReadSeconds(clampedTimer);
+            setInitialPostReadSeconds(clampedTimer);
           }
         } else {
           setDecryptedContent(rawDecrypted);
