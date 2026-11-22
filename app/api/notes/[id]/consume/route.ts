@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { consumeNoteAction } from '@/app/actions';
 import { consumeNoteSchema } from '@/lib/validations';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import {
+  checkDistributedRateLimit,
+  isIpBlockedDistributed,
+  recordThreatStrikeDistributed,
+} from '@/lib/rate-limit-server';
 
 const MAX_CONSUME_BODY_BYTES = 4096;
 
@@ -15,6 +21,15 @@ export async function POST(
   };
 
   try {
+    // 0. Check IP Blocklist FIRST before reading request body
+    const clientIp = extractClientIpFromHeaders(req.headers);
+    if (await isIpBlockedDistributed(clientIp)) {
+      return NextResponse.json(
+        { success: false, locked: true, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403 Blocked).' },
+        { status: 403, headers: baseHeaders }
+      );
+    }
+
     const contentLength = Number(req.headers.get('content-length') || '0');
     if (Number.isFinite(contentLength) && contentLength > MAX_CONSUME_BODY_BYTES) {
       return NextResponse.json(
@@ -40,9 +55,17 @@ export async function POST(
       }
     } catch {}
 
-    // 1. Zod Validation
+    // 1. Zod Validation (rate-limit malformed probe floods)
     const validation = consumeNoteSchema.safeParse({ noteId, passwordHashAttempt });
     if (!validation.success) {
+      const fuzzAllowed = await checkDistributedRateLimit('invalid:consume', clientIp, 20, 60);
+      if (!fuzzAllowed) {
+        await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+        return NextResponse.json(
+          { success: false, locked: true, error: 'Забагато невалідних запитів (429).' },
+          { status: 429, headers: { ...baseHeaders, 'Retry-After': '60' } }
+        );
+      }
       return NextResponse.json(
         {
           success: false,

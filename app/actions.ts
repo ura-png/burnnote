@@ -1533,7 +1533,11 @@ export async function getAdminTelemetryAction(): Promise<{
         { data: auditRows },
         { data: invoiceRows },
       ] = await Promise.all([
-        supabaseAdmin.from('notes').select('file_size_bytes').not('file_size_bytes', 'is', null),
+        supabaseAdmin
+          .from('notes')
+          .select('file_size_bytes')
+          .not('file_size_bytes', 'is', null)
+          .limit(2000),
         supabaseAdmin
           .from('security_logs')
           .select('ip_address')

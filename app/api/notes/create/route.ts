@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createBurnNoteAction } from '@/app/actions';
 import { createNoteSchema } from '@/lib/validations';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import {
+  checkDistributedRateLimit,
+  isIpBlockedDistributed,
+  recordThreatStrikeDistributed,
+} from '@/lib/rate-limit-server';
 
 const MAX_CREATE_BODY_BYTES = 3_000_000; // 3 MB hard HTTP body cap (matches Enterprise 2.75 MB ciphertext + JSON)
 
@@ -10,6 +16,15 @@ export async function POST(req: NextRequest) {
     Pragma: 'no-cache',
     Expires: '0',
   };
+
+  // 0. Check IP Blocklist FIRST before reading up to 3 MB into memory
+  const clientIp = extractClientIpFromHeaders(req.headers);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, blocked: true, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403 Blocked).' },
+      { status: 403, headers: baseHeaders }
+    );
+  }
 
   // Enforce JSON Content-Type
   const contentType = req.headers.get('content-type') || '';
@@ -60,9 +75,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. Strict Zod Validation
+    // 1. Strict Zod Validation (rate-limit repeated malformed/tampered parameter fuzzing so bots get auto-banned)
     const validation = createNoteSchema.safeParse(body);
     if (!validation.success) {
+      const fuzzAllowed = await checkDistributedRateLimit('invalid:create', clientIp, 20, 60);
+      if (!fuzzAllowed) {
+        await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+        return NextResponse.json(
+          { success: false, rateLimited: true, error: 'Забагато невалідних запитів (429).' },
+          { status: 429, headers: { ...baseHeaders, 'Retry-After': '60' } }
+        );
+      }
       return NextResponse.json(
         {
           success: false,

@@ -36,6 +36,14 @@ export async function POST(req: NextRequest) {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   };
 
+  const clientIp = extractClientIp(req);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
+
   if (!(req.headers.get('content-type') || '').includes('application/json')) {
     return NextResponse.json(
       { success: false, error: 'Content-Type must be application/json' },
@@ -76,14 +84,6 @@ export async function POST(req: NextRequest) {
   }
 
   const { email, password } = parsed.data;
-  const clientIp = extractClientIp(req);
-
-  if (await isIpBlockedDistributed(clientIp)) {
-    return NextResponse.json(
-      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
-      { status: 403, headers: noStoreHeaders }
-    );
-  }
 
   // 1. Distributed Rate Limit (anti-spam signup protection: 3 req / 15 min + 10 / 24h)
   const allowed = await checkAuthRateLimit('signup', clientIp);

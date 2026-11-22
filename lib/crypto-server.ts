@@ -18,7 +18,14 @@ const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
   const configured = (process.env.ADMIN_SECRET_KEY || '').trim();
-  return configured || EPHEMERAL_FALLBACK_SECRET;
+  if (configured) return configured;
+  // Deterministic cross-instance fallback derived from server-only service key so Vercel Serverless
+  // instances never mismatch HMAC tokens if ADMIN_SECRET_KEY is temporarily unset.
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (serviceKey && !serviceKey.includes('placeholder')) {
+    return crypto.createHash('sha256').update(`burnnote_hmac_fallback_v1:${serviceKey}`).digest('hex');
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
 }
 
 /**

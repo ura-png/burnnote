@@ -206,12 +206,16 @@ export default function CreateNoteForm() {
   };
 
   const handleGeneratePassword = () => {
+    if (!isPro) {
+      openProGateModal(t.proGate.reasonPassword);
+      return;
+    }
     const generated = generateSecurePassword(24);
     setPassword(generated);
     setConfirmPassword(generated);
     setEnablePassword(true);
     setShowAdvanced(true);
-    navigator.clipboard.writeText(generated);
+    navigator.clipboard?.writeText(generated).catch(() => {});
     setGeneratedCopied(true);
     setTimeout(() => setGeneratedCopied(false), 2000);
   };
@@ -237,6 +241,10 @@ export default function CreateNoteForm() {
     const handleGeneratedPass = (e: Event) => {
       const customEvent = e as CustomEvent<{ password?: string }>;
       if (customEvent.detail?.password) {
+        if (!isPro) {
+          openProGateModal(t.proGate.reasonPassword);
+          return;
+        }
         setPassword(customEvent.detail.password);
         setConfirmPassword(customEvent.detail.password);
         setEnablePassword(true);
@@ -253,7 +261,7 @@ export default function CreateNoteForm() {
       window.removeEventListener('burnnote:toggle-privacy', handleTogglePrivacy);
       window.removeEventListener('burnnote:generated-password', handleGeneratedPass);
     };
-  }, []);
+  }, [isPro, openProGateModal, t.proGate.reasonPassword]);
 
   // Keyboard shortcut listener: Ctrl+Enter / Cmd+Enter
   useEffect(() => {
@@ -651,6 +659,7 @@ export default function CreateNoteForm() {
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
               e.preventDefault();
+              e.stopPropagation();
               executeSubmit();
             }
           }}

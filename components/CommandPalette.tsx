@@ -181,7 +181,7 @@ export default function CommandPalette() {
         shortcut: 'Gen',
         action: () => {
           const pass = generateSecurePassword(24);
-          navigator.clipboard.writeText(pass);
+          navigator.clipboard?.writeText(pass).catch(() => {});
           setCopiedPass(true);
           window.dispatchEvent(
             new CustomEvent('burnnote:generated-password', { detail: { password: pass } })

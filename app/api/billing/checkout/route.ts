@@ -33,6 +33,14 @@ export async function POST(req: NextRequest) {
     Pragma: 'no-cache',
   };
 
+  const clientIp = extractClientIp(req);
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json(
+      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
+      { status: 403, headers: noStoreHeaders }
+    );
+  }
+
   // 1. Enforce application/json Content-Type
   const contentType = req.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
@@ -98,14 +106,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 4. IP Blocklist & Distributed Rate Limit Check (5 checkout attempts / min + 20 / hour per user AND per IP)
-  const clientIp = extractClientIp(req);
-  if (await isIpBlockedDistributed(clientIp)) {
-    return NextResponse.json(
-      { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
-      { status: 403, headers: noStoreHeaders }
-    );
-  }
+  // 4. Distributed Rate Limit Check (5 checkout attempts / min + 20 / hour per user AND per IP)
   const [userAllowed, ipAllowed] = await Promise.all([
     checkBillingCheckoutRateLimit(`user:${authUser.id}`),
     checkBillingCheckoutRateLimit(`ip:${clientIp}`),
