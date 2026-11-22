@@ -6,7 +6,7 @@ import {
   isSupabaseUserAdmin,
 } from '@/lib/supabase-server';
 import { checkAuthRateLimit } from '@/lib/auth-server';
-import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
 import { isIpBlockedDistributed, recordThreatStrikeDistributed, shouldLogSecurityEvent } from '@/lib/rate-limit-server';
 import { resolveEffectiveSubscriptionFromDb, planSlugToPlanType } from '@/lib/billing-server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
@@ -54,6 +54,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { success: false, error: 'Сервіс авторизації Supabase не налаштовано.' },
       { status: 503, headers: noStoreHeaders }
+    );
+  }
+
+  const contentLength = Number(req.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return NextResponse.json(
+      { success: false, error: 'Запит занадто великий.' },
+      { status: 413, headers: noStoreHeaders }
     );
   }
 
@@ -178,7 +186,7 @@ export async function POST(req: NextRequest) {
   );
 
   const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
-  if (!totpRequired && emailConfirmed && isSupabaseUserAdmin(authUser)) {
+  if (!totpRequired && emailConfirmed && isSupabaseUserAdmin(authUser) && isIpAllowedForAdmin(clientIp)) {
     const adminToken = signAdminSession({
       adminId: authUser.id,
       email: authUser.email || email,

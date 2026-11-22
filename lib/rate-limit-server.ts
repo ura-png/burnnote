@@ -125,18 +125,36 @@ function checkInMemoryRateLimit(key: string, limit: number, windowSeconds: numbe
 // 3. Distributed Rate Limiter (Redis -> Postgres RPC -> SecurityLogs/RAM)
 // ==============================================================================
 
+function normalizeRateLimitIdentifier(identifier: string): string {
+  const raw = (identifier || '').trim();
+  if (!raw) return 'unknown';
+
+  // Direct IP address
+  if (normalizeIp(raw)) {
+    return getRateLimitIpKey(raw);
+  }
+
+  // Prefixed identifier containing a trailing IP (e.g. `ip:<ip>`, `meta:<ip>`, `<noteId>:<ip>`, `upload:<ip>`)
+  const firstColon = raw.indexOf(':');
+  if (firstColon > 0 && firstColon < raw.length - 1) {
+    const prefix = raw.slice(0, firstColon);
+    const tail = raw.slice(firstColon + 1);
+    if (normalizeIp(tail)) {
+      return `${prefix}:${getRateLimitIpKey(tail)}`;
+    }
+  }
+
+  return raw;
+}
+
 export async function checkDistributedRateLimit(
   bucket: string,
   identifier: string,
   maxRequests: number,
   windowSeconds: number
 ): Promise<boolean> {
-  // Normalize IPv4-mapped IPv6 and collapse global IPv6 to /64 subnet to prevent IPv6 rotation bypass
-  const normalizedId = identifier.startsWith('ip:')
-    ? `ip:${getRateLimitIpKey(identifier.slice(3))}`
-    : normalizeIp(identifier)
-    ? getRateLimitIpKey(identifier)
-    : identifier;
+  // Normalize IPv4-mapped IPv6 and collapse global IPv6 to /64 subnet across BOTH bare and prefixed identifiers
+  const normalizedId = normalizeRateLimitIdentifier(identifier);
   const key = `burnnote:rl:${bucket}:${normalizedId}`;
 
   // Tier 1: Upstash Redis atomic fixed/sliding window via INCR + EXPIRE
@@ -346,6 +364,89 @@ export async function listBlockedIpsDistributed(): Promise<string[]> {
   return Array.from(result);
 }
 
+export interface BlockedIpDetail {
+  ip: string;
+  reason: string;
+  expiresAt: string | null;
+}
+
+export async function listBlockedIpDetailsDistributed(): Promise<BlockedIpDetail[]> {
+  const now = Date.now();
+  const byIp = new Map<string, BlockedIpDetail>();
+
+  for (const [ip, exp] of inMemBlockedIps.entries()) {
+    if (exp > now) {
+      byIp.set(ip, {
+        ip,
+        reason: 'ACTIVE_BLOCK',
+        expiresAt: new Date(exp).toISOString(),
+      });
+    } else {
+      inMemBlockedIps.delete(ip);
+    }
+  }
+
+  if (isRedisHealthy()) {
+    const redisBlocked = await withRedisTimeout((c) => c.smembers('burnnote:blocked_ips_set'));
+    if (Array.isArray(redisBlocked)) {
+      for (const item of redisBlocked) {
+        if (typeof item === 'string' && item && !byIp.has(item)) {
+          byIp.set(item, { ip: item, reason: 'REDIS_BLOCK', expiresAt: null });
+        }
+      }
+    }
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const { data } = await supabaseAdmin
+        .from('blocked_ips')
+        .select('ip_address, reason, expires_at')
+        .gt('expires_at', new Date().toISOString())
+        .order('expires_at', { ascending: false })
+        .limit(200);
+      if (Array.isArray(data)) {
+        for (const row of data as any[]) {
+          if (row.ip_address) {
+            byIp.set(String(row.ip_address), {
+              ip: String(row.ip_address),
+              reason: String(row.reason || 'AUTO_BAN'),
+              expiresAt: row.expires_at ? String(row.expires_at) : null,
+            });
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return Array.from(byIp.values());
+}
+
+export async function unblockAllIpsDistributed(): Promise<number> {
+  const existing = await listBlockedIpDetailsDistributed();
+  inMemBlockedIps.clear();
+
+  const tasks: PromiseLike<unknown>[] = [];
+  if (isRedisHealthy() && existing.length > 0) {
+    tasks.push(
+      withRedisTimeout(async (c) => {
+        const keys = existing.map((e) => `burnnote:blocked_ip:${e.ip}`);
+        if (keys.length > 0) {
+          await c.del(...keys);
+        }
+        await c.del('burnnote:blocked_ips_set');
+      })
+    );
+  }
+  if (isSupabaseConfigured()) {
+    tasks.push(supabaseAdmin.from('blocked_ips').delete().neq('ip_address', ''));
+  }
+  if (tasks.length > 0) {
+    await Promise.allSettled(tasks);
+  }
+  return existing.length;
+}
+
 // ==============================================================================
 // 5. Autonomous Threat Shield (IPS) — Strikes, Auto-Ban, Global Under-Attack Mode
 // ==============================================================================
@@ -476,28 +577,31 @@ export async function recordThreatStrikeDistributed(
     }
   }
 
-  // Sync auto-ban into Postgres `blocked_ips` even when Redis handled it, and log once
+  // Sync auto-ban into Postgres `blocked_ips` and log once (awaited via allSettled so Vercel Lambda never drops it)
   if (ipAutoBanned) {
+    const syncTasks: PromiseLike<unknown>[] = [];
     if (isPgSecurityRpcHealthy()) {
-      supabaseAdmin
-        .rpc('set_ip_block_db', {
+      syncTasks.push(
+        supabaseAdmin.rpc('set_ip_block_db', {
           p_ip: cleanIp,
           p_reason: `AUTO_${reason}`,
           p_ttl_seconds: banSeconds,
         })
-        .then(() => {}, () => {});
+      );
     }
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`autoban:${cleanIp}`, 300_000)) {
       const safeIp = sanitizeLogText(cleanIp, 64);
       const safeReason = sanitizeLogText(reason, 64);
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      syncTasks.push(
+        supabaseAdmin.from('security_logs').insert({
           ip_address: safeIp,
           action: 'AUTO_IP_BANNED',
           details: `Автономний щит автоматично заблокував IP ${safeIp} на 24 год (причина: ${safeReason}).`,
         })
-        .then(() => {}, () => {});
+      );
+    }
+    if (syncTasks.length > 0) {
+      await Promise.allSettled(syncTasks);
     }
   }
 
@@ -624,13 +728,19 @@ export async function setDefenseShieldModeDistributed(
 
 // ==============================================================================
 // 6. Anti-Bruteforce Note Password Protection (Redis -> Postgres -> RAM)
+//    - Normalizes IPv6 to /64 subnet to block address-rotation bypasses
+//    - Supports atomic pre-reservation to eliminate parallel brute-force races
+//    - Tracks global per-note failures across ALL IPs to auto-burn under botnet attack
 // ==============================================================================
+
+const GLOBAL_NOTE_AUTOBURN_THRESHOLD = 10;
 
 export async function checkAntiBruteforceDistributed(
   noteId: string,
   ip: string
 ): Promise<{ locked: boolean; remainingAttempts: number }> {
-  const lockKey = `burnnote:brute:${noteId}:${ip}`;
+  const ipKey = getRateLimitIpKey(ip);
+  const lockKey = `burnnote:brute:${noteId}:${ipKey}`;
 
   if (isRedisHealthy()) {
     const attemptsStr = await withRedisTimeout((c) => c.get(lockKey));
@@ -669,11 +779,24 @@ export async function checkAntiBruteforceDistributed(
   return { locked: false, remainingAttempts: 3 };
 }
 
-export async function recordFailedBruteforceDistributed(
+/**
+ * Atomically reserves one password attempt slot BEFORE verifying `password_hash`.
+ * Defeats parallel race-condition brute-force attacks (e.g., 10 simultaneous requests testing 10 passwords):
+ * - Attempts 1, 2, 3 -> `allowedToVerify: true` (`attemptNumber` = 1..3, `remainingIfWrong` = 2..0)
+ * - Attempt >= 4     -> `allowedToVerify: false` (`locked: true`), rejected immediately without comparing hash!
+ * On correct password within slots 1..3, caller invokes `clearBruteforceLockDistributed`.
+ */
+export async function reserveBruteforceAttemptDistributed(
   noteId: string,
   ip: string
-): Promise<{ locked: boolean; remainingAttempts: number }> {
-  const lockKey = `burnnote:brute:${noteId}:${ip}`;
+): Promise<{
+  allowedToVerify: boolean;
+  attemptNumber: number;
+  locked: boolean;
+  remainingAttempts: number;
+}> {
+  const ipKey = getRateLimitIpKey(ip);
+  const lockKey = `burnnote:brute:${noteId}:${ipKey}`;
   const lockoutSec = 15 * 60;
 
   if (isRedisHealthy()) {
@@ -683,7 +806,12 @@ export async function recordFailedBruteforceDistributed(
       return val;
     });
     if (typeof current === 'number') {
-      return { locked: current >= 3, remainingAttempts: Math.max(0, 3 - current) };
+      return {
+        allowedToVerify: current <= 3,
+        attemptNumber: current,
+        locked: current >= 3,
+        remainingAttempts: Math.max(0, 3 - current),
+      };
     }
   }
 
@@ -691,39 +819,113 @@ export async function recordFailedBruteforceDistributed(
     try {
       const { data, error } = await supabaseAdmin.rpc('check_rate_limit', {
         p_key: lockKey,
-        p_limit: 2, // 3rd attempt returns allowed=false, current_count=3
+        p_limit: 3,
         p_window_seconds: lockoutSec,
       });
       if (!error && Array.isArray(data) && data.length > 0) {
         const current = Number(data[0].current_count) || 1;
-        return { locked: current >= 3, remainingAttempts: Math.max(0, 3 - current) };
+        return {
+          allowedToVerify: current <= 3,
+          attemptNumber: current,
+          locked: current >= 3,
+          remainingAttempts: Math.max(0, 3 - current),
+        };
       }
     } catch {}
   }
 
   pruneMapIfNeeded(inMemBruteForce);
-  const record = inMemBruteForce.get(lockKey) || { count: 0, lockedUntil: 0 };
+  const now = Date.now();
+  const existing = inMemBruteForce.get(lockKey);
+  const record =
+    existing && (existing.lockedUntil === 0 || now < existing.lockedUntil)
+      ? existing
+      : { count: 0, lockedUntil: 0 };
   record.count += 1;
-  if (record.count >= 3) {
-    record.lockedUntil = Date.now() + lockoutSec * 1000;
+  if (record.count >= 3 && record.lockedUntil === 0) {
+    record.lockedUntil = now + lockoutSec * 1000;
   }
   inMemBruteForce.set(lockKey, record);
-  return { locked: record.count >= 3, remainingAttempts: Math.max(0, 3 - record.count) };
+  return {
+    allowedToVerify: record.count <= 3,
+    attemptNumber: record.count,
+    locked: record.count >= 3,
+    remainingAttempts: Math.max(0, 3 - record.count),
+  };
+}
+
+/**
+ * Global anti-botnet failed password counter per note across ALL IP addresses.
+ * Once a password-protected note sustains >= 10 failed attempts globally (e.g. distributed proxy botnet),
+ * returns `shouldAutoBurn: true` so the note and its encrypted file are immediately obliterated.
+ */
+export async function recordGlobalNotePasswordFailureDistributed(
+  noteId: string
+): Promise<{ totalFailures: number; shouldAutoBurn: boolean }> {
+  const globalKey = `burnnote:brute:global:${noteId}`;
+  const windowSec = 72 * 60 * 60;
+
+  if (isRedisHealthy()) {
+    const current = await withRedisTimeout(async (c) => {
+      const val = await c.incr(globalKey);
+      if (val === 1) await c.expire(globalKey, windowSec);
+      return val;
+    });
+    if (typeof current === 'number') {
+      return {
+        totalFailures: current,
+        shouldAutoBurn: current >= GLOBAL_NOTE_AUTOBURN_THRESHOLD,
+      };
+    }
+  }
+
+  if (isPgSecurityRpcHealthy()) {
+    try {
+      const { data, error } = await supabaseAdmin.rpc('check_rate_limit', {
+        p_key: globalKey,
+        p_limit: GLOBAL_NOTE_AUTOBURN_THRESHOLD - 1,
+        p_window_seconds: windowSec,
+      });
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const current = Number(data[0].current_count) || 1;
+        return {
+          totalFailures: current,
+          shouldAutoBurn: current >= GLOBAL_NOTE_AUTOBURN_THRESHOLD,
+        };
+      }
+    } catch {}
+  }
+
+  pruneMapIfNeeded(inMemBruteForce);
+  const rec = inMemBruteForce.get(globalKey) || { count: 0, lockedUntil: Date.now() + windowSec * 1000 };
+  rec.count += 1;
+  inMemBruteForce.set(globalKey, rec);
+  return {
+    totalFailures: rec.count,
+    shouldAutoBurn: rec.count >= GLOBAL_NOTE_AUTOBURN_THRESHOLD,
+  };
+}
+
+export async function recordFailedBruteforceDistributed(
+  noteId: string,
+  ip: string
+): Promise<{ locked: boolean; remainingAttempts: number }> {
+  const res = await reserveBruteforceAttemptDistributed(noteId, ip);
+  return { locked: res.locked, remainingAttempts: res.remainingAttempts };
 }
 
 export async function clearBruteforceLockDistributed(noteId: string, ip: string): Promise<void> {
-  const lockKey = `burnnote:brute:${noteId}:${ip}`;
+  const ipKey = getRateLimitIpKey(ip);
+  const lockKey = `burnnote:brute:${noteId}:${ipKey}`;
   inMemBruteForce.delete(lockKey);
 
   if (isRedisHealthy()) {
     await withRedisTimeout((c) => c.del(lockKey));
   }
   if (isSupabaseConfigured()) {
-    supabaseAdmin
-      .from('rate_limit_buckets')
-      .delete()
-      .eq('bucket_key', lockKey)
-      .then(() => {}, () => {});
+    await Promise.allSettled([
+      supabaseAdmin.from('rate_limit_buckets').delete().eq('bucket_key', lockKey),
+    ]);
   }
 }
 
@@ -803,4 +1005,148 @@ export async function logUnauthorizedAdminPageAttempt(ip: string): Promise<void>
       });
     } catch {}
   }
+}
+
+// ==============================================================================
+// 8. Distributed Admin Session Revocation (`jti`) & Global Kill-Switch Epoch
+//    - Immediately invalidates logged-out or stolen 2h admin tokens across all instances
+//    - Supports one-click "Revoke All Active Admin Sessions" emergency kill-switch
+// ==============================================================================
+
+const inMemRevokedAdminJtis = new Map<string, number>(); // jti -> expiresAtMs
+let inMemAdminRevokedBeforeMs = 0;
+
+export async function revokeAdminSessionDistributed(
+  jti: string | null | undefined,
+  ttlSeconds = 2 * 60 * 60 + 60
+): Promise<void> {
+  if (!jti || typeof jti !== 'string') return;
+  const cleanJti = jti.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!cleanJti) return;
+
+  const expiresAtMs = Date.now() + ttlSeconds * 1000;
+  pruneMapIfNeeded(inMemRevokedAdminJtis, 1000);
+  inMemRevokedAdminJtis.set(cleanJti, expiresAtMs);
+
+  const tasks: PromiseLike<unknown>[] = [];
+  if (isRedisHealthy()) {
+    tasks.push(withRedisTimeout((c) => c.set(`burnnote:admin:revoked:${cleanJti}`, '1', { ex: ttlSeconds })));
+  }
+  if (isSupabaseConfigured()) {
+    tasks.push(
+      supabaseAdmin.from('security_state').upsert(
+        {
+          state_key: `admin_revoked:${cleanJti}`,
+          state_value: '1',
+          expires_at: new Date(expiresAtMs).toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'state_key' }
+      )
+    );
+  }
+  if (tasks.length > 0) {
+    await Promise.allSettled(tasks);
+  }
+}
+
+export async function revokeAllAdminSessionsDistributed(): Promise<number> {
+  const cutoffMs = Date.now();
+  inMemAdminRevokedBeforeMs = cutoffMs;
+
+  const tasks: PromiseLike<unknown>[] = [];
+  if (isRedisHealthy()) {
+    tasks.push(withRedisTimeout((c) => c.set('burnnote:admin:revoked_before_ms', String(cutoffMs))));
+  }
+  if (isSupabaseConfigured()) {
+    tasks.push(
+      supabaseAdmin.from('security_state').upsert(
+        {
+          state_key: 'admin_revoked_before_ms',
+          state_value: String(cutoffMs),
+          expires_at: null,
+          updated_at: new Date(cutoffMs).toISOString(),
+        },
+        { onConflict: 'state_key' }
+      )
+    );
+  }
+  if (tasks.length > 0) {
+    await Promise.allSettled(tasks);
+  }
+  return cutoffMs;
+}
+
+export async function isAdminSessionRevokedDistributed(
+  jti: string | null | undefined,
+  issuedAtMs: number
+): Promise<boolean> {
+  const now = Date.now();
+  if (inMemAdminRevokedBeforeMs > 0 && issuedAtMs < inMemAdminRevokedBeforeMs) {
+    return true;
+  }
+
+  const cleanJti = jti ? jti.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : '';
+  if (cleanJti) {
+    const localExp = inMemRevokedAdminJtis.get(cleanJti);
+    if (localExp) {
+      if (now < localExp) return true;
+      inMemRevokedAdminJtis.delete(cleanJti);
+    }
+  }
+
+  // Tier 1: Redis
+  if (isRedisHealthy()) {
+    const res = await withRedisTimeout(async (c) => {
+      const [revokedJti, revokedBefore] = await Promise.all([
+        cleanJti ? c.get(`burnnote:admin:revoked:${cleanJti}`) : Promise.resolve(null),
+        c.get('burnnote:admin:revoked_before_ms'),
+      ]);
+      return { revokedJti, revokedBefore };
+    });
+    if (res) {
+      if (res.revokedJti) {
+        if (cleanJti) inMemRevokedAdminJtis.set(cleanJti, now + 300_000);
+        return true;
+      }
+      const cutoff = Number(res.revokedBefore || 0);
+      if (Number.isFinite(cutoff) && cutoff > 0) {
+        inMemAdminRevokedBeforeMs = Math.max(inMemAdminRevokedBeforeMs, cutoff);
+        if (issuedAtMs < cutoff) return true;
+      }
+      return false;
+    }
+  }
+
+  // Tier 2: Postgres `public.security_state`
+  if (isSupabaseConfigured()) {
+    try {
+      const keys = ['admin_revoked_before_ms'];
+      if (cleanJti) keys.push(`admin_revoked:${cleanJti}`);
+      const { data } = await supabaseAdmin
+        .from('security_state')
+        .select('state_key, state_value, expires_at')
+        .in('state_key', keys);
+
+      if (Array.isArray(data)) {
+        for (const row of data as any[]) {
+          const notExpired = !row.expires_at || new Date(row.expires_at).getTime() > now;
+          if (!notExpired) continue;
+          if (cleanJti && row.state_key === `admin_revoked:${cleanJti}`) {
+            inMemRevokedAdminJtis.set(cleanJti, now + 300_000);
+            return true;
+          }
+          if (row.state_key === 'admin_revoked_before_ms') {
+            const cutoff = Number(row.state_value || 0);
+            if (Number.isFinite(cutoff) && cutoff > 0) {
+              inMemAdminRevokedBeforeMs = Math.max(inMemAdminRevokedBeforeMs, cutoff);
+              if (issuedAtMs < cutoff) return true;
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return false;
 }

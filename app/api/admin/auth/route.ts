@@ -3,9 +3,11 @@ import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { getAuthenticatedSupabaseUser, isSupabaseUserAdmin } from '@/lib/supabase-server';
-import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
+  claimOnceDistributed,
+  isAdminSessionRevokedDistributed,
   isIpBlockedDistributed,
   recordThreatStrikeDistributed,
   shouldLogSecurityEvent,
@@ -16,7 +18,7 @@ import {
   safeTimingCompare,
   signAdminSession,
   verifyAdminSession,
-  verifyTotpCode,
+  verifyTotpCodeWithStep,
 } from '@/lib/crypto-server';
 
 // Strict distributed anti-bruteforce guard for admin login (5 attempts / 15 min per IP)
@@ -73,7 +75,13 @@ export async function POST(req: NextRequest) {
 
   const ip = getRequestIp(req);
 
-  // 0. Check Distributed IP Blocklist
+  // 0. Check IP Allowlist & Distributed IP Blocklist
+  if (!isIpAllowedForAdmin(ip)) {
+    return NextResponse.json(
+      { success: false, error: 'Not Found' },
+      { status: 404, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
   if (await isIpBlockedDistributed(ip)) {
     return NextResponse.json(
       { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' },
@@ -126,21 +134,29 @@ export async function POST(req: NextRequest) {
   const adminSecret = (process.env.ADMIN_SECRET_KEY || '').trim();
   const totpSecret = (process.env.ADMIN_TOTP_SECRET || '').trim();
 
-  // 2. Verify MFA TOTP if ADMIN_TOTP_SECRET is configured
+  // 2. Verify MFA TOTP if ADMIN_TOTP_SECRET is configured (with RFC 6238 §5.2 single-use anti-replay)
   let mfaVerified = false;
   if (totpSecret) {
-    if (!totpCode || !verifyTotpCode(totpSecret, totpCode)) {
+    const totpCheck = totpCode ? verifyTotpCodeWithStep(totpSecret, totpCode) : { valid: false };
+    const normalizedCode = (totpCode || '').replace(/\s+/g, '');
+    const totpFresh =
+      totpCheck.valid && typeof totpCheck.step === 'number'
+        ? await claimOnceDistributed(`admin_totp:${totpCheck.step}:${normalizedCode}`, 120)
+        : false;
+    if (!totpCheck.valid || !totpFresh) {
       await recordThreatStrikeDistributed(ip, 'RATE_LIMIT', false);
       if (shouldLogSecurityEvent(`admin_mfa_fail:${ip}`, 15_000)) {
         await writeAdminAudit(
           email || 'unknown',
           'ADMIN_MFA_FAILED',
           ip,
-          `Invalid TOTP MFA code attempt from IP ${ip}`
+          !totpCheck.valid
+            ? `Invalid TOTP MFA code attempt from IP ${ip}`
+            : `Replayed TOTP MFA code rejected from IP ${ip}`
         );
       }
       return NextResponse.json(
-        { success: false, mfaRequired: true, error: 'Невірний 6-значний код MFA (TOTP).' },
+        { success: false, mfaRequired: true, error: 'Невірний або вже використаний 6-значний код MFA (TOTP).' },
         { status: 401, headers: { 'Cache-Control': 'no-store' } }
       );
     }
@@ -251,13 +267,20 @@ export async function GET(req: NextRequest) {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   };
   const ip = getRequestIp(req);
-  if (await isIpBlockedDistributed(ip)) {
+  if (!isIpAllowedForAdmin(ip) || (await isIpBlockedDistributed(ip))) {
     return NextResponse.json({ authenticated: false }, { status: 200, headers: noStoreHeaders });
+  }
+  const getAllowed = await checkDistributedRateLimit('admin:auth:check', ip, 30, 60);
+  if (!getAllowed) {
+    return NextResponse.json({ authenticated: false }, { status: 429, headers: noStoreHeaders });
   }
   const token = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
   const session = verifyAdminSession(token);
   if (session && session.role === 'admin') {
-    return NextResponse.json({ authenticated: true }, { status: 200, headers: noStoreHeaders });
+    const revoked = await isAdminSessionRevokedDistributed(session.jti, session.iat);
+    if (!revoked) {
+      return NextResponse.json({ authenticated: true }, { status: 200, headers: noStoreHeaders });
+    }
   }
 
   // If ADMIN_TOTP_SECRET is configured, require explicit TOTP login via /security/gate (no silent auto-elevation)

@@ -50,6 +50,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const contentLength = Number(req.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return NextResponse.json(
+      { success: false, error: 'Запит занадто великий.' },
+      { status: 413, headers: noStoreHeaders }
+    );
+  }
+
   let rawBody: unknown;
   try {
     const rawText = await req.text();
@@ -176,6 +184,7 @@ export async function POST(req: NextRequest) {
         success_url: successUrl,
         cancel_url: cancelUrl,
       }),
+      signal: AbortSignal.timeout(10_000),
     });
 
     const npJson = await npRes.json().catch(() => null);

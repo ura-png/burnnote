@@ -4,6 +4,7 @@ import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supa
 import {
   checkAuthRateLimit,
   validateRealEmailForSignup,
+  validatePasswordStrengthForSignup,
   NEUTRAL_SIGNUP_MESSAGE,
 } from '@/lib/auth-server';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
@@ -63,6 +64,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const contentLength = Number(req.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return NextResponse.json(
+      { success: false, error: 'Запит занадто великий.' },
+      { status: 413, headers: noStoreHeaders }
+    );
+  }
+
   let body: unknown;
   try {
     const rawText = await req.text();
@@ -94,14 +103,13 @@ export async function POST(req: NextRequest) {
   if (website && website.trim().length > 0) {
     await recordThreatStrikeDistributed(clientIp, 'ADMIN_BREACH', true);
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`honeypot:signup:${clientIp}`, 3600_000)) {
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: clientIp,
           action: 'HONEYPOT_BOT_FIELD',
           details: `Спрацювала прихована bot-пастка при реєстрації — IP ${clientIp} заблоковано на 24 год.`,
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
     return NextResponse.json(
       { success: false, error: 'Запит заблоковано системою безпеки (403).' },
@@ -109,8 +117,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 1. Distributed Rate Limit (anti-spam signup protection: 3 req / 15 min + 10 / 24h)
-  const allowed = await checkAuthRateLimit('signup', clientIp);
+  // 0C. Breached / low-entropy password hygiene check
+  const passwordCheck = validatePasswordStrengthForSignup(password, email);
+  if (!passwordCheck.valid) {
+    return NextResponse.json(
+      { success: false, error: passwordCheck.error || 'Оберіть надійніший пароль.' },
+      { status: 400, headers: noStoreHeaders }
+    );
+  }
+
+  // 1. Distributed Rate Limit (anti-spam & anti-inbox-bombing: per IP + 24h cap + canonical per-email hash)
+  const allowed = await checkAuthRateLimit('signup', clientIp, email);
   if (!allowed) {
     await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
     return NextResponse.json(

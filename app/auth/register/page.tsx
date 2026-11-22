@@ -16,6 +16,7 @@ export default function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -38,7 +39,7 @@ export default function RegisterPage() {
     }
 
     setIsSubmitting(true);
-    const res = await register(email.trim(), password);
+    const res = await register(email.trim(), password, honeypotWebsite || undefined);
     setIsSubmitting(false);
 
     if (!res.success) {
@@ -86,6 +87,16 @@ export default function RegisterPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <input
+            type="text"
+            name="website"
+            value={honeypotWebsite}
+            onChange={(e) => setHoneypotWebsite(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            className="hidden"
+          />
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
               <Mail className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />

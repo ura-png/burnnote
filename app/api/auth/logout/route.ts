@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
-import { ADMIN_SESSION_COOKIE, USER_SESSION_COOKIE } from '@/lib/crypto-server';
+import { ADMIN_SESSION_COOKIE, USER_SESSION_COOKIE, verifyAdminSession } from '@/lib/crypto-server';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
-import { checkDistributedRateLimit, isIpBlockedDistributed } from '@/lib/rate-limit-server';
+import {
+  checkDistributedRateLimit,
+  isIpBlockedDistributed,
+  revokeAdminSessionDistributed,
+} from '@/lib/rate-limit-server';
 
 export const runtime = 'nodejs';
 
@@ -19,6 +23,12 @@ export async function POST(req: NextRequest) {
   const allowed = await checkDistributedRateLimit('auth:logout', clientIp, 30, 60);
   if (!allowed) {
     return NextResponse.json({ success: false }, { status: 429, headers: noStoreHeaders });
+  }
+
+  const rawAdminToken = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
+  const adminSession = verifyAdminSession(rawAdminToken);
+  if (adminSession?.jti) {
+    await revokeAdminSessionDistributed(adminSession.jti);
   }
 
   // Only invoke Supabase Auth signOut if the request actually carries an sb-* auth cookie

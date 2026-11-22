@@ -43,6 +43,7 @@ export function safeTimingCompare(a: string | null | undefined, b: string | null
 }
 
 export interface AdminSessionPayload {
+  jti: string;
   adminId: string;
   email: string;
   role: 'admin';
@@ -53,7 +54,7 @@ export interface AdminSessionPayload {
 }
 
 /**
- * Sign a short-lived (2h) HttpOnly Admin Session Token with HMAC-SHA256
+ * Sign a short-lived (2h) HttpOnly Admin Session Token with HMAC-SHA256 + unique `jti` for revocation
  */
 export function signAdminSession(input: {
   adminId: string;
@@ -63,6 +64,7 @@ export function signAdminSession(input: {
 }): string {
   const now = Date.now();
   const payload: AdminSessionPayload = {
+    jti: crypto.randomBytes(16).toString('hex'),
     ...input,
     role: 'admin',
     iat: now,
@@ -161,19 +163,24 @@ function base32ToBuffer(base32: string): Buffer {
 
 /**
  * Verify a 6-digit RFC 6238 TOTP code (SHA-1, 30s period, +/- 1 window drift tolerance)
+ * Returns the matched time-step so callers can enforce RFC 6238 §5.2 single-use replay protection.
  */
-export function verifyTotpCode(secretBase32: string, code: string): boolean {
-  if (!secretBase32 || !code) return false;
+export function verifyTotpCodeWithStep(
+  secretBase32: string,
+  code: string
+): { valid: boolean; step?: number } {
+  if (!secretBase32 || !code) return { valid: false };
   const normalized = code.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(normalized)) return false;
+  if (!/^\d{6}$/.test(normalized)) return { valid: false };
 
   try {
     const key = base32ToBuffer(secretBase32);
-    if (key.length === 0) return false;
+    if (key.length === 0) return { valid: false };
     const currentStep = Math.floor(Date.now() / 1000 / 30);
 
     for (const delta of [-1, 0, 1]) {
-      const counter = BigInt(currentStep + delta);
+      const matchedStep = currentStep + delta;
+      const counter = BigInt(matchedStep);
       const buf = Buffer.alloc(8);
       buf.writeBigUInt64BE(counter);
 
@@ -186,13 +193,17 @@ export function verifyTotpCode(secretBase32: string, code: string): boolean {
         (hmac[offset + 3] & 0xff);
       const otp = (binary % 1_000_000).toString().padStart(6, '0');
       if (safeTimingCompare(otp, normalized)) {
-        return true;
+        return { valid: true, step: matchedStep };
       }
     }
   } catch {
-    return false;
+    return { valid: false };
   }
-  return false;
+  return { valid: false };
+}
+
+export function verifyTotpCode(secretBase32: string, code: string): boolean {
+  return verifyTotpCodeWithStep(secretBase32, code).valid;
 }
 
 export interface FileUploadProofPayload {
@@ -291,6 +302,57 @@ export function verifyFileAccessToken(token: string | null | undefined): FileAcc
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as FileAccessTokenPayload;
     if (!parsed.exp || Date.now() > parsed.exp) return null;
     if (!isValidStorageFilePath(parsed.filePath)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export interface NoteBurnTokenPayload {
+  noteId: string;
+  jti: string;
+  exp: number;
+}
+
+/**
+ * Sign a creator-only burn/revoke token allowing the sender to immediately destroy an unread note
+ * if they sent the link to the wrong recipient. Never included in the shareable URL.
+ */
+export function signNoteBurnToken(noteId: string, ttlSeconds: number): string {
+  const clampedTtl = Math.min(72 * 3600 + 300, Math.max(300, Math.floor(ttlSeconds)));
+  const payload: NoteBurnTokenPayload = {
+    noteId,
+    jti: crypto.randomBytes(12).toString('hex'),
+    exp: Date.now() + clampedTtl * 1000,
+  };
+  const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', `note_burn:${getSigningSecret()}`)
+    .update(b64)
+    .digest('hex');
+  return `${b64}.${sig}`;
+}
+
+/**
+ * Verify a creator-only note burn/revoke token (constant-time HMAC + expiry + noteId check).
+ */
+export function verifyNoteBurnToken(
+  token: string | null | undefined,
+  expectedNoteId: string
+): NoteBurnTokenPayload | null {
+  if (!token || token.length > 512) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [b64, sig] = parts;
+    const expected = crypto
+      .createHmac('sha256', `note_burn:${getSigningSecret()}`)
+      .update(b64)
+      .digest('hex');
+    if (!safeTimingCompare(expected, sig)) return null;
+    const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as NoteBurnTokenPayload;
+    if (!parsed.noteId || !parsed.jti || !parsed.exp || Date.now() > parsed.exp) return null;
+    if (!safeTimingCompare(parsed.noteId, expectedNoteId)) return null;
     return parsed;
   } catch {
     return null;

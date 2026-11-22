@@ -4,7 +4,7 @@ import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { isSupabaseUserAdmin } from '@/lib/supabase-server';
 import { sanitizeNextRedirectPath } from '@/lib/auth-server';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
-import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
   isIpBlockedDistributed,
@@ -95,7 +95,7 @@ export async function GET(req: NextRequest) {
   // Automatically issue signed Admin Session cookie if the authenticated user has admin privileges
   // and ADMIN_TOTP_SECRET is not enforcing mandatory 2FA on /security/gate
   const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
-  if (!totpRequired && isSupabaseUserAdmin(data.user)) {
+  if (!totpRequired && isSupabaseUserAdmin(data.user) && isIpAllowedForAdmin(ip)) {
     const adminToken = signAdminSession({
       adminId: data.user.id,
       email: data.user.email || 'admin@burnnote.security',

@@ -68,6 +68,14 @@ export async function POST(req: NextRequest) {
   }
 
   // 3. Enforce 32 KB max webhook payload size & parse JSON
+  const contentLength = Number(req.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > 32_768) {
+    return NextResponse.json(
+      { success: false, error: 'Webhook payload too large.' },
+      { status: 413, headers: noStoreHeaders }
+    );
+  }
+
   let payload: Record<string, unknown>;
   try {
     const rawText = await req.text();
@@ -195,7 +203,7 @@ export async function POST(req: NextRequest) {
 
     if (updErr) {
       return NextResponse.json(
-        { success: false, error: 'Failed to update invoice status: ' + updErr.message },
+        { success: false, error: 'Failed to update invoice status.' },
         { status: 500, headers: noStoreHeaders }
       );
     }
@@ -240,7 +248,7 @@ export async function POST(req: NextRequest) {
 
   if (claimErr) {
     return NextResponse.json(
-      { success: false, error: 'Failed to finalize invoice: ' + claimErr.message },
+      { success: false, error: 'Failed to finalize invoice.' },
       { status: 500, headers: noStoreHeaders }
     );
   }
@@ -285,7 +293,7 @@ export async function POST(req: NextRequest) {
 
   if (subErr) {
     return NextResponse.json(
-      { success: false, error: 'Failed to activate subscription: ' + subErr.message },
+      { success: false, error: 'Failed to activate subscription.' },
       { status: 500, headers: noStoreHeaders }
     );
   }

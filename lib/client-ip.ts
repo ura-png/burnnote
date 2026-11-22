@@ -116,11 +116,49 @@ export function normalizeIp(ip: string | null | undefined): string | null {
     return '::1';
   }
 
-  return trimmed;
+  // Canonical full 8-group lowercase IPv6 so `2001:db8::1` and `2001:0db8:0:0:0:0:0:1` always compare equal
+  return groups.join(':');
 }
 
 export function isValidIp(ip: string | null | undefined): ip is string {
   return normalizeIp(ip) !== null;
+}
+
+/**
+ * Returns whether ADMIN_ALLOWED_IPS is explicitly configured in server environment.
+ */
+export function isAdminAllowlistConfigured(): boolean {
+  return Boolean((process.env.ADMIN_ALLOWED_IPS || '').trim());
+}
+
+/**
+ * Canonical IP allowlist check for admin routes, admin Server Actions, and admin auto-elevation.
+ * Supports IPv4, IPv6 (canonicalized), IPv4-mapped IPv6, and `/64` IPv6 prefixes.
+ */
+export function isIpAllowedForAdmin(ip: string): boolean {
+  const raw = (process.env.ADMIN_ALLOWED_IPS || '').trim();
+  if (!raw) return true; // Open when ADMIN_ALLOWED_IPS is not configured
+  const allowedEntries = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (allowedEntries.length === 0) return true;
+
+  const normClient = normalizeIp(ip);
+  const clientSubnet = normClient ? getRateLimitIpKey(normClient) : null;
+
+  for (const entry of allowedEntries) {
+    const lowerEntry = entry.toLowerCase();
+    if (lowerEntry === ip.trim().toLowerCase()) return true;
+    if (normClient && lowerEntry === normClient) return true;
+    if (clientSubnet && lowerEntry === clientSubnet) return true;
+
+    // Allow canonical IPv6 comparison for allowlist entries
+    const normEntry = normalizeIp(entry);
+    if (normEntry && normClient && normEntry === normClient) return true;
+  }
+
+  return false;
 }
 
 /**

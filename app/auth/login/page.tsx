@@ -55,7 +55,10 @@ function LoginFormContent() {
     setIsSubmitting(false);
 
     if (res.success) {
-      const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/';
+      const safeNext =
+        nextPath.startsWith('/') && !nextPath.startsWith('//') && !nextPath.includes('\\')
+          ? nextPath
+          : '/';
       router.push(safeNext);
       router.refresh();
       return;

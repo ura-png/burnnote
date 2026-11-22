@@ -50,10 +50,23 @@ export async function POST(
         );
       }
       if (rawText.trim()) {
-        const body = JSON.parse(rawText);
-        passwordHashAttempt = body?.passwordHashAttempt || body?.passwordHash;
+        let body: any;
+        try {
+          body = JSON.parse(rawText);
+        } catch {
+          return NextResponse.json(
+            { success: false, error: 'Invalid JSON body.' },
+            { status: 400, headers: baseHeaders }
+          );
+        }
+        passwordHashAttempt = body?.passwordHashAttempt ?? body?.passwordHash;
       }
-    } catch {}
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid request body.' },
+        { status: 400, headers: baseHeaders }
+      );
+    }
 
     // 1. Zod Validation (rate-limit malformed probe floods)
     const validation = consumeNoteSchema.safeParse({ noteId, passwordHashAttempt });

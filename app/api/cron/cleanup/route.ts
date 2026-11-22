@@ -6,14 +6,15 @@ import {
   verifyAdminSession,
 } from '@/lib/crypto-server';
 import { cleanupExpiredNotesAndFiles } from '@/lib/storage-server';
-import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
+  isAdminSessionRevokedDistributed,
   isIpBlockedDistributed,
   recordThreatStrikeDistributed,
 } from '@/lib/rate-limit-server';
 
-function isAuthorizedCronOrAdmin(req: NextRequest): boolean {
+async function isAuthorizedCronOrAdmin(req: NextRequest, clientIp: string): Promise<boolean> {
   // 1. Check Authorization: Bearer <CRON_SECRET | ADMIN_SECRET_KEY> (used by Vercel Cron / schedulers)
   const authHeader = req.headers.get('authorization') || '';
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -26,12 +27,18 @@ function isAuthorizedCronOrAdmin(req: NextRequest): boolean {
     if (adminSecret && safeTimingCompare(bearer, adminSecret)) return true;
   }
 
-  // 2. Check signed 2h HttpOnly Admin Session cookie
+  // 2. Check signed 2h HttpOnly Admin Session cookie (must pass IP allowlist & revocation check)
+  if (!isIpAllowedForAdmin(clientIp)) {
+    return false;
+  }
   try {
     const cookieStore = cookies();
     const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
     const session = verifyAdminSession(token);
-    if (session && session.role === 'admin') return true;
+    if (session && session.role === 'admin') {
+      const revoked = await isAdminSessionRevokedDistributed(session.jti, session.iat);
+      if (!revoked) return true;
+    }
   } catch {}
 
   return false;
@@ -51,7 +58,7 @@ async function handleCleanup(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'Too many requests' }, { status: 429, headers: noStoreHeaders });
   }
 
-  if (!isAuthorizedCronOrAdmin(req)) {
+  if (!(await isAuthorizedCronOrAdmin(req, clientIp))) {
     await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: noStoreHeaders });
   }

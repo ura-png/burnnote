@@ -31,6 +31,8 @@ import {
   extractSaltFromPasswordHash,
   inspectFileSecurity,
   sanitizeAttachmentFilename,
+  detectSensitiveSecrets,
+  evaluatePasswordStrength,
 } from '@/lib/security-and-crypto';
 import { createBurnNoteAction, acceptTermsAction } from '@/app/actions';
 import { fetchAndSolvePowChallenge } from '@/lib/pow-client';
@@ -70,6 +72,7 @@ export default function CreateNoteForm() {
   const [createdResult, setCreatedResult] = useState<{
     noteId: string;
     encryptionKey: string;
+    burnToken?: string;
     maxViews: number;
     expiresInHours: number;
     hasPassword: boolean;
@@ -538,6 +541,7 @@ export default function CreateNoteForm() {
       const payload = {
         noteId: response.noteId,
         encryptionKey: masterKey,
+        burnToken: (response as any).burnToken || undefined,
         maxViews: Number(maxViews),
         expiresInHours: Number(expiresInHours),
         hasPassword: enablePassword,
@@ -545,7 +549,14 @@ export default function CreateNoteForm() {
         notice: response.notice,
       };
 
-      // Route to /created via ephemeral sessionStorage (key never touches server)
+      // Wipe plaintext secrets from React state RAM immediately upon successful encryption & storage
+      setContent('');
+      setPassword('');
+      setConfirmPassword('');
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+
+      // Route to /created via ephemeral sessionStorage (key & burnToken never touch server)
       let routedToCreated = false;
       try {
         sessionStorage.setItem('burnnote_created_payload', JSON.stringify(payload));
@@ -591,6 +602,23 @@ export default function CreateNoteForm() {
   const lineCount = content ? content.split('\n').length : 1;
   const charRatio = Math.min(100, (content.length / Math.max(1, planLimits.maxChars)) * 100);
   const isOverLimit = content.length > planLimits.maxChars;
+  const detectedSecrets = React.useMemo(() => detectSensitiveSecrets(content), [content]);
+  const passwordStrength = React.useMemo(
+    () => (enablePassword && password ? evaluatePasswordStrength(password) : null),
+    [enablePassword, password]
+  );
+
+  const handleApplyMaxProtection = () => {
+    setMaxViews(1);
+    setIsCodeSnippet(true);
+    setIsPrivacyMasked(true);
+    if (isPro) {
+      setExpiresInHours(0.25); // 15 min
+      setBurnAfterReadSeconds(60); // 1 min screen wipe
+      setEnablePassword(true);
+      setShowAdvanced(true);
+    }
+  };
 
   return (
     <form
@@ -772,6 +800,40 @@ export default function CreateNoteForm() {
           </div>
         </div>
       </div>
+
+      {/* 100% Local Zero-Knowledge Sensitive Credential Auto-Detector */}
+      {detectedSecrets.length > 0 && (
+        <div className="px-5 sm:px-6 py-2.5 border-t border-[var(--color-border)] bg-[var(--color-warning-bg,var(--color-background-subtle))] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-center gap-2 text-[var(--color-text-primary)] min-w-0">
+            <ShieldCheck className="w-4 h-4 text-[var(--color-brand)] shrink-0" />
+            <span className="truncate">
+              {lang === 'uk' ? 'Локально виявлено: ' : 'Detected locally: '}
+              <strong>
+                {detectedSecrets
+                  .slice(0, 2)
+                  .map((s) => (lang === 'uk' ? s.labelUk : s.labelEn))
+                  .join(' · ')}
+              </strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleApplyMaxProtection}
+            className="astryx-btn-secondary h-7 px-3 text-[11px] shrink-0"
+          >
+            <Lock className="w-3 h-3" />
+            <span>
+              {lang === 'uk'
+                ? isPro
+                  ? 'Макс. захист (15 хв + пароль)'
+                  : 'Макс. захист (1 перегляд + маска)'
+                : isPro
+                ? 'Max protection (15m + password)'
+                : 'Max protection (1 view + mask)'}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Encrypted File Dropzone */}
       <div className="px-5 sm:px-6 py-3.5 border-t border-[var(--color-border)] bg-[var(--color-background-subtle)]/70">
@@ -1165,6 +1227,48 @@ export default function CreateNoteForm() {
                       placeholder={t.form.passphrasePlaceholder}
                       className="astryx-input w-full px-3.5 py-2 text-xs font-mono"
                     />
+                    {passwordStrength && (
+                      <div className="pt-1 space-y-1">
+                        <div className="grid grid-cols-4 gap-1 h-1">
+                          {[1, 2, 3, 4].map((idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-full transition-colors"
+                              style={{
+                                backgroundColor:
+                                  idx <= passwordStrength.score
+                                    ? passwordStrength.level === 'weak'
+                                      ? 'var(--color-error)'
+                                      : passwordStrength.level === 'fair'
+                                      ? 'var(--color-warning)'
+                                      : 'var(--color-success)'
+                                    : 'var(--color-background-muted)',
+                              }}
+                            />
+                          ))}
+                        </div>
+                        <p className="text-[10px] font-mono text-[var(--color-text-tertiary)] flex items-center justify-between">
+                          <span>
+                            {passwordStrength.level === 'weak'
+                              ? lang === 'uk'
+                                ? 'Слабкий пароль'
+                                : 'Weak password'
+                              : passwordStrength.level === 'fair'
+                              ? lang === 'uk'
+                                ? 'Середня надійність'
+                                : 'Fair strength'
+                              : passwordStrength.level === 'strong'
+                              ? lang === 'uk'
+                                ? 'Надійний пароль'
+                                : 'Strong password'
+                              : lang === 'uk'
+                              ? 'Максимальна криптостійкість'
+                              : 'Excellent entropy'}
+                          </span>
+                          <span>~{passwordStrength.entropyBits} bits</span>
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-1">

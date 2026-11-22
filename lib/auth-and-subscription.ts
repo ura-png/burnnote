@@ -47,7 +47,7 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
     maxChars: 500000, // Up to 500,000 chars (Spec)
     maxFileSizeBytes: 250 * 1024 * 1024, // 250MB (Spec)
     maxTtlHours: 72, // Up to 72h (Spec)
-    allowedViews: [1, 2, 3, 5, 10, 20], // 1–20 views (Spec)
+    allowedViews: [1, 2, 3, 4, 5, 10, 20], // 1–20 views (strict superset of PRO)
     allowPassword: true,
     priorityQueue: true,
     priceMonthlyUah: 999,

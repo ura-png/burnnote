@@ -161,8 +161,14 @@ export async function decryptNote(
       const [, ivB64, cipherB64] = parts;
       const iv = base64ToUint8Array(ivB64);
       const data = base64ToUint8Array(cipherB64);
+      if (iv.length !== 12 || data.length < 16) {
+        throw new Error("Invalid v3 ciphertext IV or authentication tag length.");
+      }
 
       const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
+      if (rawKeyBytes.length !== 32) {
+        throw new Error("Invalid 256-bit AES-GCM key length.");
+      }
       const key = await window.crypto.subtle.importKey(
         "raw",
         rawKeyBytes as any,
@@ -451,17 +457,23 @@ export async function decryptFileFromArrayBuffer(
 
   const bytes = new Uint8Array(buffer);
   const hasBnf3Magic =
-    bytes.length > 16 &&
+    bytes.length >= 32 &&
     bytes[0] === BNF3_MAGIC[0] &&
     bytes[1] === BNF3_MAGIC[1] &&
     bytes[2] === BNF3_MAGIC[2] &&
     bytes[3] === BNF3_MAGIC[3];
 
   const offset = hasBnf3Magic ? 4 : 0;
+  if (bytes.length < offset + 28) {
+    throw new Error("Encrypted file buffer is truncated or corrupted.");
+  }
   const iv = bytes.slice(offset, offset + 12);
   const cipherBytes = bytes.slice(offset + 12);
 
   const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
+  if (rawKeyBytes.length !== 32) {
+    throw new Error("Invalid 256-bit AES-GCM key length.");
+  }
   const key = await window.crypto.subtle.importKey(
     "raw",
     rawKeyBytes as any,
@@ -577,24 +589,53 @@ export function generateSecurePassword(length: number = 24): string {
 
 const DANGEROUS_EXECUTABLE_EXTENSIONS = new Set([
   'exe', 'bat', 'cmd', 'scr', 'pif', 'com', 'msi', 'msp', 'vbs', 'vbe', 'js', 'jse',
-  'ws', 'wsf', 'wsc', 'wsh', 'ps1', 'psm1', 'reg', 'hta', 'cpl', 'jar', 'lnk', 'inf',
-  'dll', 'sys', 'drv', 'apk', 'app', 'dmg', 'pkg', 'deb', 'rpm',
-  // Active browser / script / macro / MOTW-bypass container formats
-  'svg', 'svgz', 'html', 'htm', 'xhtml', 'mht', 'mhtml', 'swf',
+  'ws', 'wsf', 'wsc', 'wsh', 'ps1', 'psm1', 'reg', 'hta', 'cpl', 'jar', 'jnlp', 'lnk', 'inf',
+  'dll', 'sys', 'drv', 'apk', 'app', 'dmg', 'pkg', 'deb', 'rpm', 'wasm',
+  // Active browser / script / server-side / macro / MOTW-bypass container formats
+  'svg', 'svgz', 'html', 'htm', 'xhtml', 'mht', 'mhtml', 'swf', 'xml', 'xsl', 'xslt',
+  'php', 'phtml', 'asp', 'aspx', 'jsp', 'py', 'rb', 'pl',
   'iso', 'img', 'vhd', 'vhdx', 'chm', 'scf', 'url', 'website', 'msc',
   'sh', 'bash', 'zsh', 'command', 'docm', 'xlsm', 'pptm', 'dotm', 'xltm',
 ]);
 
+const WINDOWS_RESERVED_BASENAMES = new Set([
+  'con', 'prn', 'aux', 'nul',
+  'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9',
+  'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9',
+]);
+
 /**
- * Strip Unicode BiDi override characters (e.g. Right-to-Left Override \u202E used to disguise "cod.exe" as "exe.doc")
- * and sanitize path traversal or illegal characters.
+ * Strip Unicode BiDi override characters (e.g. Right-to-Left Override \u202E used to disguise "cod.exe" as "exe.doc"),
+ * path traversal, trailing Windows-stripped dots/spaces, leading dotfiles, reserved Windows device names, and excessive length.
  */
 export function sanitizeAttachmentFilename(rawName: string): string {
-  return (rawName || 'attachment.bin')
+  let cleaned = (rawName || 'attachment.bin')
     .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\u0000-\u001F\u007F]/g, '')
     .replace(/[/\\?%*:|"<>]/g, '_')
     .replace(/\.\.+/g, '.')
-    .trim() || 'attachment.bin';
+    .replace(/^[.\s]+/, '')
+    .replace(/[.\s]+$/, '')
+    .trim();
+
+  if (!cleaned) return 'attachment.bin';
+
+  // Cap filename length to 180 chars while preserving extension
+  if (cleaned.length > 180) {
+    const dotIdx = cleaned.lastIndexOf('.');
+    if (dotIdx > 0 && cleaned.length - dotIdx <= 16) {
+      const ext = cleaned.slice(dotIdx);
+      cleaned = `${cleaned.slice(0, 180 - ext.length)}${ext}`;
+    } else {
+      cleaned = cleaned.slice(0, 180);
+    }
+  }
+
+  const baseName = cleaned.split('.')[0]?.toLowerCase() || '';
+  if (WINDOWS_RESERVED_BASENAMES.has(baseName)) {
+    cleaned = `file_${cleaned}`;
+  }
+
+  return cleaned || 'attachment.bin';
 }
 
 export interface FileSecurityInspection {
@@ -607,10 +648,11 @@ export interface FileSecurityInspection {
 }
 
 /**
- * Inspect a File or decrypted Blob using actual binary Magic Bytes (first 16 bytes) and extension rules:
- * - Blocks raw executable binaries (.exe, .bat, .scr, .cmd, .msi, .ps1, .vbs, .hta, etc.)
- * - Detects disguised executables where an attacker renames a Windows PE (.exe "MZ") or ELF binary to "photo.jpg" or "doc.pdf"
- * - Determines whether a decrypted file is 100% safe for In-Memory Preview (strictly verified PNG/JPEG/GIF/WEBP magic bytes, NEVER .svg or .html)
+ * Inspect a File or decrypted Blob using actual binary Magic Bytes (first 4096 bytes) and extension rules:
+ * - Blocks raw executable binaries (.exe, .bat, .scr, .cmd, .msi, .ps1, .vbs, .hta, .lnk, .xml, etc.)
+ * - Detects disguised executables where an attacker renames a Windows PE ("MZ"), ELF, Mach-O, LNK, or Java class binary
+ * - Scans first 4 KB (defeating whitespace/comment padding bypasses) for <script>/<svg>/<html>/<?xml/PDF embedded JS
+ * - Determines whether a decrypted file is 100% safe for In-Memory Preview (strictly verified PNG/JPEG/GIF/WEBP magic bytes)
  */
 export async function inspectFileSecurity(
   blobOrFile: Blob,
@@ -626,8 +668,8 @@ export async function inspectFileSecurity(
     DANGEROUS_EXECUTABLE_EXTENSIONS.has(ext) ||
     (Boolean(secondExt) && DANGEROUS_EXECUTABLE_EXTENSIONS.has(secondExt));
 
-  // Read first 256 bytes for Magic Bytes & script tag inspection
-  const headerSlice = await blobOrFile.slice(0, 256).arrayBuffer();
+  // Read first 4096 bytes for Magic Bytes & padded script/SVG/PDF-JS inspection
+  const headerSlice = await blobOrFile.slice(0, 4096).arrayBuffer();
   const b = new Uint8Array(headerSlice);
 
   // 1. Check for Windows PE / DOS Executable Magic Bytes: "MZ" (0x4D 0x5A)
@@ -635,15 +677,24 @@ export async function inspectFileSecurity(
   // 2. Check for Linux ELF Executable Magic Bytes: 0x7F 'E' 'L' 'F'
   const isElfBinary =
     b.length >= 4 && b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46;
-  // 3. Check for macOS Mach-O Magic Bytes
-  const isMachO =
+  // 3. Check for macOS Mach-O / Universal Fat Binary / Java .class Magic Bytes
+  const isMachOOrJava =
     b.length >= 4 &&
     ((b[0] === 0xfe && b[1] === 0xed && b[2] === 0xfa && (b[3] === 0xce || b[3] === 0xcf)) ||
-      (b[0] === 0xcf && b[1] === 0xfa && b[2] === 0xed && b[3] === 0xfe));
+      (b[0] === 0xcf && b[1] === 0xfa && b[2] === 0xed && b[3] === 0xfe) ||
+      (b[0] === 0xce && b[1] === 0xfa && b[2] === 0xed && b[3] === 0xfe) ||
+      (b[0] === 0xca && b[1] === 0xfe && b[2] === 0xba && b[3] === 0xbe));
+  // 4. Check for Windows Shell Link (.lnk) Magic Bytes: 0x4C 0x00 0x00 0x00
+  const isWindowsLnk =
+    b.length >= 4 && b[0] === 0x4c && b[1] === 0x00 && b[2] === 0x00 && b[3] === 0x00;
+  // 5. Check for WebAssembly binary Magic Bytes: 0x00 'a' 's' 'm'
+  const isWasmBinary =
+    b.length >= 4 && b[0] === 0x00 && b[1] === 0x61 && b[2] === 0x73 && b[3] === 0x6d;
 
-  const isBinaryExecutable = isWindowsPe || isElfBinary || isMachO;
+  const isBinaryExecutable =
+    isWindowsPe || isElfBinary || isMachOOrJava || isWindowsLnk || isWasmBinary;
 
-  // 4. Verify true raster image Magic Bytes (PNG, JPEG, GIF, WEBP)
+  // 6. Verify true raster image Magic Bytes (PNG, JPEG, GIF, WEBP)
   const isPng =
     b.length >= 8 &&
     b[0] === 0x89 &&
@@ -673,19 +724,37 @@ export async function inspectFileSecurity(
     b[9] === 0x45 &&
     b[10] === 0x42 &&
     b[11] === 0x50;
+  const isPdf =
+    b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d;
 
-  // Check for HTML / SVG script injection disguised as image
+  // Check for HTML / SVG / Active XML script injection across full 4 KB header (defeats whitespace padding)
   const headAscii = new TextDecoder('utf-8', { fatal: false }).decode(b).toLowerCase();
   const containsHtmlOrSvgScript =
     headAscii.includes('<script') ||
     headAscii.includes('<svg') ||
     headAscii.includes('<!doctype html') ||
-    headAscii.includes('<html');
+    headAscii.includes('<html') ||
+    headAscii.includes('<?xml-stylesheet') ||
+    headAscii.includes('<!entity');
 
-  const claimsSafeDocumentOrImage = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'json', 'csv', 'md', 'env'].includes(ext);
+  // Check for active JavaScript / Launch actions inside PDF headers
+  const isMaliciousPdf =
+    isPdf &&
+    (/\/javascript\b/i.test(headAscii) ||
+      /\/launch\b/i.test(headAscii) ||
+      (/\/openaction\b/i.test(headAscii) && /\/js\b/i.test(headAscii)));
+
+  // Check for disguised shell scripts (`#!/bin/...`) masquerading as an image
+  const isShebangScript = b.length >= 2 && b[0] === 0x23 && b[1] === 0x21;
+
+  const claimsSafeDocumentOrImage = [
+    'jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'json', 'csv', 'md', 'env',
+  ].includes(ext);
+  const claimsImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext);
   const isDisguisedExecutable =
     (isBinaryExecutable && claimsSafeDocumentOrImage) ||
-    (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext) && containsHtmlOrSvgScript);
+    (claimsImage && (containsHtmlOrSvgScript || isShebangScript)) ||
+    isMaliciousPdf;
 
   if (isDisguisedExecutable) {
     return {
@@ -694,8 +763,9 @@ export async function inspectFileSecurity(
       detectedMime: 'application/x-msdownload',
       isDisguisedExecutable: true,
       hasDangerousExtension: true,
-      warningReason:
-        'Виявлено маскування виконуваного файлу або скрипту під безпечний документ/зображення (Magic Bytes Mismatch). Файл заблоковано.',
+      warningReason: isMaliciousPdf
+        ? 'Виявлено активний скрипт (/JavaScript або /Launch) усередині PDF-файлу. Файл заблоковано політикою безпеки.'
+        : 'Виявлено маскування виконуваного файлу або скрипту під безпечний документ/зображення (Magic Bytes Mismatch). Файл заблоковано.',
     };
   }
 
@@ -707,7 +777,7 @@ export async function inspectFileSecurity(
       isDisguisedExecutable: false,
       hasDangerousExtension: true,
       warningReason:
-        'Пряме прикріплення виконуваних файлів (.exe, .bat, .cmd, .scr, .msi, .ps1, .vbs, .apk) заборонено політикою безпеки. Запакуйте архів (.zip) або передайте текстовий код.',
+        'Пряме прикріплення виконуваних або активних файлів (.exe, .bat, .cmd, .scr, .msi, .ps1, .vbs, .svg, .html, .xml, .apk) заборонено політикою безпеки. Запакуйте архів (.zip) або передайте текстовий код.',
     };
   }
 
@@ -766,6 +836,162 @@ export async function inspectFileSecurity(
     isDisguisedExecutable: false,
     hasDangerousExtension: false,
   };
+}
+
+// ==============================================================================
+// Proactive Zero-Knowledge Client Security Utilities
+// 1. SHA-256 Out-of-Band Link Integrity Fingerprint (`XXXX-XXXX`)
+// 2. Local Sensitive Secret / API Key / Private Key Leak Detector (0 network calls)
+// 3. Real-Time Password Entropy & Crack-Resistance Evaluator
+// ==============================================================================
+
+/**
+ * Computes a deterministic 8-hex-character verification fingerprint (`XXXX-XXXX`) strictly in the browser
+ * from `SHA-256("burnnote_fp_v1:" + noteId + ":" + masterKey)`.
+ * Allows sender and recipient to verify link authenticity out-of-band without ever revealing the key to the server.
+ */
+export async function computeNoteFingerprint(
+  noteId: string,
+  encryptionKeyBase64: string
+): Promise<string> {
+  if (
+    typeof window === 'undefined' ||
+    !window.crypto?.subtle ||
+    !noteId ||
+    !encryptionKeyBase64
+  ) {
+    return '';
+  }
+  try {
+    const data = new TextEncoder().encode(`burnnote_fp_v1:${noteId}:${encryptionKeyBase64}`);
+    const digest = await window.crypto.subtle.digest('SHA-256', data);
+    const bytes = new Uint8Array(digest);
+    const hex = Array.from(bytes.slice(0, 4))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase();
+    return `${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+  } catch {
+    return '';
+  }
+}
+
+export interface DetectedSecretFinding {
+  id: string;
+  labelUk: string;
+  labelEn: string;
+}
+
+const SENSITIVE_SECRET_RULES: Array<{
+  id: string;
+  regex: RegExp;
+  labelUk: string;
+  labelEn: string;
+}> = [
+  {
+    id: 'private_key',
+    regex: /-----BEGIN\s+(?:RSA|EC|OPENSSH|DSA|PGP)?\s*PRIVATE KEY-----/,
+    labelUk: 'Приватний криптографічний ключ (PEM/SSH)',
+    labelEn: 'Private cryptographic key (PEM/SSH)',
+  },
+  {
+    id: 'aws_key',
+    regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+    labelUk: 'AWS Access Key',
+    labelEn: 'AWS Access Key',
+  },
+  {
+    id: 'github_token',
+    regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/,
+    labelUk: 'GitHub Personal Access Token',
+    labelEn: 'GitHub Access Token',
+  },
+  {
+    id: 'stripe_key',
+    regex: /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b/,
+    labelUk: 'Stripe Live Secret Key',
+    labelEn: 'Stripe Live Secret Key',
+  },
+  {
+    id: 'openai_anthropic_key',
+    regex: /\bsk-(?:proj-|ant-api\d+-)?[A-Za-z0-9_-]{24,}\b/,
+    labelUk: 'AI API ключ (OpenAI / Anthropic)',
+    labelEn: 'AI API Key (OpenAI / Anthropic)',
+  },
+  {
+    id: 'db_uri',
+    regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss):\/\/[^:\s]+:[^@\s]+@[^\s]+/i,
+    labelUk: 'Рядок підключення до БД із паролем',
+    labelEn: 'Database URL with embedded password',
+  },
+  {
+    id: 'jwt_token',
+    regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+    labelUk: 'JWT-токен авторизації',
+    labelEn: 'JWT Auth Token',
+  },
+  {
+    id: 'env_secret',
+    regex: /^\s*[A-Z][A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|API_KEY|TOKEN|PRIVATE_KEY)\s*=\s*\S{6,}/m,
+    labelUk: 'Змінні оточення (.env секрети)',
+    labelEn: 'Environment secrets (.env)',
+  },
+];
+
+/**
+ * 100% Local Zero-Knowledge Secret Scanner: detects high-value credentials in the editor
+ * before encryption and recommends strictest burn/TTL/password settings. Never leaves the browser.
+ */
+export function detectSensitiveSecrets(text: string): DetectedSecretFinding[] {
+  if (!text || text.length < 8) return [];
+  // Cap scan window to first 50k chars so huge Enterprise pastes stay instant (<2ms)
+  const sample = text.length > 50_000 ? text.slice(0, 50_000) : text;
+  const findings: DetectedSecretFinding[] = [];
+  for (const rule of SENSITIVE_SECRET_RULES) {
+    if (rule.regex.test(sample)) {
+      findings.push({
+        id: rule.id,
+        labelUk: rule.labelUk,
+        labelEn: rule.labelEn,
+      });
+    }
+  }
+  return findings;
+}
+
+export interface PasswordStrengthResult {
+  level: 'weak' | 'fair' | 'strong' | 'excellent';
+  score: number; // 0..4
+  entropyBits: number;
+}
+
+/**
+ * Evaluates password entropy & crack resistance locally in browser.
+ */
+export function evaluatePasswordStrength(password: string): PasswordStrengthResult {
+  if (!password) {
+    return { level: 'weak', score: 0, entropyBits: 0 };
+  }
+  let pool = 0;
+  if (/[a-z]/.test(password)) pool += 26;
+  if (/[A-Z]/.test(password)) pool += 26;
+  if (/[0-9]/.test(password)) pool += 10;
+  if (/[^a-zA-Z0-9]/.test(password)) pool += 32;
+
+  const uniqueChars = new Set(password).size;
+  const effectiveLen = Math.min(password.length, uniqueChars * 2);
+  const entropyBits = pool > 0 ? Math.round(effectiveLen * Math.log2(pool)) : 0;
+
+  if (password.length < 8 || entropyBits < 36) {
+    return { level: 'weak', score: 1, entropyBits };
+  }
+  if (entropyBits < 56) {
+    return { level: 'fair', score: 2, entropyBits };
+  }
+  if (entropyBits < 80) {
+    return { level: 'strong', score: 3, entropyBits };
+  }
+  return { level: 'excellent', score: 4, entropyBits };
 }
 
 

@@ -29,6 +29,7 @@ import {
   derivePasswordCombinedMasterKey,
   inspectFileSecurity,
   sanitizeAttachmentFilename,
+  computeNoteFingerprint,
 } from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
 import { formatBytes, formatTimeRemaining } from '@/lib/utils';
@@ -86,6 +87,7 @@ export default function ViewNotePage() {
   const [initialPostReadSeconds, setInitialPostReadSeconds] = useState<number>(300);
   const [isBurningAnimation, setIsBurningAnimation] = useState(false);
   const [isScreenBlurred, setIsScreenBlurred] = useState(false);
+  const [linkFingerprint, setLinkFingerprint] = useState<string>('');
 
   const hasCheckedRef = useRef(false);
   const isConsumingRef = useRef(false);
@@ -171,6 +173,7 @@ export default function ViewNotePage() {
       try {
         sessionStorage.removeItem(`burnnote_key_${noteId}`);
       } catch {}
+      clearClipboardNow();
       burnStorageFileIfFinal(true);
     };
     window.addEventListener('beforeunload', handleTabClose);
@@ -180,7 +183,7 @@ export default function ViewNotePage() {
       window.removeEventListener('pagehide', handleTabClose);
       burnStorageFileIfFinal();
     };
-  }, [noteId, burnStorageFileIfFinal]);
+  }, [noteId, burnStorageFileIfFinal, clearClipboardNow]);
 
   // Revoke any in-memory preview ObjectURL when it changes or when component unmounts
   useEffect(() => {
@@ -202,6 +205,9 @@ export default function ViewNotePage() {
         setEncryptionKey(keyFound);
         activeKeyRef.current = keyFound;
         setKeyMissingError(false);
+        computeNoteFingerprint(noteId, keyFound).then((fp) => {
+          if (fp) setLinkFingerprint(fp);
+        });
         try {
           sessionStorage.setItem(`burnnote_key_${noteId}`, keyFound);
         } catch {}
@@ -276,24 +282,26 @@ export default function ViewNotePage() {
     }, 700);
   }, [isBurningAnimation, router, wipeEphemeralStorage, burnStorageFileIfFinal, previewObjectUrl, clearClipboardNow]);
 
-  // Screen burn countdown timer after reading
+  // Screen burn countdown timer after reading (stable 1s interval; never recreated per tick)
+  const hasActiveCountdown = stage === 'REVEALED' && postReadSeconds !== null;
   useEffect(() => {
-    if (stage !== 'REVEALED' || postReadSeconds === null) return;
-    if (postReadSeconds <= 0) {
-      triggerBurnSequence();
-      return;
-    }
+    if (!hasActiveCountdown) return;
     const timer = setInterval(() => {
       setPostReadSeconds((prev) => {
         if (prev === null || prev <= 1) {
           clearInterval(timer);
-          triggerBurnSequence();
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
+  }, [hasActiveCountdown]);
+
+  useEffect(() => {
+    if (stage === 'REVEALED' && postReadSeconds === 0) {
+      triggerBurnSequence();
+    }
   }, [stage, postReadSeconds, triggerBurnSequence]);
 
   const handleDecryptAndRead = async () => {
@@ -422,7 +430,8 @@ export default function ViewNotePage() {
         setDecryptedContent(rawDecrypted);
       }
 
-      // Immediately strip key from sessionStorage & URL hash once decrypted in RAM
+      // Immediately strip key from sessionStorage & URL hash and wipe plaintext password from RAM
+      setPassword('');
       wipeEphemeralStorage();
       setStage('REVEALED');
     } catch {
@@ -630,17 +639,23 @@ export default function ViewNotePage() {
       if (!blob) return;
 
       const inspection = await inspectFileSecurity(blob, attachedFile.name);
-      if (inspection.isDisguisedExecutable) {
+      if (
+        !inspection.safeToUpload ||
+        inspection.isDisguisedExecutable ||
+        inspection.hasDangerousExtension
+      ) {
         setPreviewWarning(
           inspection.warningReason ||
-            'Виявлено невідповідність вмісту файлу його розширенню (потенційно шкідливий файл).'
+            'Виявлено потенційно небезпечний або замаскований виконуваний файл. Завантаження заблоковано політикою безпеки.'
         );
         return;
       }
 
       const sanitizedFileName = sanitizeAttachmentFilename(attachedFile.name || 'decrypted-file');
 
-      const url = URL.createObjectURL(blob);
+      // Force opaque octet-stream MIME on disk download so browsers never execute active HTML/SVG payloads
+      const safeDownloadBlob = new Blob([blob], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(safeDownloadBlob);
       const a = document.createElement('a');
       a.href = url;
       a.download = sanitizedFileName;
@@ -768,6 +783,18 @@ export default function ViewNotePage() {
                     : lang === 'de'
                     ? 'Passwortgeschützt'
                     : 'Password required'}
+                </span>
+              </div>
+            )}
+
+            {linkFingerprint && (
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2.5">
+                <span className="flex items-center gap-2 text-[var(--color-text-secondary)]">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-success)]" />
+                  {lang === 'uk' ? 'Код цілісності посилання:' : 'Link integrity ID:'}
+                </span>
+                <span className="font-mono font-semibold text-[var(--color-text-primary)] tracking-wider">
+                  {linkFingerprint}
                 </span>
               </div>
             )}
@@ -995,12 +1022,15 @@ export default function ViewNotePage() {
             </div>
 
             <div className="relative">
+              <div className="print-blocked-notice">
+                BurnNote Zero-Knowledge Security: printing or saving decrypted secrets to PDF is disabled.
+              </div>
               <div
                 style={{
                   filter: isScreenBlurred ? 'blur(9px)' : 'none',
                   userSelect: isScreenBlurred ? 'none' : 'auto',
                 }}
-                className="transition-all duration-150"
+                className="transition-all duration-150 no-print-secret"
               >
                 {isCodeMode ? (
                   <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] overflow-hidden font-mono text-xs">
@@ -1128,7 +1158,7 @@ export default function ViewNotePage() {
 
               {previewObjectUrl && (
                 <div
-                  className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-surface)] p-3 space-y-2"
+                  className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-surface)] p-3 space-y-2 no-print-secret"
                   style={{ filter: isScreenBlurred ? 'blur(12px)' : 'none' }}
                 >
                   <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">
@@ -1158,7 +1188,7 @@ export default function ViewNotePage() {
 
               {previewTextContent !== null && (
                 <div
-                  className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-code)] p-3.5 space-y-2"
+                  className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-code)] p-3.5 space-y-2 no-print-secret"
                   style={{ filter: isScreenBlurred ? 'blur(10px)' : 'none' }}
                 >
                   <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">

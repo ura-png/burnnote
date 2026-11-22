@@ -24,11 +24,13 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
-import { getNoteMetadataAction } from '@/app/actions';
+import { getNoteMetadataAction, revokeOwnNoteAction } from '@/app/actions';
+import { computeNoteFingerprint } from '@/lib/security-and-crypto';
 
 export interface CreatedNotePayload {
   noteId: string;
   encryptionKey: string;
+  burnToken?: string;
   maxViews: number;
   expiresInHours: number;
   hasPassword?: boolean;
@@ -43,6 +45,7 @@ interface CreatedNoteModalProps extends CreatedNotePayload {
 export default function CreatedNoteModal({
   noteId,
   encryptionKey,
+  burnToken,
   maxViews,
   expiresInHours,
   hasPassword,
@@ -55,6 +58,57 @@ export default function CreatedNoteModal({
   const [showDetails, setShowDetails] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState(true);
+  const [fingerprint, setFingerprint] = useState<string>('');
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [isRevoking, setIsRevoking] = useState(false);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+  const [wasRevokedByCreator, setWasRevokedByCreator] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    computeNoteFingerprint(noteId, encryptionKey).then((fp) => {
+      if (active && fp) setFingerprint(fp);
+    });
+    return () => {
+      active = false;
+    };
+  }, [noteId, encryptionKey]);
+
+  const handleEmergencyRevoke = async () => {
+    if (!burnToken || isRevoking || liveStatus === 'BURNED') return;
+    if (!confirmRevoke) {
+      setConfirmRevoke(true);
+      setTimeout(() => setConfirmRevoke(false), 5000);
+      return;
+    }
+    setIsRevoking(true);
+    setRevokeError(null);
+    try {
+      const res = await revokeOwnNoteAction(noteId, burnToken);
+      if (res.success) {
+        setLiveStatus('BURNED');
+        setViewsRemaining(0);
+        setWasRevokedByCreator(!res.alreadyBurned);
+        setConfirmRevoke(false);
+        setBurnedAtTime(
+          new Date().toLocaleTimeString(lang === 'uk' ? 'uk-UA' : 'en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
+        try {
+          sessionStorage.removeItem('burnnote_created_payload');
+        } catch {}
+      } else {
+        setRevokeError(res.error || 'Не вдалося відкликати нотатку.');
+      }
+    } catch {
+      setRevokeError('Помилка відкликання нотатки.');
+    } finally {
+      setIsRevoking(false);
+    }
+  };
 
   // Auto-clear clipboard in 30s state
   const [autoClearEnabled, setAutoClearEnabled] = useState(true);
@@ -298,7 +352,7 @@ export default function CreatedNoteModal({
             </button>
           </div>
 
-          <div className="relative overflow-hidden rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] px-3.5 py-3 font-mono text-xs sm:text-sm">
+          <div className="relative overflow-hidden rounded-[10px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] px-3.5 py-3 font-mono text-xs sm:text-sm no-print-secret">
             <AnimatePresence mode="wait">
               {isKeyRevealed ? (
                 <motion.div
@@ -387,7 +441,11 @@ export default function CreatedNoteModal({
             {liveStatus === 'BURNED' ? (
               <span className="inline-flex items-center gap-1.5 text-[var(--color-error-text)] font-medium">
                 <Flame className="w-3.5 h-3.5" />
-                {lang === 'uk'
+                {wasRevokedByCreator
+                  ? lang === 'uk'
+                    ? `Відкликано автором${burnedAtTime ? ` о ${burnedAtTime}` : ''}`
+                    : `Revoked & burned${burnedAtTime ? ` at ${burnedAtTime}` : ''}`
+                  : lang === 'uk'
                   ? `Прочитано та знищено${burnedAtTime ? ` о ${burnedAtTime}` : ''}`
                   : lang === 'pl'
                   ? `Odczytano i usunięto${burnedAtTime ? ` o ${burnedAtTime}` : ''}`
@@ -417,6 +475,60 @@ export default function CreatedNoteModal({
             )}
           </div>
         </div>
+
+        {/* Out-of-Band Verification Fingerprint + Emergency Sender Revoke ("Burn Before Read") */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 text-xs">
+          {fingerprint && (
+            <div
+              title={
+                lang === 'uk'
+                  ? 'Локальний SHA-256 відбиток посилання для звірки з отримувачем (не передається на сервер)'
+                  : 'Local SHA-256 link fingerprint for out-of-band verification (never sent to server)'
+              }
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full astryx-badge font-mono text-[11px]"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-success)]" />
+              <span className="text-[var(--color-text-tertiary)]">
+                {lang === 'uk' ? 'Код перевірки:' : 'Verify ID:'}
+              </span>
+              <strong className="text-[var(--color-text-primary)] tracking-wider">{fingerprint}</strong>
+            </div>
+          )}
+
+          {burnToken && liveStatus === 'ACTIVE' && (
+            <button
+              type="button"
+              disabled={isRevoking}
+              onClick={handleEmergencyRevoke}
+              className={`ml-auto inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-colors disabled:opacity-50 ${
+                confirmRevoke
+                  ? 'astryx-btn-danger'
+                  : 'border border-[var(--color-error-border)] text-[var(--color-error-text)] hover:bg-[var(--color-error-bg)]'
+              }`}
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>
+                {isRevoking
+                  ? lang === 'uk'
+                    ? 'Знищення...'
+                    : 'Burning...'
+                  : confirmRevoke
+                  ? lang === 'uk'
+                    ? 'Підтвердити знищення!'
+                    : 'Confirm instant burn!'
+                  : lang === 'uk'
+                  ? 'Спалити до прочитання'
+                  : 'Revoke & burn now'}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {revokeError && (
+          <div className="p-2.5 rounded-[10px] astryx-badge-danger text-xs">
+            {revokeError}
+          </div>
+        )}
 
         {/* Live Auto-Clear Clipboard Countdown Bar */}
         <AnimatePresence>

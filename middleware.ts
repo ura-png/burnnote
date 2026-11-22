@@ -1,28 +1,18 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
 
 const BLOCKED_HTTP_METHODS = new Set(['TRACE', 'TRACK', 'CONNECT', 'DEBUG']);
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 const SCANNER_UA_REGEX =
-  /\b(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|hydra|acunetix|nessus|openvas|burpcollaborator|havij|commix|wpscan|skipfish|paros)\b/i;
+  /\b(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|hydra|acunetix|nessus|openvas|burpcollaborator|havij|commix|wpscan|skipfish|paros|jaeles|feroxbuster|dalfox)\b/i;
 
 const EXPLOIT_URL_PATTERN =
-  /(\$\{jndi:|%24%7bjndi:|\.\.[/\\]|\.\.%2f|\.\.%5c|%00|<script|%3cscript|union(\+|%20)select|etc\/passwd|win\.ini)/i;
+  /(\$\{jndi:|%24%7bjndi:|\.\.[/\\]|\.\.;[/\\]|\.\.%2f|\.\.%5c|%2525|%00|<script|%3cscript|javascript:|vbscript:|on(?:error|load)\s*=|union(?:\+|%20|%09|\/\*.*?\*\/)+select|etc\/passwd|proc\/self|win\.ini)/i;
 
 const HONEYPOT_PATH_REGEX =
-  /^\/(\.env(\..+)?|\.git(\/.*)?|\.aws(\/.*)?|\.ssh(\/.*)?|wp-login\.php|wp-admin(\/.*)?|wp-config\.php|xmlrpc\.php|phpmyadmin(\/.*)?|pma(\/.*)?|admin\.php|config\.php|backup\.sql|dump\.sql|db\.sql|server-status|actuator(\/.*)?|cgi-bin(\/.*)?|\.DS_Store|vendor\/phpunit(\/.*)?)$/i;
-
-function isIpAllowedForAdmin(ip: string): boolean {
-  const raw = (process.env.ADMIN_ALLOWED_IPS || '').trim();
-  if (!raw) return true; // Open when ADMIN_ALLOWED_IPS is not configured
-  const allowed = raw
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  if (allowed.length === 0) return true;
-  return allowed.includes(ip);
-}
+  /^\/(\.env(\..+)?|api\/\.env(\..+)?|\.git(\/.*)?|\.aws(\/.*)?|\.ssh(\/.*)?|wp-login\.php|wp-admin(\/.*)?|wp-includes(\/.*)?|wp-config\.php|xmlrpc\.php|phpmyadmin(\/.*)?|pma(\/.*)?|adminer(\.php)?|phpinfo\.php|admin\.php|config\.php|backup\.(sql|zip|tar\.gz|tgz|bak)|dump\.sql|db\.sql|server-status|actuator(\/.*)?|debug\/pprof(\/.*)?|telescope(\/.*)?|solr(\/.*)?|cgi-bin(\/.*)?|\.DS_Store|vendor\/phpunit(\/.*)?)$/i;
 
 function isSameOriginUrl(urlValue: string | null, host: string | null): boolean {
   if (!urlValue || !host) return false;
@@ -131,7 +121,19 @@ export function middleware(request: NextRequest) {
     const isWebhookRoute = pathname.startsWith('/api/billing/webhook/');
     const isCronRoute = pathname.startsWith('/api/cron/');
 
-    if (request.method === 'POST' && !isWebhookRoute && !isCronRoute) {
+    if (STATE_CHANGING_METHODS.has(request.method.toUpperCase()) && !isWebhookRoute && !isCronRoute) {
+      const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+      if (secFetchSite === 'cross-site') {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              'Заборонено несанкціонований міжсайтовий запит (CORS / CSRF Shield Violation).',
+          },
+          { status: 403 }
+        );
+      }
+
       if (origin) {
         if (!isSameOriginUrl(origin, host)) {
           return NextResponse.json(
@@ -150,7 +152,7 @@ export function middleware(request: NextRequest) {
           pathname.startsWith('/api/billing/checkout') ||
           pathname.startsWith('/api/files/upload-url') ||
           pathname.startsWith('/api/auth/logout');
-        if (requiresBrowserOrigin && !isSameOriginUrl(referer, host)) {
+        if (requiresBrowserOrigin && !isSameOriginUrl(referer, host) && secFetchSite !== 'same-origin') {
           return NextResponse.json(
             {
               success: false,
@@ -167,5 +169,6 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)'],
+  // Strictly exclude ONLY known static asset routes (never arbitrary `*.png/*.svg` on dynamic routes like `/n/[id]`)
+  matcher: ['/((?!_next/static|favicon\\.ico$|icon\\.svg$|manifest\\.webmanifest$|robots\\.txt$|sitemap\\.xml$).*)'],
 };

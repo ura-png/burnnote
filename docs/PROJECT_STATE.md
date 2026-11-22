@@ -556,6 +556,27 @@
 
 ---
 
+## [2026-11-22 21:33] — Task: Stage 6 Phase 8 — Deep Red-Team Bug Hunt, Race-Condition Elimination & Next-Gen Security Arsenal
+
+- **Змінені файли:** `middleware.ts`, `next.config.mjs`, `lib/client-ip.ts`, `lib/crypto-server.ts`, `lib/rate-limit-server.ts`, `lib/security-and-crypto.ts`, `lib/auth-server.ts`, `lib/auth-and-subscription.ts`, `app/actions.ts`, `app/globals.css`, `app/security/page.tsx`, `app/api/admin/auth/route.ts`, `app/api/security/trap/route.ts`, `app/api/cron/cleanup/route.ts`, `app/api/notes/[id]/consume/route.ts`, `app/api/auth/login/route.ts`, `app/api/auth/signup/route.ts`, `app/api/auth/logout/route.ts`, `app/api/auth/reset-password/route.ts`, `app/api/auth/resend-verification/route.ts`, `app/auth/callback/route.ts`, `app/api/billing/checkout/route.ts`, `app/api/billing/webhook/nowpayments/route.ts`, `app/n/[id]/page.tsx`, `app/request/page.tsx`, `app/auth/login/page.tsx`, `app/auth/register/page.tsx`, `components/CreateNoteForm.tsx`, `components/CreatedNoteModal.tsx`, `components/SecurityTerminalClient.tsx`, `docs/PROJECT_STATE.md`
+- **Знайдені та закриті вразливості / баги (Red-Team Audit):**
+  1. **[CRITICAL] Обхід `middleware.ts` через розширення статичних файлів на динамічних маршрутах:** regex `.*\.(png|svg|...)` у `matcher` дозволяв відправляти `POST /n/bypass.png` із `Next-Action` + чужим `Origin` або `x-middleware-subrequest`, повністю минаючи Edge WAF, CSRF-щит і перевірку методів. Замінено на суворий whitelist лише реальних статичних файлів; CSRF-захист розширено на всі state-changing методи (`POST`/`PUT`/`PATCH`/`DELETE`) + `Sec-Fetch-Site: cross-site`.
+  2. **[CRITICAL] Обхід `ADMIN_ALLOWED_IPS` через Server Actions (`POST /`) + відсутність серверної ануляції адмін-сесій:** `getAdminSession()`, `/security`, `/api/admin/auth`, `/api/auth/login` та `/auth/callback` тепер жорстко перевіряють канонічний `isIpAllowedForAdmin(ip)` (із повною канонізацією IPv6 у `normalizeIp`). Додано унікальний `jti` в адмін-токен + розподілену ануляцію сесій (`revokeAdminSessionDistributed`) при виході та аварійний **Global Kill-Switch** (`adminRevokeAllSessionsAction` — «Скинути всі сесії» в адмінці).
+  3. **[HIGH] Гонка паралельного підбору пароля до нотатки + обхід Anti-Bruteforce через IPv6 `/64`:** 10 паралельних запитів могли пройти перевірку лічильника одночасно. Замінено на атомарне попереднє резервування спроби (`reserveBruteforceAttemptDistributed`) до порівняння хешу, нормалізовано IPv6 `/64` у всіх префіксних лімітах (`meta:<ip>`, `<noteId>:<ip>`) та в Anti-Bruteforce.
+  4. **[HIGH] Cross-Site Self-DoS через Honeypot `<img>`-тег (`/api/security/trap`):** сторонній сайт міг забанити невинного користувача чи адміна через `<img src="https://burnnote-vault.vercel.app/.env">`. Додано детектор `Sec-Fetch-Site: cross-site` + пасивного `Sec-Fetch-Dest` (повертає стелс-`404` без бану жертви) та захист `ADMIN_ALLOWED_IPS`. Розширено сигнатури Edge WAF і Honeypot (`/phpinfo.php`, `/adminer.php`, `/backup.tar.gz`, `..;/`, `javascript:`, `union/**/select`).
+  5. **[HIGH] Обходи файлової безпеки (`lib/security-and-crypto.ts`, `app/n/[id]/page.tsx`):** збільшено вікно сканування Magic Bytes із `256B` до `4096B` (закрито обхід пробілами/коментарями перед `<svg>`/`<script>`), додано детекцію `.lnk`, Mach-O Universal / `.class`, `#!`, `.xml`/`.xslt`, PDF `/JavaScript` + `/Launch`, жорстко заблоковано небезпечні файли в `handleDownloadFile` (примусовий `application/octet-stream`), посилено `sanitizeAttachmentFilename` (хвостові крапки Windows, резервні імена `CON`/`NUL`, ліміт 180 симв.) та сувору перевірку 12B IV / 32B ключа в AES-GCM.
+  6. **[HIGH] RFC 6238 §5.2 захист від повторного використання TOTP (Anti-Replay):** 6-значний TOTP-код адміна тепер одноразовий через `claimOnceDistributed` (`verifyTotpCodeWithStep`).
+  7. **[MEDIUM-HIGH] Інші закриті баги:** прибрано витік `noteId.slice(0, 8)` у `BRUTEFORCE_ATTEMPT`/`BRUTEFORCE_LOCKOUT` логах, прибрано витоки сирих помилок БД в адмін-екшенах і вебхуці NOWPayments, виправлено distributed inbox-bombing на `/api/auth/signup` (`email` у rate-limit), додано фільтр злитих/слабких паролів при реєстрації, `Content-Length` pre-check + `AbortSignal.timeout(10s)` на NOWPayments, відхилення битого JSON (`400`) на `/api/notes/[id]/consume`, одноразовість `burnStorageFileAction`, `await Promise.allSettled` на критичні записи в БД (Serverless safety), rate-limit `30/min` на `GET /api/admin/auth`, антифішингове попередження та BiDi-санітизація на `/request`, очищення `password`/чернетки з React state RAM, фікс дрейфу таймера на `/n/[id]` та `X-Robots-Tag: noindex, nofollow, noarchive`.
+- **Нові фічі безпеки (Next-Gen Security Arsenal):**
+  1. **Екстрене відкликання «Спалити до прочитання» (`revokeOwnNoteAction`, `signNoteBurnToken`, `CreatedNoteModal.tsx`):** автор може миттєво знищити непрочитану нотатку та її файл зі сховища, якщо надіслав посилання не тій людині.
+  2. **Глобальний Anti-Botnet Auto-Burn (`recordGlobalNotePasswordFailureDistributed`):** якщо захищену паролем нотатку атакує ботнет із різних IP і набирається 10 глобальних помилок пароля, нотатка та її файл автоматично самознищуються (`NOTE_AUTOBURNED_BRUTEFORCE`).
+  3. **Локальний Zero-Knowledge сканер секретів + індикатор ентропії пароля (`CreateNoteForm.tsx`):** 100% у браузері виявляє AWS/GitHub/Stripe/AI ключі, приватні PEM/SSH ключі, DB URI з паролями, JWT та `.env` і пропонує 1-клік «Макс. захист», а також оцінює ентропію пароля в бітах.
+  4. **SHA-256 код цілісності посилання (`computeNoteFingerprint` `XXXX-XXXX`):** локально обчислюється на `/created` і `/n/[id]` для позаканальної звірки автентичності посилання без передачі ключа на сервер.
+  5. **Захист від друку / збереження у PDF (`@media print` у `app/globals.css`)** + **Аварійний Kill-Switch усіх адмін-сесій** у консолі `/security`.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 31/31 routes, 13/13 Phase 8 Red-Team Regression Checks PASS + Supabase test cleanup verified)
+
+---
+
 ## Поточний стан системи
 
 | Компонент | Статус | Версія/Деталі |
@@ -571,3 +592,14 @@
 | Plan Limits | ✅ | FREE (2k / 0MB / 24h / 1v), PRO (100k / 50MB / 24h / 1-5v), ENT (500k / 250MB / 72h / 1-20v) |
 | Admin Security | ✅ | `/admin` видалено; `/security/gate` + `/api/admin/auth` (2h HttpOnly Strict, Role, TOTP MFA, IP Allowlist, Audit Logs) |
 | UI Astryx Design System | ✅ | Warm Editorial Light (`#F8F4ED`/`#FFFFFF`/`#15110C`) + Matte Obsidian Dark (`#111112`/`#1B1B1E`), `Figtree` + `JetBrains Mono`, pill-кнопки, Light/Dark toggle |
+
+---
+
+## [2026-11-22 22:00] — Task: Zero-Knowledge SOC Admin Console Upgrade, Strict Prod CSP & RFC 9116 security.txt
+
+- **Змінені файли:** `app/actions.ts`, `lib/rate-limit-server.ts`, `components/SecurityTerminalClient.tsx`, `next.config.mjs`, `app/.well-known/security.txt/route.ts` (створено), `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  - Адмінка `/security`: нова вкладка «Загрози та Аудит» (менеджер блокування IP з терміном 1г/24г/7д/30д + причина, «Розблокувати всі», топ джерел атак із швидким баном), живий self-test інфраструктури (`adminRunSecuritySelfTestAction`), індекс безпеки A+/A/B, лічильники honeypot/авто-банів/auto-burn/revoke, графік активності та загроз за 24 год, квоти сховища/нотаток, експорт логів CSV (захист від CSV formula injection) та JSON, швидкі посилання на зовнішні сканери.
+  - Zero-Knowledge збережено: в адмінці немає вмісту, ciphertext і noteId нотаток — лише агреговані метадані.
+  - Production CSP без `'unsafe-eval'` (лишився лише в dev); додано `/.well-known/security.txt` (RFC 9116).
+- **Поточний статус:** ✅ Verified (`tsc --noEmit` PASS, `npm run build` PASS — 32 маршрути, CSP без unsafe-eval, security.txt 200)

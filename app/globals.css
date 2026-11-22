@@ -412,3 +412,28 @@ html[data-theme='dark'] {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* ==========================================================================
+   Anti-Print / Save-as-PDF Secret Protection
+   Prevents accidental or malicious printing/PDF-capture of decrypted secrets.
+   ========================================================================== */
+@media print {
+  .no-print-secret {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  .print-blocked-notice {
+    display: block !important;
+    border: 1px solid #888;
+    padding: 16px;
+    border-radius: 8px;
+    font-family: monospace;
+    font-size: 13px;
+    text-align: center;
+  }
+}
+
+.print-blocked-notice {
+  display: none;
+}

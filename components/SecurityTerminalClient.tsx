@@ -28,6 +28,11 @@ import {
   HardDrive,
   Check,
   Ban,
+  ExternalLink,
+  Download,
+  Radar,
+  Shield,
+  Sparkles,
 } from 'lucide-react';
 import {
   getRecentSecurityLogsAction,
@@ -35,13 +40,18 @@ import {
   getAdminTelemetryAction,
   adminUpdateUserPlanAction,
   adminBlockIpAction,
+  adminBlockIpWithDurationAction,
   adminUnblockIpAction,
+  adminUnblockAllIpsAction,
   adminCleanupExpiredAction,
   adminGrantPlanByEmailAction,
   adminClearSecurityLogsAction,
   adminSetDefenseShieldModeAction,
   adminApproveInvoiceAction,
+  adminRevokeAllSessionsAction,
+  adminRunSecuritySelfTestAction,
   type AdminTelemetry,
+  type SecuritySelfTestItem,
 } from '@/app/actions';
 import { type PlanType, type BillingCycle } from '@/lib/auth-and-subscription';
 import { formatBytes } from '@/lib/utils';
@@ -52,12 +62,19 @@ export default function SecurityTerminalClient() {
   const router = useRouter();
   const { t } = useLanguage();
 
-  const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'LOGS' | 'USERS' | 'SYSTEM'>('OVERVIEW');
+  const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'THREATS' | 'LOGS' | 'USERS' | 'SYSTEM'>('OVERVIEW');
   const [logs, setLogs] = useState<SecurityLog[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [manualBlockIp, setManualBlockIp] = useState<string>('');
+  const [manualBlockHours, setManualBlockHours] = useState<number>(24);
+  const [manualBlockReason, setManualBlockReason] = useState<string>('ADMIN_MANUAL_BLOCK');
+  const [confirmUnblockAll, setConfirmUnblockAll] = useState<boolean>(false);
+  const [isUnblockingAll, setIsUnblockingAll] = useState<boolean>(false);
+  const [selfTestItems, setSelfTestItems] = useState<SecuritySelfTestItem[] | null>(null);
+  const [selfTestCheckedAt, setSelfTestCheckedAt] = useState<string | null>(null);
+  const [isRunningSelfTest, setIsRunningSelfTest] = useState<boolean>(false);
   const [adminActionNotice, setAdminActionNotice] = useState<string | null>(null);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const [grantEmail, setGrantEmail] = useState<string>('');
@@ -66,6 +83,8 @@ export default function SecurityTerminalClient() {
   const [isGrantingByEmail, setIsGrantingByEmail] = useState<boolean>(false);
   const [isUpdatingShield, setIsUpdatingShield] = useState<boolean>(false);
   const [approvingInvoiceId, setApprovingInvoiceId] = useState<string | null>(null);
+  const [isRevokingAll, setIsRevokingAll] = useState<boolean>(false);
+  const [confirmRevokeAll, setConfirmRevokeAll] = useState<boolean>(false);
 
   const [telemetry, setTelemetry] = useState<AdminTelemetry>({
     activeNotes: 0,
@@ -135,12 +154,97 @@ export default function SecurityTerminalClient() {
     if (res.success) {
       setManualBlockIp('');
       setAdminActionNotice(
-        `IP ${ipToBlock.trim()} blocked for 24h (recorded in admin_audit_logs).`
+        `IP ${ipToBlock.trim()} заблоковано на 24 год (записано в admin_audit_logs).`
       );
       await fetchTelemetry();
     } else {
       setAdminActionNotice(res.error || 'Failed to block IP.');
     }
+  };
+
+  const handleBlockIpWithDuration = async (
+    ipToBlock: string,
+    hours: number = manualBlockHours,
+    reason: string = manualBlockReason
+  ) => {
+    if (!ipToBlock.trim()) return;
+    setAdminActionNotice(null);
+    const res = await adminBlockIpWithDurationAction({
+      ip: ipToBlock.trim(),
+      hours,
+      reason,
+    });
+    if (res.success) {
+      setManualBlockIp('');
+      setAdminActionNotice(
+        `IP ${ipToBlock.trim()} заблоковано на ${hours >= 24 ? `${Math.round(hours / 24)} дн.` : `${hours} год.`} (причина: ${reason}).`
+      );
+      await fetchTelemetry();
+    } else {
+      setAdminActionNotice(res.error || 'Не вдалося заблокувати IP.');
+    }
+  };
+
+  const handleUnblockAllIps = async () => {
+    if (!confirmUnblockAll) {
+      setConfirmUnblockAll(true);
+      setTimeout(() => setConfirmUnblockAll(false), 5000);
+      return;
+    }
+    setIsUnblockingAll(true);
+    setAdminActionNotice(null);
+    try {
+      const res = await adminUnblockAllIpsAction();
+      if (res.success) {
+        setConfirmUnblockAll(false);
+        setAdminActionNotice(`Розблоковано всі активні IP-бани (очищено: ${res.clearedCount || 0}).`);
+        await fetchTelemetry();
+      } else {
+        setAdminActionNotice(res.error || 'Не вдалося очистити список банів.');
+      }
+    } finally {
+      setIsUnblockingAll(false);
+    }
+  };
+
+  const handleRunSelfTest = async () => {
+    setIsRunningSelfTest(true);
+    setAdminActionNotice(null);
+    try {
+      const res = await adminRunSecuritySelfTestAction();
+      if (res.success && res.items) {
+        setSelfTestItems(res.items);
+        setSelfTestCheckedAt(res.checkedAt || new Date().toISOString());
+      } else {
+        setAdminActionNotice(res.error || 'Не вдалося виконати діагностику.');
+      }
+    } finally {
+      setIsRunningSelfTest(false);
+    }
+  };
+
+  const handleExportLogsCsv = () => {
+    // Neutralize Excel/Sheets CSV Formula Injection (=, +, -, @)
+    const csvCell = (val: unknown) => {
+      let str = String(val ?? '').replace(/\r?\n/g, ' ');
+      if (/^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`;
+      }
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+    const header = ['id', 'created_at', 'action', 'ip_address', 'details'].join(',');
+    const rows = logs.map((l) =>
+      [csvCell(l.id), csvCell(l.created_at), csvCell(l.action), csvCell(l.ip_address), csvCell(l.details)].join(',')
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `burnnote-security-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   const handleUnblockIp = async (ipToUnblock: string) => {
@@ -310,6 +414,24 @@ export default function SecurityTerminalClient() {
     await fetchTelemetry();
   };
 
+  const handleRevokeAllAdminSessions = async () => {
+    if (!confirmRevokeAll) {
+      setConfirmRevokeAll(true);
+      setTimeout(() => setConfirmRevokeAll(false), 5000);
+      return;
+    }
+    try {
+      setIsRevokingAll(true);
+      await adminRevokeAllSessionsAction();
+      router.push('/security/gate');
+      router.refresh();
+    } catch {
+      router.push('/');
+    } finally {
+      setIsRevokingAll(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       setIsLoggingOut(true);
@@ -371,6 +493,26 @@ export default function SecurityTerminalClient() {
           </div>
 
           <button
+            onClick={handleRevokeAllAdminSessions}
+            disabled={isRevokingAll}
+            title="Аварійно анулювати всі активні адмін-сесії на всіх пристроях (Global Kill-Switch)"
+            className={`h-9 px-3 sm:px-3.5 text-xs ${
+              confirmRevokeAll
+                ? 'astryx-btn-danger'
+                : 'astryx-btn-secondary text-[var(--color-error-text)]'
+            }`}
+          >
+            <Ban className="w-3.5 h-3.5" />
+            <span>
+              {isRevokingAll
+                ? 'Скидання...'
+                : confirmRevokeAll
+                ? 'Підтвердити Kill-Switch!'
+                : 'Скинути всі сесії'}
+            </span>
+          </button>
+
+          <button
             onClick={handleLogout}
             disabled={isLoggingOut}
             className="astryx-btn-secondary h-9 px-3 sm:px-3.5 text-xs text-[var(--color-error-text)] ml-auto sm:ml-0"
@@ -402,6 +544,11 @@ export default function SecurityTerminalClient() {
       <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] overflow-x-auto no-scrollbar max-w-full">
         {[
           { id: 'OVERVIEW' as const, label: t.admin.tabOverview, icon: BarChart3 },
+          {
+            id: 'THREATS' as const,
+            label: `Загрози та Аудит (${telemetry.blockedIpDetails?.length ?? telemetry.blockedIps?.length ?? 0})`,
+            icon: Radar,
+          },
           { id: 'LOGS' as const, label: `${t.admin.tabLogs} (${logs.length})`, icon: Layers },
           { id: 'USERS' as const, label: t.admin.tabUsers || 'Users & Subscriptions', icon: Users },
           { id: 'SYSTEM' as const, label: t.admin.tabSystem || 'System Health', icon: Cpu },
@@ -633,8 +780,53 @@ export default function SecurityTerminalClient() {
             </div>
           </div>
 
-          {/* Threat Defenses Grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Threat Defenses Grid + Resource Quotas + 24h Traffic & Threats Chart */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="astryx-surface p-4">
+              <div className="flex items-center gap-2 text-[var(--color-text-secondary)] text-xs mb-1">
+                <Shield className="w-3.5 h-3.5 text-[var(--color-success)]" />
+                <span>Індекс безпеки (SOC)</span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <p className="text-xl font-semibold font-mono text-[var(--color-success-text)]">
+                  {telemetry.securityPosture?.securityGrade || 'A+'}
+                </p>
+                <span className="text-xs font-mono text-[var(--color-text-tertiary)]">
+                  {telemetry.securityPosture?.securityScore ?? 90}/100
+                </span>
+              </div>
+            </div>
+            <div className="astryx-surface p-4">
+              <div className="flex items-center gap-2 text-[var(--color-text-secondary)] text-xs mb-1">
+                <Radar className="w-3.5 h-3.5 text-[var(--color-error)]" />
+                <span>Honeypot-пастки</span>
+              </div>
+              <p className="text-xl font-semibold font-mono text-[var(--color-error-text)]">
+                {telemetry.threatBreakdown?.honeypotTraps ?? 0}
+              </p>
+            </div>
+            <div className="astryx-surface p-4">
+              <div className="flex items-center gap-2 text-[var(--color-text-secondary)] text-xs mb-1">
+                <Ban className="w-3.5 h-3.5 text-[var(--color-error)]" />
+                <span>Авто-бани IP (24г)</span>
+              </div>
+              <p className="text-xl font-semibold font-mono text-[var(--color-error-text)]">
+                {telemetry.threatBreakdown?.autoIpBans ?? 0}
+              </p>
+            </div>
+            <div className="astryx-surface p-4">
+              <div className="flex items-center gap-2 text-[var(--color-text-secondary)] text-xs mb-1">
+                <Flame className="w-3.5 h-3.5 text-[var(--color-warning)]" />
+                <span>Botnet Auto-Burn / Revoke</span>
+              </div>
+              <p className="text-xl font-semibold font-mono text-[var(--color-text-primary)]">
+                {(telemetry.threatBreakdown?.bruteforceAutoBurns ?? 0)} /{' '}
+                {(telemetry.threatBreakdown?.creatorRevokes ?? 0)}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div className="astryx-surface p-4">
               <div className="flex items-center gap-2 text-[var(--color-text-secondary)] text-xs mb-1">
                 <Activity className="w-3.5 h-3.5" />
@@ -672,23 +864,457 @@ export default function SecurityTerminalClient() {
               </p>
             </div>
           </div>
+
+          {/* 24h Anonymous Activity & Threat Pulse Chart + Live Storage/Notes Quotas */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="astryx-surface p-4 sm:p-5 lg:col-span-2 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[var(--color-brand)]" />
+                  <span>Активність та відбиті загрози (останні 24 год)</span>
+                </h3>
+                <div className="flex items-center gap-3 text-[11px] text-[var(--color-text-secondary)]">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[var(--color-brand)]" /> Створено
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[var(--color-success)]" /> Спалено
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[var(--color-error)]" /> Загрози
+                  </span>
+                </div>
+              </div>
+
+              {(() => {
+                const buckets = telemetry.activity24h || [];
+                const maxVal = Math.max(
+                  1,
+                  ...buckets.map((b) => Math.max(b.created, b.burned, b.threats))
+                );
+                return (
+                  <div className="grid grid-cols-12 gap-1.5 sm:gap-2 items-end h-32 pt-2">
+                    {buckets.map((b, idx) => (
+                      <div
+                        key={idx}
+                        title={`${b.hourLabel} — Створено: ${b.created} | Спалено: ${b.burned} | Загрози: ${b.threats}`}
+                        className="flex flex-col items-center gap-1.5 h-full justify-end"
+                      >
+                        <div className="w-full flex items-end justify-center gap-0.5 flex-1">
+                          <div
+                            className="w-1.5 sm:w-2 rounded-t bg-[var(--color-brand)] transition-all"
+                            style={{
+                              height: `${b.created > 0 ? Math.max(8, Math.round((b.created / maxVal) * 100)) : 3}%`,
+                              opacity: b.created > 0 ? 1 : 0.2,
+                            }}
+                          />
+                          <div
+                            className="w-1.5 sm:w-2 rounded-t bg-[var(--color-success)] transition-all"
+                            style={{
+                              height: `${b.burned > 0 ? Math.max(8, Math.round((b.burned / maxVal) * 100)) : 3}%`,
+                              opacity: b.burned > 0 ? 1 : 0.2,
+                            }}
+                          />
+                          <div
+                            className="w-1.5 sm:w-2 rounded-t bg-[var(--color-error)] transition-all"
+                            style={{
+                              height: `${b.threats > 0 ? Math.max(8, Math.round((b.threats / maxVal) * 100)) : 3}%`,
+                              opacity: b.threats > 0 ? 1 : 0.2,
+                            }}
+                          />
+                        </div>
+                        <span className="text-[9px] font-mono text-[var(--color-text-tertiary)] hidden sm:block">
+                          {idx % 2 === 0 ? b.hourLabel.slice(0, 2) : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+              <p className="text-[11px] text-[var(--color-text-tertiary)]">
+                Агреговані метадані подій безпеки — без жодного доступу до вмісту чи ID нотаток.
+              </p>
+            </div>
+
+            <div className="astryx-surface p-4 sm:p-5 space-y-4 flex flex-col justify-between">
+              <div className="space-y-3.5">
+                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-[var(--color-text-secondary)]" />
+                  <span>Квоти сховища та БД</span>
+                </h3>
+
+                {(() => {
+                  const usedB = telemetry.storageQuota?.usedBytes ?? telemetry.totalFileBytes ?? 0;
+                  const maxB = telemetry.storageQuota?.maxBytes ?? 750 * 1024 * 1024;
+                  const storagePct = Math.min(100, Math.round((usedB / Math.max(1, maxB)) * 100));
+                  const notesCap = telemetry.storageQuota?.activeNotesCap ?? 5000;
+                  const notesPct = Math.min(100, Math.round((telemetry.activeNotes / Math.max(1, notesCap)) * 100));
+
+                  return (
+                    <div className="space-y-3 text-xs">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between font-mono text-[11px]">
+                          <span className="text-[var(--color-text-secondary)]">Файли (burnnote-files)</span>
+                          <span className="text-[var(--color-text-primary)]">
+                            {formatBytes(usedB)} / {formatBytes(maxB)}
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[var(--color-background-muted)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${Math.max(2, storagePct)}%`,
+                              backgroundColor: storagePct > 80 ? 'var(--color-error)' : 'var(--color-brand)',
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between font-mono text-[11px]">
+                          <span className="text-[var(--color-text-secondary)]">Активні нотатки</span>
+                          <span className="text-[var(--color-text-primary)]">
+                            {telemetry.activeNotes} / {notesCap.toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[var(--color-background-muted)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${Math.max(2, notesPct)}%`,
+                              backgroundColor: notesPct > 80 ? 'var(--color-warning)' : 'var(--color-success)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--color-border)]">
+                <button
+                  type="button"
+                  onClick={handleCleanupStorage}
+                  className="astryx-btn-secondary flex-1 h-8 px-3 text-xs"
+                >
+                  Очистити прострочені
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('THREATS');
+                    handleRunSelfTest();
+                  }}
+                  className="astryx-btn-primary flex-1 h-8 px-3 text-xs"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Діагностика</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* TAB 2: LOGS */}
+      {/* TAB 2: THREATS, IP FIREWALL & SECURITY AUDIT */}
+      {activeTab === 'THREATS' && (
+        <div className="space-y-6">
+          {adminActionNotice && (
+            <div className="p-3 rounded-[12px] astryx-badge-success text-xs font-medium">
+              {adminActionNotice}
+            </div>
+          )}
+
+          {/* Live Security Self-Audit Card */}
+          <div className="astryx-surface p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[var(--color-success)]" />
+                  <span>Живий аудит інфраструктури захисту (Zero-Knowledge Self-Test)</span>
+                </h3>
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  Перевіряє приватність Storage, таблиці розподіленого IPS, ентропію ключів, MFA, CSP та RFC 9116 без доступу до нотаток.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isRunningSelfTest}
+                onClick={handleRunSelfTest}
+                className="astryx-btn-primary h-9 px-4 text-xs disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRunningSelfTest ? 'animate-spin' : ''}`} />
+                <span>{isRunningSelfTest ? 'Перевірка...' : 'Запустити діагностику'}</span>
+              </button>
+            </div>
+
+            {selfTestItems ? (
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {selfTestItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="astryx-panel p-3 flex items-start justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="font-semibold text-[var(--color-text-primary)]">{item.name}</p>
+                        <p className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                          {item.detail}
+                        </p>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                          item.status === 'PASS'
+                            ? 'astryx-badge-success'
+                            : item.status === 'WARN'
+                            ? 'astryx-badge-warning'
+                            : 'astryx-badge-danger'
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {selfTestCheckedAt && (
+                  <p className="text-[11px] font-mono text-[var(--color-text-tertiary)]">
+                    Остання перевірка: {new Date(selfTestCheckedAt).toLocaleTimeString()}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="astryx-panel p-4 text-xs text-[var(--color-text-secondary)]">
+                Натисніть «Запустити діагностику», щоб у реальному часі перевірити стан бакета Storage, розподіленого IPS, секретів та заголовків.
+              </div>
+            )}
+          </div>
+
+          {/* Advanced IP Firewall Manager (Custom Duration + Reason + Unblock All) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="astryx-surface p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                  <Ban className="w-4 h-4 text-[var(--color-error)] shrink-0" />
+                  <span>Менеджер блокування IP (IPv4 / IPv6 /64)</span>
+                </h4>
+                {(telemetry.blockedIpDetails?.length || 0) > 0 && (
+                  <button
+                    type="button"
+                    disabled={isUnblockingAll}
+                    onClick={handleUnblockAllIps}
+                    className={`h-7 px-3 rounded-full text-[11px] font-medium transition-colors ${
+                      confirmUnblockAll
+                        ? 'astryx-btn-danger'
+                        : 'astryx-btn-secondary text-[var(--color-error-text)]'
+                    }`}
+                  >
+                    {isUnblockingAll
+                      ? 'Очищення...'
+                      : confirmUnblockAll
+                      ? 'Підтвердити очищення всіх!'
+                      : 'Розблокувати всі'}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={manualBlockIp}
+                  onChange={(e) => setManualBlockIp(e.target.value)}
+                  placeholder="IPv4 або IPv6..."
+                  className="astryx-input sm:col-span-2 px-3 py-2 text-xs font-mono"
+                />
+                <select
+                  value={manualBlockHours}
+                  onChange={(e) => setManualBlockHours(Number(e.target.value))}
+                  className="astryx-input px-2.5 py-2 text-xs font-mono"
+                >
+                  <option value={1}>1 година</option>
+                  <option value={24}>24 години</option>
+                  <option value={168}>7 днів</option>
+                  <option value={720}>30 днів</option>
+                </select>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={manualBlockReason}
+                  onChange={(e) => setManualBlockReason(e.target.value)}
+                  placeholder="Причина (напр. SPAM_BOT / SCANNER)..."
+                  className="astryx-input flex-1 px-3 py-2 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleBlockIpWithDuration(manualBlockIp, manualBlockHours, manualBlockReason)}
+                  className="astryx-btn-danger h-9 px-4 text-xs"
+                >
+                  Заблокувати IP
+                </button>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-[var(--color-border)]">
+                <p className="text-[11px] uppercase font-semibold text-[var(--color-error-text)]">
+                  Активні заблоковані IP ({telemetry.blockedIpDetails?.length || 0})
+                </p>
+                {!telemetry.blockedIpDetails || telemetry.blockedIpDetails.length === 0 ? (
+                  <p className="text-xs text-[var(--color-text-tertiary)] py-2">
+                    Немає активних заблокованих IP-адрес.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                    {telemetry.blockedIpDetails.map((b) => (
+                      <div
+                        key={b.ip}
+                        className="astryx-panel p-2.5 flex items-center justify-between gap-2 text-xs font-mono"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[var(--color-error-text)] font-semibold truncate">{b.ip}</p>
+                          <p className="text-[10px] text-[var(--color-text-tertiary)] truncate">
+                            {b.reason}
+                            {b.expiresAt ? ` · до ${new Date(b.expiresAt).toLocaleString()}` : ''}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUnblockIp(b.ip)}
+                          className="astryx-btn-secondary h-7 px-2.5 text-[11px] shrink-0"
+                        >
+                          Зняти
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Top Attackers + External Security Scanners Launcher */}
+            <div className="space-y-4">
+              <div className="astryx-surface p-4 sm:p-5 space-y-3">
+                <h4 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-[var(--color-warning)]" />
+                  <span>Топ джерел атак (429 / Honeypot / Bruteforce)</span>
+                </h4>
+                {!telemetry.topAbuseIps || telemetry.topAbuseIps.length === 0 ? (
+                  <p className="text-xs text-[var(--color-text-tertiary)]">
+                    Підозрілих джерел не зафіксовано.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {telemetry.topAbuseIps.map((item) => (
+                      <div
+                        key={item.ip}
+                        className="flex items-center justify-between gap-2 text-xs font-mono py-1.5 border-b border-[var(--color-border)]"
+                      >
+                        <span className="text-[var(--color-text-primary)] truncate">
+                          {item.ip}{' '}
+                          <span className="text-[var(--color-warning-text)]">({item.hits})</span>
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleBlockIpWithDuration(item.ip, 24, 'TOP_ABUSE_24H')}
+                            className="astryx-btn-secondary h-7 px-2 text-[10px] text-[var(--color-error-text)]"
+                          >
+                            24г
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleBlockIpWithDuration(item.ip, 168, 'TOP_ABUSE_7D')}
+                            className="astryx-btn-secondary h-7 px-2 text-[10px] text-[var(--color-error-text)]"
+                          >
+                            7д
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* External Security Auditors Quick Links */}
+              <div className="astryx-surface p-4 sm:p-5 space-y-3">
+                <div className="space-y-0.5">
+                  <h4 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                    <ExternalLink className="w-4 h-4 text-[var(--color-brand)]" />
+                    <span>Зовнішні незалежні сканери безпеки</span>
+                  </h4>
+                  <p className="text-[11px] text-[var(--color-text-secondary)]">
+                    Примітка: якщо у Vercel Firewall активний Bot Challenge, частина автоматичних сканерів отримуватиме 429 Challenge (що є ознакою активного захисту).
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  {[
+                    {
+                      name: 'SSL Labs (TLS)',
+                      url: 'https://www.ssllabs.com/ssltest/analyze.html?d=burnnote-vault.vercel.app',
+                    },
+                    {
+                      name: 'SecurityHeaders',
+                      url: 'https://securityheaders.com/?q=https%3A%2F%2Fburnnote-vault.vercel.app&followRedirects=on',
+                    },
+                    {
+                      name: 'Mozilla Observatory',
+                      url: 'https://developer.mozilla.org/en-US/observatory/analyze?host=burnnote-vault.vercel.app',
+                    },
+                    {
+                      name: 'Hardenize (SSL+DNS)',
+                      url: 'https://www.hardenize.com/report/burnnote-vault.vercel.app',
+                    },
+                    {
+                      name: 'Sucuri SiteCheck',
+                      url: 'https://sitecheck.sucuri.net/results/burnnote-vault.vercel.app',
+                    },
+                    {
+                      name: 'RFC 9116 security.txt',
+                      url: '/.well-known/security.txt',
+                    },
+                  ].map((scanner) => (
+                    <a
+                      key={scanner.name}
+                      href={scanner.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="astryx-panel px-3 py-2 flex items-center justify-between gap-2 hover:border-[var(--color-brand)] transition-colors text-[var(--color-text-primary)] font-medium"
+                    >
+                      <span className="truncate">{scanner.name}</span>
+                      <ExternalLink className="w-3 h-3 text-[var(--color-text-tertiary)] shrink-0" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: LOGS */}
       {activeTab === 'LOGS' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-[var(--color-text-secondary)]">
-              Події безпеки в реальному часі (Supabase Realtime + Upstash Rate-Limiter)
+              Події безпеки в реальному часі (Zero-Knowledge: без вмісту й ID нотаток)
             </span>
-            <button
-              type="button"
-              onClick={handleExportLogsJson}
-              className="astryx-btn-secondary h-8 px-3.5 text-xs"
-            >
-              Експортувати аудит (.JSON)
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportLogsCsv}
+                className="astryx-btn-secondary h-8 px-3.5 text-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Експорт .CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportLogsJson}
+                className="astryx-btn-secondary h-8 px-3.5 text-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Експорт .JSON</span>
+              </button>
+            </div>
           </div>
           <TerminalLogViewer logs={logs} isConnected={isConnected} onClear={handleClearLogs} />
         </div>

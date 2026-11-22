@@ -4,7 +4,7 @@ import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supa
 import { checkAuthRateLimit, NEUTRAL_RESET_MESSAGE } from '@/lib/auth-server';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
-import { isIpBlockedDistributed } from '@/lib/rate-limit-server';
+import { isIpBlockedDistributed, recordThreatStrikeDistributed } from '@/lib/rate-limit-server';
 
 export const runtime = 'nodejs';
 
@@ -49,6 +49,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const contentLength = Number(req.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return NextResponse.json(
+      { success: false, error: 'Запит занадто великий.' },
+      { status: 413, headers: noStoreHeaders }
+    );
+  }
+
   let body: unknown;
   try {
     const rawText = await req.text();
@@ -76,6 +84,7 @@ export async function POST(req: NextRequest) {
 
   const allowed = await checkAuthRateLimit('reset', clientIp, parsed.data.email);
   if (!allowed) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
     return NextResponse.json(
       { success: false, error: 'Забагато запитів. Спробуйте через 15 хвилин.' },
       { status: 429, headers: { ...noStoreHeaders, 'Retry-After': '900' } }

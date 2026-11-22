@@ -147,8 +147,14 @@ function RequestSecretContent() {
     },
   }[lang];
 
-  const promptParam = (searchParams.get('label') || '').trim().slice(0, 120);
-  const senderParam = (searchParams.get('from') || '').trim().slice(0, 60);
+  const stripDangerousChars = (raw: string | null, maxLen: number) =>
+    (raw || '')
+      .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\u0000-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, maxLen);
+
+  const promptParam = stripDangerousChars(searchParams.get('label'), 120);
+  const senderParam = stripDangerousChars(searchParams.get('from'), 60);
   const isFulfillMode = Boolean(promptParam || senderParam || searchParams.get('mode') === 'reply');
 
   // Creator mode (generating a request link)
@@ -295,6 +301,16 @@ function RequestSecretContent() {
             <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
               {r.fulfillDesc}
             </p>
+
+            <div className="p-3 rounded-[10px] astryx-badge-warning text-[11px] leading-relaxed">
+              {lang === 'uk'
+                ? 'Увага: ім’я та опис запиту задані в зовнішньому посиланні й не перевіряються сервером. Переконайтеся, що ви дійсно знаєте одержувача, перш ніж надсилати паролі чи ключі.'
+                : lang === 'pl'
+                ? 'Uwaga: nazwa i opis pochodzą z zewnętrznego linku i nie są weryfikowane. Upewnij się, że znasz odbiorcę przed wysłaniem haseł lub kluczy.'
+                : lang === 'de'
+                ? 'Hinweis: Absendername und Beschreibung stammen aus dem Link und sind nicht verifiziert. Prüfen Sie den Empfänger, bevor Sie Passwörter senden.'
+                : 'Notice: The requester name and prompt come from the URL and are unverified. Verify who sent this link before sharing passwords or keys.'}
+            </div>
           </div>
 
           {!generatedReplyUrl ? (

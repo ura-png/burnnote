@@ -387,16 +387,82 @@ export async function checkAuthRateLimit(
 }
 
 // ==============================================================================
-// 3. Safe Redirect & Neutral Auth Helpers
+// 3. Safe Redirect, Password Hygiene & Neutral Auth Helpers
 // ==============================================================================
+
+const COMMON_BREACHED_PASSWORDS = new Set<string>([
+  '12345678',
+  '123456789',
+  '1234567890',
+  'password',
+  'password1',
+  'password123',
+  'qwerty123',
+  'qwertyuiop',
+  '11111111',
+  '00000000',
+  'admin123',
+  'letmein1',
+  'welcome1',
+  'iloveyou',
+  'abc12345',
+  'zaq12wsx',
+  'passw0rd',
+  'burnnote',
+  'burnnote123',
+]);
+
+export function validatePasswordStrengthForSignup(
+  password: string,
+  email?: string
+): { valid: boolean; error?: string } {
+  const trimmed = password.trim();
+  if (trimmed.length < 8) {
+    return { valid: false, error: 'Пароль має містити щонайменше 8 символів.' };
+  }
+  const lower = trimmed.toLowerCase();
+  if (COMMON_BREACHED_PASSWORDS.has(lower)) {
+    return {
+      valid: false,
+      error: 'Цей пароль занадто поширений і є у злитих базах. Оберіть надійніший пароль.',
+    };
+  }
+  // Reject passwords composed of a single repeated character (e.g. "aaaaaaaa")
+  if (/^(.)\1+$/.test(trimmed)) {
+    return {
+      valid: false,
+      error: 'Пароль занадто простий (однакові символи). Додайте різні літери, цифри або символи.',
+    };
+  }
+  // Reject password identical to email or email local-part
+  if (email) {
+    const cleanEmail = email.trim().toLowerCase();
+    const localPart = cleanEmail.split('@')[0] || '';
+    if (lower === cleanEmail || (localPart.length >= 4 && lower === localPart)) {
+      return {
+        valid: false,
+        error: 'Пароль не може збігатися з вашою електронною поштою.',
+      };
+    }
+  }
+  return { valid: true };
+}
 
 export function sanitizeNextRedirectPath(rawNext: string | null | undefined): string {
   if (!rawNext) return '/';
-  const trimmed = rawNext.trim();
+  const trimmed = rawNext.replace(/[\u0000-\u001F\u007F]/g, '').trim();
   if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
     return '/';
   }
-  return trimmed;
+  try {
+    const parsed = new URL(trimmed, 'https://burnnote.invalid');
+    if (parsed.origin !== 'https://burnnote.invalid') {
+      return '/';
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return '/';
+  }
 }
 
 export const NEUTRAL_SIGNUP_MESSAGE =
