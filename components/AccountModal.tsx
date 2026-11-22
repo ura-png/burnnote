@@ -23,6 +23,7 @@ export default function AccountModal() {
     isAccountModalOpen,
     closeAccountModal,
     isPro,
+    isEnterprise,
     isEmailConfirmed,
     logout,
     openCheckoutModal,
@@ -73,8 +74,10 @@ export default function AccountModal() {
     setResendState(res.message || res.error || null);
   };
 
+  const dateLocale =
+    lang === 'uk' ? 'uk-UA' : lang === 'pl' ? 'pl-PL' : lang === 'de' ? 'de-DE' : 'en-US';
   const formattedExpiresAt = user.planExpiresAt
-    ? new Date(user.planExpiresAt).toLocaleDateString('uk-UA', {
+    ? new Date(user.planExpiresAt).toLocaleDateString(dateLocale, {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
@@ -189,7 +192,11 @@ export default function AccountModal() {
                     {t.account.currentPlan}
                   </p>
                   <p className="text-sm font-semibold text-[var(--color-text-primary)]">
-                    {user.plan} · {isPro ? t.account.planCyberShield : t.account.planBasic}
+                    {isEnterprise
+                      ? 'ENTERPRISE'
+                      : isPro
+                      ? `${user.plan} · ${t.account.planCyberShield}`
+                      : `${user.plan} · ${t.account.planBasic}`}
                   </p>
                 </div>
               </div>
@@ -238,15 +245,39 @@ export default function AccountModal() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
               <div className="astryx-panel px-3 py-2.5 flex items-center gap-2 text-[var(--color-text-primary)]">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0" />
-                <span>{isPro ? t.pricing.featCharLimitPro : t.pricing.featCharLimitFree}</span>
+                <span>
+                  {isEnterprise
+                    ? t.pricing.featCharLimitEnt
+                    : isPro
+                    ? t.pricing.featCharLimitPro
+                    : t.pricing.featCharLimitFree}
+                </span>
               </div>
               <div className="astryx-panel px-3 py-2.5 flex items-center gap-2 text-[var(--color-text-primary)]">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0" />
-                <span>{isPro ? t.pricing.featFilePro : t.pricing.featFileFree}</span>
+                <span>
+                  {isEnterprise
+                    ? t.pricing.featFileEnt
+                    : isPro
+                    ? t.pricing.featFilePro
+                    : t.pricing.featFileFree}
+                </span>
               </div>
               <div className="astryx-panel px-3 py-2.5 flex items-center gap-2 text-[var(--color-text-primary)]">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0" />
-                <span>{isPro ? t.pricing.featTtlPro : t.pricing.featTtlFree}</span>
+                <span>
+                  {isEnterprise
+                    ? lang === 'uk'
+                      ? 'Таймери до 72 год · 1–20 переглядів'
+                      : lang === 'pl'
+                      ? 'Czas życia do 72 godz. · 1–20 odczytów'
+                      : lang === 'de'
+                      ? 'Laufzeit bis 72 Std. · 1–20 Aufrufe'
+                      : 'Up to 72h TTL · 1–20 views'
+                    : isPro
+                    ? t.pricing.featTtlPro
+                    : t.pricing.featTtlFree}
+                </span>
               </div>
               <div className="astryx-panel px-3 py-2.5 flex items-center gap-2 text-[var(--color-text-primary)]">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0" />

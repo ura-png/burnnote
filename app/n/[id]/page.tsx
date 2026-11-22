@@ -713,7 +713,13 @@ export default function ViewNotePage() {
               </span>
               <span className="font-semibold text-[var(--color-error-text)]">
                 {metadata?.viewsRemaining && metadata.viewsRemaining > 1
-                  ? `${metadata.viewsRemaining} views remaining`
+                  ? lang === 'uk'
+                    ? `Залишилось переглядів: ${metadata.viewsRemaining}`
+                    : lang === 'pl'
+                    ? `Pozostało odczytów: ${metadata.viewsRemaining}`
+                    : lang === 'de'
+                    ? `Verbleibende Aufrufe: ${metadata.viewsRemaining}`
+                    : `${metadata.viewsRemaining} views remaining`
                   : t.view.strictOneView}
               </span>
             </div>
@@ -1092,9 +1098,21 @@ export default function ViewNotePage() {
                     <Download className="w-3.5 h-3.5" />
                     <span>
                       {isDownloadingFile
-                        ? 'Decrypting...'
+                        ? lang === 'uk'
+                          ? 'Розшифрування...'
+                          : lang === 'pl'
+                          ? 'Odszyfrowywanie...'
+                          : lang === 'de'
+                          ? 'Entschlüsselung...'
+                          : 'Decrypting...'
                         : !decryptedBlobCache && attachedFile.storage === 'supabase' && fileBurnedInStorage
-                        ? 'Downloaded & purged'
+                        ? lang === 'uk'
+                          ? 'Завантажено та знищено'
+                          : lang === 'pl'
+                          ? 'Pobrano i usunięto'
+                          : lang === 'de'
+                          ? 'Geladen & gelöscht'
+                          : 'Downloaded & purged'
                         : t.view.saveFileBtn}
                     </span>
                   </button>

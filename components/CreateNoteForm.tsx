@@ -398,7 +398,15 @@ export default function CreateNoteForm() {
         const encryptedFileResult = await encryptFileToBlob(selectedFile, effectiveEncryptionKey);
 
         // 1B. Request short-lived Signed Upload URL from server (enforces plan, Terms Gate, Upstash RL)
-        setEncryptionStatus('Authorizing encrypted Storage slot...');
+        setEncryptionStatus(
+          lang === 'uk'
+            ? 'Підготовка захищеного сховища...'
+            : lang === 'pl'
+            ? 'Przygotowanie bezpiecznego magazynu...'
+            : lang === 'de'
+            ? 'Sicherer Speicher wird vorbereitet...'
+            : 'Preparing encrypted storage...'
+        );
         let uploadRes = await fetch('/api/files/upload-url', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -431,13 +439,21 @@ export default function CreateNoteForm() {
 
         // 1C. Upload encrypted binary blob DIRECTLY to Supabase Storage (bypasses Vercel 4.5MB limit)
         setUploadProgress(0);
-        setEncryptionStatus('Uploading encrypted blob (0%)...');
+        const uploadLabel =
+          lang === 'uk'
+            ? 'Завантаження зашифрованого файлу'
+            : lang === 'pl'
+            ? 'Przesyłanie zaszyfrowanego pliku'
+            : lang === 'de'
+            ? 'Verschlüsselte Datei wird hochgeladen'
+            : 'Uploading encrypted file';
+        setEncryptionStatus(`${uploadLabel} (0%)...`);
         await uploadEncryptedBlobToSignedUrl(
           uploadJson.signedUrl,
           encryptedFileResult.encryptedBlob,
           (pct) => {
             setUploadProgress(pct);
-            setEncryptionStatus(`Uploading encrypted blob (${pct}%)...`);
+            setEncryptionStatus(`${uploadLabel} (${pct}%)...`);
           }
         );
 
@@ -834,7 +850,15 @@ export default function CreateNoteForm() {
             {uploadProgress !== null && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-mono text-[var(--color-text-secondary)]">
-                  <span>Uploading encrypted binary blob</span>
+                  <span>
+                    {lang === 'uk'
+                      ? 'Завантаження зашифрованого файлу'
+                      : lang === 'pl'
+                      ? 'Przesyłanie zaszyfrowanego pliku'
+                      : lang === 'de'
+                      ? 'Verschlüsselte Datei wird hochgeladen'
+                      : 'Uploading encrypted file'}
+                  </span>
                   <span>{uploadProgress}%</span>
                 </div>
                 <div className="h-1.5 rounded-full bg-[var(--color-background-muted)] overflow-hidden">
@@ -859,7 +883,11 @@ export default function CreateNoteForm() {
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
           >
             <Flame className="w-3.5 h-3.5 text-[var(--color-error)]" />
-            <span>{maxViews === 1 ? t.form.burnOnReadTag : `${maxViews} views max`}</span>
+            <span>
+              {maxViews === 1
+                ? t.form.burnOnReadTag
+                : `${maxViews} ${t.modal.viewsSuffix}`}
+            </span>
           </button>
 
           <button

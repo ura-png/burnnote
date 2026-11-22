@@ -105,7 +105,12 @@ export default function CheckoutModal() {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-[2px]">
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !isCreatingInvoice) closeCheckoutModal();
+        }}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-[2px]"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.98, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -139,7 +144,7 @@ export default function CheckoutModal() {
             </h2>
             <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
               Анонімна автоматична оплата криптовалютою (USDT, BTC, ETH, LTC, TON, SOL). Активація
-              тарифу відбувається автоматично після підтвердження IPN вебхука в мережі.
+              тарифу відбувається автоматично після підтвердження транзакції в мережі.
             </p>
           </div>
 
@@ -147,12 +152,12 @@ export default function CheckoutModal() {
           <div className="astryx-panel p-4 space-y-2.5 text-xs">
             <div className="flex items-center justify-between text-[var(--color-text-secondary)]">
               <span>Тарифний план</span>
-              <span className="font-semibold text-[var(--color-text-primary)]">{plan} TIER</span>
+              <span className="font-semibold text-[var(--color-text-primary)]">{plan}</span>
             </div>
             <div className="flex items-center justify-between text-[var(--color-text-secondary)]">
               <span>Термін дії</span>
               <span className="font-medium text-[var(--color-text-primary)]">
-                30 днів (автоматично після IPN)
+                30 днів (автоматична активація)
               </span>
             </div>
             <div className="flex items-center justify-between text-[var(--color-text-secondary)]">
