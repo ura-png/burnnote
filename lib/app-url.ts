@@ -35,7 +35,7 @@ function isTrustedProductionHostname(hostname: string): boolean {
     const configuredHost = new URL(getConfiguredProductionOrigin()).hostname.toLowerCase();
     if (h === configuredHost) return true;
   } catch {}
-  return h === 'burnnote-vault.vercel.app' || h === 'burnnote-eta.vercel.app';
+  return h === 'burnnote-vault.vercel.app';
 }
 
 /**
