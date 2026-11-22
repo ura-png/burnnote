@@ -177,11 +177,12 @@ export async function POST(req: NextRequest) {
     { status: 200, headers: noStoreHeaders }
   );
 
-  if (emailConfirmed && isSupabaseUserAdmin(authUser)) {
+  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
+  if (!totpRequired && emailConfirmed && isSupabaseUserAdmin(authUser)) {
     const adminToken = signAdminSession({
       adminId: authUser.id,
       email: authUser.email || email,
-      mfaVerified: true,
+      mfaVerified: false,
       ip: clientIp,
     });
     response.cookies.set(ADMIN_SESSION_COOKIE, adminToken, {

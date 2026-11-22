@@ -29,53 +29,54 @@ export function getConfiguredProductionOrigin(): string {
   return DEFAULT_PROD_ORIGIN;
 }
 
+function isTrustedProductionHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  try {
+    const configuredHost = new URL(getConfiguredProductionOrigin()).hostname.toLowerCase();
+    if (h === configuredHost) return true;
+  } catch {}
+  return h === 'burnnote-vault.vercel.app' || h === 'burnnote-eta.vercel.app';
+}
+
 /**
  * Safely resolves the canonical public origin for auth callbacks, email verification links, and billing redirects.
- * - Uses `x-forwarded-host` / `host` validated against a strict hostname regex (blocks Host Header Injection).
- * - In production (`NODE_ENV === 'production'`), NEVER returns `localhost` or `127.0.0.1` (prevents OAuth/email links pointing to localhost).
+ * - Blocks Host Header Injection / Password Reset Poisoning by verifying the hostname against our trusted production domains.
+ * - In production (`NODE_ENV === 'production'`), NEVER returns `localhost`, `127.0.0.1`, or an untrusted third-party host.
  */
 export function getCanonicalAppOrigin(req: NextRequest): string {
   const isProd = process.env.NODE_ENV === 'production';
 
-  const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
   const hostHeader = req.headers.get('host')?.trim();
-  const candidateHost = forwardedHost || hostHeader || '';
+  const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const candidateHost = hostHeader || forwardedHost || '';
 
   if (candidateHost && SAFE_HOST_REGEX.test(candidateHost)) {
     const hostnameOnly = candidateHost.split(':')[0].toLowerCase();
-    if (!isLocalHostname(hostnameOnly)) {
-      const rawProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
-      const proto = rawProto === 'http' && !isProd ? 'http' : 'https';
-      return `${proto}://${candidateHost}`;
-    }
-    if (!isProd) {
+    if (!isProd && isLocalHostname(hostnameOnly)) {
       return `http://${candidateHost}`;
+    }
+    if (isTrustedProductionHostname(hostnameOnly)) {
+      return `https://${candidateHost}`;
     }
   }
 
-  try {
-    const nextOrigin = req.nextUrl.origin.replace(/\/+$/, '');
-    const parsed = new URL(nextOrigin);
-    if (!isProd || !isLocalHostname(parsed.hostname)) {
-      return parsed.origin;
-    }
-  } catch {
-    // Fall through
+  if (!isProd) {
+    try {
+      const nextOrigin = req.nextUrl.origin.replace(/\/+$/, '');
+      const parsed = new URL(nextOrigin);
+      if (isLocalHostname(parsed.hostname)) {
+        return parsed.origin;
+      }
+    } catch {}
   }
 
   return getConfiguredProductionOrigin();
 }
 
 /**
- * Resolves the publicly reachable origin for server-to-server IPN webhooks (never localhost).
+ * Resolves the publicly reachable origin for server-to-server IPN webhooks.
+ * Strictly returns the configured production origin so `X-Forwarded-Host` can NEVER hijack payment webhooks.
  */
-export function getIpnCallbackOrigin(req: NextRequest): string {
-  const origin = getCanonicalAppOrigin(req);
-  try {
-    const parsed = new URL(origin);
-    if (!isLocalHostname(parsed.hostname)) {
-      return parsed.origin;
-    }
-  } catch {}
+export function getIpnCallbackOrigin(_req?: NextRequest): string {
   return getConfiguredProductionOrigin();
 }

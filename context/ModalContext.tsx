@@ -65,15 +65,6 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     setIsTermsOpen(false);
   }, []);
 
-  // Silently sync server-side HttpOnly Terms cookie for returning users who already accepted
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(TERMS_STORAGE_KEY) === 'true') {
-        acceptTermsAction().catch(() => {});
-      }
-    } catch {}
-  }, []);
-
   const openSecurityArch = useCallback(() => setIsSecurityArchOpen(true), []);
   const closeSecurityArch = useCallback(() => setIsSecurityArchOpen(false), []);
 

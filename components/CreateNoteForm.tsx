@@ -389,12 +389,28 @@ export default function CreateNoteForm() {
 
         // 1B. Request short-lived Signed Upload URL from server (enforces plan, Terms Gate, Upstash RL)
         setEncryptionStatus('Authorizing encrypted Storage slot...');
-        const uploadRes = await fetch('/api/files/upload-url', {
+        let uploadRes = await fetch('/api/files/upload-url', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ fileSizeBytes: encryptedFileResult.encryptedSizeBytes }),
         });
-        const uploadJson = await uploadRes.json().catch(() => ({}));
+        let uploadJson = await uploadRes.json().catch(() => ({}));
+
+        if ((!uploadRes.ok || !uploadJson.success) && uploadJson.termsRequired) {
+          let acceptedLocally = false;
+          try {
+            acceptedLocally = localStorage.getItem(TERMS_STORAGE_KEY) === 'true';
+          } catch {}
+          if (acceptedLocally) {
+            await acceptTermsAction().catch(() => {});
+            uploadRes = await fetch('/api/files/upload-url', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fileSizeBytes: encryptedFileResult.encryptedSizeBytes }),
+            });
+            uploadJson = await uploadRes.json().catch(() => ({}));
+          }
+        }
 
         if (!uploadRes.ok || !uploadJson.success || !uploadJson.signedUrl) {
           if (uploadJson.termsRequired) {

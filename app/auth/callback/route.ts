@@ -6,6 +6,11 @@ import { sanitizeNextRedirectPath } from '@/lib/auth-server';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
+  checkDistributedRateLimit,
+  isIpBlockedDistributed,
+  recordThreatStrikeDistributed,
+} from '@/lib/rate-limit-server';
+import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_TTL_SECONDS,
   signAdminSession,
@@ -20,14 +25,33 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(req: NextRequest) {
   const url = req.nextUrl;
-  const code = url.searchParams.get('code');
+  const code = (url.searchParams.get('code') || '').trim();
   const nextPath = sanitizeNextRedirectPath(url.searchParams.get('next'));
   const appBase = getCanonicalAppOrigin(req);
+  const ip = extractClientIpFromHeaders(req.headers);
+
+  if (await isIpBlockedDistributed(ip)) {
+    return NextResponse.redirect(new URL('/auth/login?error=access_restricted', appBase));
+  }
+
+  const allowed = await checkDistributedRateLimit('auth:callback', ip, 15, 60);
+  if (!allowed) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    return NextResponse.redirect(new URL('/auth/login?error=rate_limited', appBase));
+  }
 
   const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
 
-  if (!code || !supabaseUrl || !supabaseAnonKey) {
+  // Validate PKCE authorization code format before making upstream Supabase Auth request
+  if (
+    !code ||
+    code.length < 10 ||
+    code.length > 256 ||
+    !/^[a-zA-Z0-9._-]+$/.test(code) ||
+    !supabaseUrl ||
+    !supabaseAnonKey
+  ) {
     return NextResponse.redirect(new URL('/auth/login?error=invalid_callback', appBase));
   }
 
@@ -65,18 +89,17 @@ export async function GET(req: NextRequest) {
         },
         { onConflict: 'id', ignoreDuplicates: true }
       );
-    } catch {
-      // Non-blocking if migration hasn't been applied yet
-    }
+    } catch {}
   }
 
   // Automatically issue signed Admin Session cookie if the authenticated user has admin privileges
-  if (isSupabaseUserAdmin(data.user)) {
-    const ip = extractClientIpFromHeaders(req.headers);
+  // and ADMIN_TOTP_SECRET is not enforcing mandatory 2FA on /security/gate
+  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
+  if (!totpRequired && isSupabaseUserAdmin(data.user)) {
     const adminToken = signAdminSession({
       adminId: data.user.id,
       email: data.user.email || 'admin@burnnote.security',
-      mfaVerified: true,
+      mfaVerified: false,
       ip,
     });
     response.cookies.set(ADMIN_SESSION_COOKIE, adminToken, {

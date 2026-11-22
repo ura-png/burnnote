@@ -29,7 +29,6 @@ import {
   Check,
   Ban,
 } from 'lucide-react';
-import { supabaseBrowser } from '@/lib/supabase-client';
 import {
   getRecentSecurityLogsAction,
   logoutAdminAction,
@@ -268,6 +267,7 @@ export default function SecurityTerminalClient() {
       const logRes = await getRecentSecurityLogsAction();
       if (logRes.success && isMounted) {
         setLogs(logRes.logs as SecurityLog[]);
+        setIsConnected(true);
       }
 
       const telRes = await getAdminTelemetryAction();
@@ -277,52 +277,30 @@ export default function SecurityTerminalClient() {
     }
     loadInitial();
 
-    const channel = supabaseBrowser
-      .channel('admin_security_telemetry')
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'security_logs',
-        },
-        (payload) => {
-          if (!isMounted) return;
-          const newLog = payload.new as SecurityLog;
-          setLogs((prev) => [newLog, ...prev]);
-
-          setTelemetry((prev) => {
-            const next = { ...prev, totalEvents: prev.totalEvents + 1 };
-            if (newLog.action === 'NOTE_CREATED') {
-              next.createdToday += 1;
-              next.createdWeek += 1;
-              next.activeNotes += 1;
-            } else if (newLog.action === 'NOTE_CONSUMED') {
-              next.burnedNotes += 1;
-              next.activeNotes = Math.max(0, next.activeNotes - 1);
-            } else if (newLog.action === 'RATE_LIMIT_EXCEEDED') {
-              next.rateLimitHits += 1;
-            } else if (newLog.action === 'BRUTEFORCE_ATTEMPT') {
-              next.bruteforceHits += 1;
-            } else if (newLog.action === 'UNAUTHORIZED_ADMIN_ATTEMPT') {
-              next.adminBreaches += 1;
-            }
-            return next;
-          });
-        }
-      )
-      .subscribe((status) => {
-        if (!isMounted) return;
-        if (status === 'SUBSCRIBED') {
+    // Poll recent security logs via authenticated admin Server Action (every 20s while visible, max 30 polls)
+    // instead of opening a public anon-key Realtime WebSocket on `public.security_logs`.
+    let pollCount = 0;
+    const interval = setInterval(async () => {
+      if (!isMounted || (typeof document !== 'undefined' && document.hidden)) return;
+      pollCount += 1;
+      if (pollCount > 30) {
+        clearInterval(interval);
+        return;
+      }
+      try {
+        const logRes = await getRecentSecurityLogsAction();
+        if (logRes.success && isMounted) {
+          setLogs(logRes.logs as SecurityLog[]);
           setIsConnected(true);
-        } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
-          setIsConnected(false);
         }
-      });
+      } catch {
+        if (isMounted) setIsConnected(false);
+      }
+    }, 20000);
 
     return () => {
       isMounted = false;
-      supabaseBrowser.removeChannel(channel);
+      clearInterval(interval);
     };
   }, []);
 

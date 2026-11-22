@@ -44,7 +44,14 @@ export async function POST(req: NextRequest) {
 
   let rawBody: unknown;
   try {
-    rawBody = await req.json();
+    const rawText = await req.text();
+    if (Buffer.byteLength(rawText, 'utf8') > 4096) {
+      return NextResponse.json(
+        { success: false, error: 'Запит занадто великий.' },
+        { status: 413, headers: noStoreHeaders }
+      );
+    }
+    rawBody = JSON.parse(rawText);
   } catch {
     return NextResponse.json(
       { success: false, error: 'Невалідний JSON у тілі запиту.' },
@@ -91,7 +98,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 4. IP Blocklist & Distributed Rate Limit Check (5 checkout attempts / min + 20 / hour)
+  // 4. IP Blocklist & Distributed Rate Limit Check (5 checkout attempts / min + 20 / hour per user AND per IP)
   const clientIp = extractClientIp(req);
   if (await isIpBlockedDistributed(clientIp)) {
     return NextResponse.json(
@@ -99,8 +106,11 @@ export async function POST(req: NextRequest) {
       { status: 403, headers: noStoreHeaders }
     );
   }
-  const isAllowed = await checkBillingCheckoutRateLimit(`user:${authUser.id}`);
-  if (!isAllowed) {
+  const [userAllowed, ipAllowed] = await Promise.all([
+    checkBillingCheckoutRateLimit(`user:${authUser.id}`),
+    checkBillingCheckoutRateLimit(`ip:${clientIp}`),
+  ]);
+  if (!userAllowed || !ipAllowed) {
     return NextResponse.json(
       {
         success: false,

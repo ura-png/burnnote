@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
-import { getAuthenticatedSupabaseUser } from '@/lib/supabase-server';
+import { getAuthenticatedSupabaseUser, isSupabaseUserAdmin } from '@/lib/supabase-server';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
@@ -84,10 +85,18 @@ export async function POST(req: NextRequest) {
   if (!(await checkAdminLoginLimit(ip))) {
     await recordThreatStrikeDistributed(ip, 'ADMIN_BREACH', true);
     if (shouldLogSecurityEvent(`admin_lockout:${ip}`, 60_000)) {
-      await writeAdminAudit('anonymous', 'ADMIN_LOGIN_LOCKOUT', ip, `Admin login locked out & auto-banned IP ${ip} for 24h`);
+      await writeAdminAudit(
+        'anonymous',
+        'ADMIN_LOGIN_LOCKOUT',
+        ip,
+        `Admin login locked out & auto-banned IP ${ip} for 24h`
+      );
     }
     return NextResponse.json(
-      { success: false, error: 'Забагато спроб входу. Вашу IP-адресу автоматично заблоковано системою захисту (429).' },
+      {
+        success: false,
+        error: 'Забагато спроб входу. Вашу IP-адресу автоматично заблоковано системою захисту (429).',
+      },
       { status: 429, headers: { 'Retry-After': '900', 'Cache-Control': 'no-store' } }
     );
   }
@@ -116,21 +125,20 @@ export async function POST(req: NextRequest) {
   const { email, password, masterKey, totpCode } = parsed.data;
   const adminSecret = (process.env.ADMIN_SECRET_KEY || '').trim();
   const totpSecret = (process.env.ADMIN_TOTP_SECRET || '').trim();
-  const allowedEmails = (process.env.ADMIN_EMAILS || '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
 
   // 2. Verify MFA TOTP if ADMIN_TOTP_SECRET is configured
   let mfaVerified = false;
   if (totpSecret) {
     if (!totpCode || !verifyTotpCode(totpSecret, totpCode)) {
-      await writeAdminAudit(
-        email || 'unknown',
-        'ADMIN_MFA_FAILED',
-        ip,
-        `Invalid TOTP MFA code attempt from IP ${ip}`
-      );
+      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT', false);
+      if (shouldLogSecurityEvent(`admin_mfa_fail:${ip}`, 15_000)) {
+        await writeAdminAudit(
+          email || 'unknown',
+          'ADMIN_MFA_FAILED',
+          ip,
+          `Invalid TOTP MFA code attempt from IP ${ip}`
+        );
+      }
       return NextResponse.json(
         { success: false, mfaRequired: true, error: 'Невірний 6-значний код MFA (TOTP).' },
         { status: 401, headers: { 'Cache-Control': 'no-store' } }
@@ -142,23 +150,28 @@ export async function POST(req: NextRequest) {
   let authenticatedAdminId: string | null = null;
   let authenticatedEmail: string | null = null;
 
-  // 3A. Primary Path: Supabase Auth + role === 'admin' check (Spec 5.1)
-  if (email && password && isSupabaseConfigured()) {
+  // 3A. Primary Path: Supabase Auth + strict `isSupabaseUserAdmin` verification
+  // IMPORTANT: Uses an isolated ephemeral Supabase client (`persistSession: false`) instead of `supabaseAdmin`
+  // so signing in a user can NEVER mutate the global service_role client's auth state.
+  const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+  if (email && password && supabaseUrl && supabaseAnonKey && isSupabaseConfigured()) {
     try {
-      const { data: authData, error: authError } = await supabaseAdmin.auth.signInWithPassword({
+      const ephemeralAuthClient = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      });
+      const { data: authData, error: authError } = await ephemeralAuthClient.auth.signInWithPassword({
         email: email.toLowerCase(),
         password,
       });
 
-      if (!authError && authData?.user) {
-        // Security: ONLY trust server-controlled app_metadata.role (never user_metadata, which is user-editable)
-        const appRole = authData.user.app_metadata?.role ?? null;
-        const isEmailAllowlisted = allowedEmails.includes(email.toLowerCase());
-
-        if (appRole === 'admin' || isEmailAllowlisted) {
-          authenticatedAdminId = authData.user.id;
-          authenticatedEmail = authData.user.email || email.toLowerCase();
-        }
+      if (!authError && authData?.user && isSupabaseUserAdmin(authData.user)) {
+        authenticatedAdminId = authData.user.id;
+        authenticatedEmail = authData.user.email || email.toLowerCase();
       }
     } catch {}
   }
@@ -224,7 +237,6 @@ export async function POST(req: NextRequest) {
     maxAge: ADMIN_SESSION_TTL_SECONDS,
   });
 
-  // Clean up any legacy token cookie if present
   response.cookies.delete('burnnote_admin_token');
 
   return response;
@@ -232,8 +244,7 @@ export async function POST(req: NextRequest) {
 
 /**
  * Lightweight session check for admin-only UI toggle (verifies HttpOnly signed cookie
- * or active Supabase Auth session with verified admin role).
- * Returns `{ authenticated: false }` for non-admins; leaks no secrets or metadata.
+ * or active Supabase Auth session with verified admin role when TOTP MFA is not required).
  */
 export async function GET(req: NextRequest) {
   const noStoreHeaders = {
@@ -247,6 +258,12 @@ export async function GET(req: NextRequest) {
   const session = verifyAdminSession(token);
   if (session && session.role === 'admin') {
     return NextResponse.json({ authenticated: true }, { status: 200, headers: noStoreHeaders });
+  }
+
+  // If ADMIN_TOTP_SECRET is configured, require explicit TOTP login via /security/gate (no silent auto-elevation)
+  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
+  if (totpRequired) {
+    return NextResponse.json({ authenticated: false }, { status: 200, headers: noStoreHeaders });
   }
 
   // Fast-path: if there is no Supabase auth cookie in request, return false immediately without hitting Supabase
@@ -263,7 +280,7 @@ export async function GET(req: NextRequest) {
     const signedToken = signAdminSession({
       adminId: authUser.id,
       email: authUser.email,
-      mfaVerified: true,
+      mfaVerified: false,
       ip,
     });
     const response = NextResponse.json(

@@ -45,9 +45,12 @@ export function middleware(request: NextRequest) {
   if (pathname.startsWith('/api') || isServerAction) {
     const origin = request.headers.get('origin');
     const referer = request.headers.get('referer');
+    // Prioritize the browser-forbidden `host` header over `x-forwarded-host` so an attacker
+    // cannot forge `X-Forwarded-Host: evil.com` to match `Origin: https://evil.com`
     const host =
+      request.headers.get('host')?.trim() ||
       request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
-      request.headers.get('host');
+      null;
 
     // Preflight OPTIONS handling for /api
     if (request.method === 'OPTIONS' && pathname.startsWith('/api')) {
@@ -86,6 +89,7 @@ export function middleware(request: NextRequest) {
         // require same-origin Referer when Origin is omitted
         const requiresBrowserOrigin =
           isServerAction ||
+          pathname.startsWith('/api/admin/auth') ||
           pathname.startsWith('/api/billing/checkout') ||
           pathname.startsWith('/api/files/upload-url') ||
           pathname.startsWith('/api/auth/logout');

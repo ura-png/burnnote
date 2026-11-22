@@ -268,9 +268,9 @@ export async function createBurnNoteAction(data: {
 
   // 3. Tight Tiered Distributed Rate Limiting (Per-Minute + Per-Hour; Redis -> Postgres RPC -> RAM)
   //    Anonymous Guest: 5/min & 25/hour per IP
-  //    Authenticated FREE: 10/min & 60/hour per User (+ IP cap)
-  //    PRO: 30/min & 300/hour per User
-  //    ENTERPRISE: 60/min & 600/hour per User
+  //    Authenticated FREE: 10/min & 60/hour per User AND 15/min & 80/hour per IP (blocks multi-account rotation)
+  //    PRO: 30/min & 300/hour per User AND 45/min & 400/hour per IP
+  //    ENTERPRISE: 60/min & 600/hour per User AND 90/min & 800/hour per IP
   const isAnon = !effectiveUserId;
   const rlIdentifier = activeTier === 'FREE' ? (isAnon ? ip : `user:${effectiveUserId}`) : `user:${effectiveUserId || ip}`;
   const perMinLimit =
@@ -278,14 +278,23 @@ export async function createBurnNoteAction(data: {
   const perHourLimit =
     activeTier === 'ENTERPRISE' ? 600 : activeTier === 'PRO' ? 300 : isAnon ? 25 : 60;
 
-  const [minAllowed, hourAllowed] = await Promise.all([
+  const ipCeilingMin = activeTier === 'ENTERPRISE' ? 90 : activeTier === 'PRO' ? 45 : isAnon ? 5 : 15;
+  const ipCeilingHour = activeTier === 'ENTERPRISE' ? 800 : activeTier === 'PRO' ? 400 : isAnon ? 25 : 80;
+
+  const [minAllowed, hourAllowed, ipMinAllowed, ipHourAllowed] = await Promise.all([
     checkDistributedRateLimit(`create:${activeTier}:min`, rlIdentifier, perMinLimit, 60),
     checkDistributedRateLimit(`create:${activeTier}:hour`, rlIdentifier, perHourLimit, 3600),
+    isAnon
+      ? Promise.resolve(true)
+      : checkDistributedRateLimit(`create:ip:${activeTier}:min`, ip, ipCeilingMin, 60),
+    isAnon
+      ? Promise.resolve(true)
+      : checkDistributedRateLimit(`create:ip:${activeTier}:hour`, ip, ipCeilingHour, 3600),
   ]);
 
-  if (!minAllowed || !hourAllowed) {
+  if (!minAllowed || !hourAllowed || !ipMinAllowed || !ipHourAllowed) {
     await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
-    const detailsMsg = !minAllowed
+    const detailsMsg = !minAllowed || !ipMinAllowed
       ? `Перевищено ліміт створення нотаток [${activeTier}: ${perMinLimit}/min] для ${ip}.`
       : `Перевищено годинний ліміт створення нотаток [${activeTier}: ${perHourLimit}/h] для ${ip}.`;
 
@@ -949,6 +958,11 @@ export async function consumeNoteAction(
  * OR active Supabase Auth session with verified server-side role === 'admin')
  */
 async function getAdminSession(): Promise<AdminSessionPayload | null> {
+  const ip = getClientIp();
+  if (await isIpBlockedDistributed(ip)) {
+    return null;
+  }
+
   try {
     const cookieStore = cookies();
     const sessionToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
@@ -958,21 +972,24 @@ async function getAdminSession(): Promise<AdminSessionPayload | null> {
     }
   } catch {}
 
-  try {
-    const authUser = await getAuthenticatedSupabaseUser();
-    if (authUser && authUser.isAdmin) {
-      const now = Date.now();
-      return {
-        adminId: authUser.id,
-        email: authUser.email,
-        role: 'admin',
-        mfaVerified: true,
-        ip: getClientIp(),
-        iat: now,
-        exp: now + 2 * 60 * 60 * 1000,
-      };
-    }
-  } catch {}
+  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
+  if (!totpRequired) {
+    try {
+      const authUser = await getAuthenticatedSupabaseUser();
+      if (authUser && authUser.isAdmin) {
+        const now = Date.now();
+        return {
+          adminId: authUser.id,
+          email: authUser.email,
+          role: 'admin',
+          mfaVerified: false,
+          ip,
+          iat: now,
+          exp: now + 2 * 60 * 60 * 1000,
+        };
+      }
+    } catch {}
+  }
 
   return null;
 }
@@ -1019,6 +1036,14 @@ async function recordAdminAuditLog(
  */
 export async function logoutAdminAction() {
   try {
+    const ip = getClientIp();
+    if (await isIpBlockedDistributed(ip)) {
+      return { success: false, error: 'Forbidden' };
+    }
+    const allowed = await checkDistributedRateLimit('admin:logout', ip, 30, 60);
+    if (!allowed) {
+      return { success: false, error: 'Too many requests' };
+    }
     const adminSession = await getAdminSession();
     if (adminSession) {
       await recordAdminAuditLog(adminSession, 'ADMIN_LOGOUT', adminSession.email);
@@ -1569,6 +1594,15 @@ export async function getCurrentUserAction(): Promise<{
   user: UserSession | null;
 }> {
   try {
+    const ip = getClientIp();
+    if (await isIpBlockedDistributed(ip)) {
+      return { success: false, user: null };
+    }
+    const allowed = await checkDistributedRateLimit('user:session:action', ip, 60, 60);
+    if (!allowed) {
+      return { success: false, user: null };
+    }
+
     // Authoritative Supabase Auth Session ONLY (`auth.getUser()`)
     const authUser = await getAuthenticatedSupabaseUser();
     if (!authUser) {
@@ -1607,11 +1641,24 @@ export async function getCurrentUserAction(): Promise<{
 
 export async function logoutUserAction(): Promise<{ success: boolean }> {
   try {
-    if (isSupabaseAuthConfigured()) {
+    const ip = getClientIp();
+    if (await isIpBlockedDistributed(ip)) {
+      return { success: false };
+    }
+    const allowed = await checkDistributedRateLimit('user:logout:action', ip, 30, 60);
+    if (!allowed) {
+      return { success: false };
+    }
+
+    const cookieStore = cookies();
+    const hasSbCookie = cookieStore
+      .getAll()
+      .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
+
+    if (hasSbCookie && isSupabaseAuthConfigured()) {
       const supabase = createSupabaseServerClient();
       await supabase.auth.signOut();
     }
-    const cookieStore = cookies();
     cookieStore.delete(USER_SESSION_COOKIE);
     cookieStore.delete(ADMIN_SESSION_COOKIE);
     return { success: true };
@@ -1625,6 +1672,15 @@ export async function cancelSubscriptionAction(): Promise<{
   user?: UserSession;
   error?: string;
 }> {
+  const ip = getClientIp();
+  if (await isIpBlockedDistributed(ip)) {
+    return { success: false, error: 'Доступ обмежено системою безпеки.' };
+  }
+  const allowed = await checkDistributedRateLimit('user:cancel_sub', ip, 10, 60);
+  if (!allowed) {
+    return { success: false, error: 'Забагато запитів. Спробуйте через хвилину.' };
+  }
+
   const authUser = await getAuthenticatedSupabaseUser();
   if (!authUser) {
     return { success: false, error: 'Користувача не авторизовано.' };
@@ -1662,7 +1718,7 @@ export async function cancelSubscriptionAction(): Promise<{
         .eq('id', authUser.id);
 
       await supabaseAdmin.from('security_logs').insert({
-        ip_address: getClientIp(),
+        ip_address: ip,
         action: 'SUBSCRIPTION_CANCELLED',
         details: `Підписку ${user.plan} скасовано для ${user.email}.`,
       });
@@ -1680,6 +1736,15 @@ export async function claimDailyCreditsAction(): Promise<{
   credits?: number;
   message?: string;
 }> {
+  const ip = getClientIp();
+  if (await isIpBlockedDistributed(ip)) {
+    return { success: false, message: 'Доступ обмежено системою безпеки.' };
+  }
+  const allowed = await checkDistributedRateLimit('user:claim_credits', ip, 10, 60);
+  if (!allowed) {
+    return { success: false, message: 'Забагато запитів. Спробуйте через хвилину.' };
+  }
+
   const authUser = await getAuthenticatedSupabaseUser();
   if (!authUser) {
     return { success: false, message: 'Увійдіть в акаунт, щоб отримати щоденні кредити.' };
@@ -1807,18 +1872,23 @@ export async function createSignedFileUploadUrlAction(input: {
     };
   }
 
-  // 5. Strict Distributed Upload Rate Limit (prevents orphan storage bombs)
-  //    PRO: 5/min & 25/hour | ENTERPRISE: 10/min & 60/hour
+  // 5. Strict Distributed Upload Rate Limit (prevents orphan storage bombs & multi-account rotation)
+  //    PRO: 5/min & 25/hour per user AND 8/min & 40/hour per IP
+  //    ENTERPRISE: 10/min & 60/hour per user AND 15/min & 90/hour per IP
   const rlIdentifier = `upload:${effectiveUserId || ip}`;
   const perMinUploadLimit = activeTier === 'ENTERPRISE' ? 10 : 5;
   const perHourUploadLimit = activeTier === 'ENTERPRISE' ? 60 : 25;
+  const ipMinUploadLimit = activeTier === 'ENTERPRISE' ? 15 : 8;
+  const ipHourUploadLimit = activeTier === 'ENTERPRISE' ? 90 : 40;
 
-  const [minOk, hourOk] = await Promise.all([
+  const [minOk, hourOk, ipMinOk, ipHourOk] = await Promise.all([
     checkDistributedRateLimit(`upload:${activeTier}:min`, rlIdentifier, perMinUploadLimit, 60),
     checkDistributedRateLimit(`upload:${activeTier}:hour`, rlIdentifier, perHourUploadLimit, 3600),
+    checkDistributedRateLimit(`upload:ip:${activeTier}:min`, ip, ipMinUploadLimit, 60),
+    checkDistributedRateLimit(`upload:ip:${activeTier}:hour`, ip, ipHourUploadLimit, 3600),
   ]);
 
-  if (!minOk || !hourOk) {
+  if (!minOk || !hourOk || !ipMinOk || !ipHourOk) {
     await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     return {
       success: false,

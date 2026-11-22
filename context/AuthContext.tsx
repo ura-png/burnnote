@@ -73,7 +73,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isProGateModalOpen, setIsProGateModalOpen] = useState(false);
   const [proGateReason, setProGateReason] = useState<string>('');
 
+  const lastRefreshAtRef = React.useRef<number>(0);
+
   const refreshUser = useCallback(async () => {
+    const now = Date.now();
+    if (now - lastRefreshAtRef.current < 1500) {
+      return;
+    }
+    lastRefreshAtRef.current = now;
     try {
       const res = await fetch('/api/auth/session', { cache: 'no-store' });
       if (res.ok) {
@@ -110,7 +117,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!active || !isSupabaseClientConfigured()) return;
         const {
           data: { subscription },
-        } = supabaseBrowser.auth.onAuthStateChange(() => {
+        } = supabaseBrowser.auth.onAuthStateChange((event) => {
+          if (event === 'INITIAL_SESSION') return;
           refreshUser();
         });
         unsubscribe = () => subscription.unsubscribe();

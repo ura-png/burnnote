@@ -31,7 +31,8 @@ export default async function SecurityPage() {
   const adminSession = verifyAdminSession(sessionToken);
 
   let isAuthorized = Boolean(adminSession && adminSession.role === 'admin');
-  if (!isAuthorized) {
+  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
+  if (!isAuthorized && !totpRequired) {
     const authUser = await getAuthenticatedSupabaseUser();
     isAuthorized = Boolean(authUser && authUser.isAdmin);
   }

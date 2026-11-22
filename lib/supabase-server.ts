@@ -12,9 +12,23 @@ export interface AuthenticatedSupabaseUser {
 
 export function isSupabaseUserAdmin(user: {
   email?: string | null;
+  email_confirmed_at?: string | null;
+  confirmed_at?: string | null;
+  new_email?: string | null;
   app_metadata?: Record<string, any> | null;
 }): boolean {
   if (!user) return false;
+  const provider =
+    typeof user.app_metadata?.provider === 'string'
+      ? user.app_metadata.provider
+      : 'email';
+  const isConfirmed =
+    Boolean(user.email_confirmed_at) ||
+    Boolean(user.confirmed_at) ||
+    provider === 'google' ||
+    provider === 'apple';
+  // Never grant admin to an unconfirmed email or while an unconfirmed email change is pending
+  if (!isConfirmed || Boolean(user.new_email)) return false;
   if (user.app_metadata?.role === 'admin') return true;
   const email = (user.email || '').trim().toLowerCase();
   if (!email) return false;

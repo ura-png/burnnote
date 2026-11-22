@@ -517,8 +517,11 @@
      - На `/api/auth/login`, `/api/auth/signup`, `/api/auth/reset-password`, `/api/auth/resend-verification`, `/api/admin/auth` додано жорсткий ліміт тіла запиту `<= 4096 байт` до `JSON.parse` + `.strict()` Zod-схеми.
      - На `/api/billing/webhook/nowpayments` додано `isIpBlockedDistributed`, rate limit (`30/min`), ліміт тіла `32 KB`, а при невалідному HMAC-SHA512 підписі — `recordThreatStrikeDistributed` (авто-бан після 3 підробок) та дедуплікацію логів `shouldLogSecurityEvent`.
      - У `consumeNoteAction` (`app/actions.ts`) додано миттєву відмову при `!preCheck` та повторну перевірку `out_password_hash` після атомарного RPC `consume_note`; у `getSignedFileDownloadUrlAction` для одноразових нотаток (`isFinalView`) обмежено генерацію Signed URL максимум 2 разами; в `adminUpdateUserPlanAction` та `adminApproveInvoiceAction` додано сувору перевірку формату UUID.
-     - У `lib/supabase-admin.ts` прибрано небезпечний fallback на `ANON_KEY` (вимагається виключно `SUPABASE_SERVICE_ROLE_KEY`), а в `lib/crypto-server.ts` видалено мертвий legacy код із 10 000 ітераціями PBKDF2.
-- **Поточний статус:** ✅ Build & 13/13 E2E Security Tests PASS
+     - У `lib/supabase-admin.ts` прибрано небезпечний fallback на `ANON_KEY` (вимагається виключно `SUPABASE_SERVICE_ROLE_KEY`) та жорстко закріплено заголовок `Authorization: Bearer <service_role>` на кожному запиті, щоб стан глобального клієнта ніколи не міг бути перезаписаний користувацьким JWT; у `app/api/admin/auth/route.ts` перевірку пароля перенесено на ізольований ефемерний клієнт (`persistSession: false`).
+     - У `lib/app-url.ts` та `middleware.ts` закрито підміну `X-Forwarded-Host` (Password Reset Poisoning, OAuth Redirect Hijacking, IPN Webhook Callback Hijacking та обхід CSRF через підроблений `X-Forwarded-Host`).
+     - У `createBurnNoteAction`, `createSignedFileUploadUrlAction` та `POST /api/billing/checkout` додано подвійний Rate-Limit (`user:<id>` + `ip:<ip>`), що блокує обхід лімітів шляхом ротації кількох безкоштовних акаунтів з однієї IP-адреси.
+     - У `context/ModalContext.tsx` прибрано безумовний виклик `acceptTermsAction()` на кожному завантаженні сторінки, у `context/AuthContext.tsx` усунено подвійний виклик `/api/auth/session` на `INITIAL_SESSION`, а в `components/SecurityTerminalClient.tsx` прибрано клієнтський WebSocket-канал `supabaseBrowser.channel` на `security_logs` (розмір бандлу `/security` зменшився з `85.9 kB` до `14.9 kB`).
+- **Поточний статус:** ✅ Build & Full E2E Security Pentest PASS (Live Supabase RLS verified for both `anon` and real `authenticated` user JWTs)
 
 ---
 

@@ -342,6 +342,7 @@ REVOKE EXECUTE ON FUNCTION public.purge_security_tables() FROM PUBLIC, anon, aut
 GRANT EXECUTE ON FUNCTION public.purge_security_tables() TO service_role;
 
 -- 8. Lock down or remove accidental empty table `public.your_table` if present
+--    and explicitly revoke direct write privileges from anon/authenticated on server-managed tables
 DO $$
 BEGIN
     IF EXISTS (
@@ -352,3 +353,10 @@ BEGIN
         REVOKE ALL ON public.your_table FROM PUBLIC, anon, authenticated;
     END IF;
 END $$;
+
+REVOKE ALL ON public.notes FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.security_logs FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.admin_audit_logs FROM PUBLIC, anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.subscriptions FROM PUBLIC, anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.payment_invoices FROM PUBLIC, anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.profiles FROM PUBLIC, anon, authenticated;

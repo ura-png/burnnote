@@ -73,7 +73,7 @@ export function signAdminSession(input: {
  * Verify a signed Admin Session Token (constant-time HMAC + role + expiry check)
  */
 export function verifyAdminSession(token: string | null | undefined): AdminSessionPayload | null {
-  if (!token) return null;
+  if (!token || token.length > 1024) return null;
   try {
     const parts = token.split('.');
     if (parts.length !== 2) return null;
@@ -86,6 +86,9 @@ export function verifyAdminSession(token: string | null | undefined): AdminSessi
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as AdminSessionPayload;
     if (parsed.role !== 'admin') return null;
     if (!parsed.exp || Date.now() > parsed.exp) return null;
+    // If ADMIN_TOTP_SECRET is configured on server, strictly require mfaVerified === true in token
+    const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
+    if (totpRequired && !parsed.mfaVerified) return null;
     return parsed;
   } catch {
     return null;

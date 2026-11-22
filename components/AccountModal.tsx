@@ -299,10 +299,10 @@ export default function AccountModal() {
               ? 'Fragen zu Abrechnung oder Konto? Schreiben Sie an '
               : 'Need help with billing or your account? Email '}
             <a
-              href="mailto:burnnote.support@proton.me"
+              href="mailto:burnnote7@gmail.com"
               className="font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline underline-offset-2"
             >
-              burnnote.support@proton.me
+              burnnote7@gmail.com
             </a>
           </div>
         </motion.div>

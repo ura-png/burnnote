@@ -6,6 +6,12 @@ import {
   verifyAdminSession,
 } from '@/lib/crypto-server';
 import { cleanupExpiredNotesAndFiles } from '@/lib/storage-server';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
+import {
+  checkDistributedRateLimit,
+  isIpBlockedDistributed,
+  recordThreatStrikeDistributed,
+} from '@/lib/rate-limit-server';
 
 function isAuthorizedCronOrAdmin(req: NextRequest): boolean {
   // 1. Check Authorization: Bearer <CRON_SECRET | ADMIN_SECRET_KEY> (used by Vercel Cron / schedulers)
@@ -15,7 +21,7 @@ function isAuthorizedCronOrAdmin(req: NextRequest): boolean {
   const cronSecret = (process.env.CRON_SECRET || '').trim();
   const adminSecret = (process.env.ADMIN_SECRET_KEY || '').trim();
 
-  if (bearer) {
+  if (bearer && bearer.length <= 256) {
     if (cronSecret && safeTimingCompare(bearer, cronSecret)) return true;
     if (adminSecret && safeTimingCompare(bearer, adminSecret)) return true;
   }
@@ -32,8 +38,22 @@ function isAuthorizedCronOrAdmin(req: NextRequest): boolean {
 }
 
 async function handleCleanup(req: NextRequest) {
+  const noStoreHeaders = { 'Cache-Control': 'no-store' };
+  const clientIp = extractClientIpFromHeaders(req.headers);
+
+  if (await isIpBlockedDistributed(clientIp)) {
+    return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403, headers: noStoreHeaders });
+  }
+
+  const allowed = await checkDistributedRateLimit('cron:cleanup', clientIp, 10, 60);
+  if (!allowed) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    return NextResponse.json({ success: false, error: 'Too many requests' }, { status: 429, headers: noStoreHeaders });
+  }
+
   if (!isAuthorizedCronOrAdmin(req)) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: noStoreHeaders });
   }
 
   const result = await cleanupExpiredNotesAndFiles();
@@ -43,7 +63,7 @@ async function handleCleanup(req: NextRequest) {
       ...result,
       timestamp: new Date().toISOString(),
     },
-    { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    { status: 200, headers: noStoreHeaders }
   );
 }
 

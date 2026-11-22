@@ -16,9 +16,9 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
-import { useModals } from '@/context/ModalContext';
+import { useModals, TERMS_STORAGE_KEY } from '@/context/ModalContext';
 import { encryptNote, generateMasterKey } from '@/lib/security-and-crypto';
-import { createBurnNoteAction } from '@/app/actions';
+import { acceptTermsAction, createBurnNoteAction } from '@/app/actions';
 
 function RequestSecretContent() {
   const { lang } = useLanguage();
@@ -187,6 +187,14 @@ function RequestSecretContent() {
       setError(r.emptyErr);
       return;
     }
+    if (secretText.length > 2000) {
+      setError(
+        lang === 'uk'
+          ? 'Максимальна довжина секрету у швидкій відповіді — 2 000 символів.'
+          : 'Maximum secret length for quick reply is 2,000 characters.'
+      );
+      return;
+    }
 
     setIsEncrypting(true);
     try {
@@ -199,11 +207,26 @@ function RequestSecretContent() {
         fileMeta: null,
       };
       const { ciphertext } = await encryptNote(JSON.stringify(payload), masterKey);
-      const res = await createBurnNoteAction({
+      let res = await createBurnNoteAction({
         ciphertext,
         maxViews: 1,
         expiresInHours: 24,
       });
+
+      if (!res.success && (res as any).termsRequired) {
+        let acceptedLocally = false;
+        try {
+          acceptedLocally = localStorage.getItem(TERMS_STORAGE_KEY) === 'true';
+        } catch {}
+        if (acceptedLocally) {
+          await acceptTermsAction().catch(() => {});
+          res = await createBurnNoteAction({
+            ciphertext,
+            maxViews: 1,
+            expiresInHours: 24,
+          });
+        }
+      }
 
       if (!res.success || !res.noteId) {
         if ((res as any).termsRequired) {
