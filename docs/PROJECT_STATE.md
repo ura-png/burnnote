@@ -826,3 +826,17 @@
   6. **[MEDIUM-HIGH] Універсальний захист від Prototype Pollution на ВСІХ JSON-ендпойнтах + розділення ключа PoW (`lib/pow-server.ts`):** `hasForbiddenPrototypeKeys` додано на всі auth, admin, file та billing API; `lib/pow-server.ts` переведено на пріоритетний `ADMIN_SESSION_SECRET`.
   7. **[SECURITY FEATURE] Живий `MutationObserver` для виявлення DOM-ін’єкцій шкідливих розширень + миттєвий Panic Wipe (`Shift + Esc`) на екрані читання (`app/n/[id]/page.tsx`):** якщо сторонній скрипт/розширення спробує вставити `<script>`, `<iframe>`, `<img>`, `<object>`, `<embed>` чи `<form>` всередину контейнера розшифрованого секрету — нода миттєво видаляється, екран замилюється й показується попередження про втручання.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+
+---
+
+## [2026-11-23 18:18] — Task: Stage 6 Phase 19 — Cryptographic Heap Zeroization, Anti-Enumeration Shield, OAuth PKCE Hardening, Checkout Cooldown & Cron UA Binding
+
+- **Змінені файли:** `lib/security-and-crypto.ts`, `app/actions.ts`, `app/api/cron/cleanup/route.ts`, `app/auth/callback/route.ts`, `app/api/billing/checkout/route.ts`, `app/api/billing/status/route.ts`, `app/api/auth/logout/route.ts`, `docs/PROJECT_STATE.md`
+- **Що знайдено та впроваджено:**
+  1. **Явне криптографічне затирання буферів у RAM (`zeroizeBytes` у `lib/security-and-crypto.ts`):** усі сирі 256-бітні байтові масиви ключів (`rawKeyBytes`, `urlKeyBytes`, `pwKeyBytes`, `combined`), буфери паролів (`passwordBytes`) та байтові фрейми відкритого тексту (`plainBytes`, `paddedFrame`, `frameView`, `fileBytesView`) тепер негайно перезаписуються нулями (`0x00`) у блоках `finally` одразу після завершення операції WebCrypto, зменшуючи вікно зняття дампа пам’яті браузера.
+  2. **Anti-Enumeration Shield на перевірці нотаток (`app/actions.ts` — `getNoteMetadataAction`):** додано лічильник промахів (`meta:miss`: максимум 12 звернень до неіснуючих `noteId` за 5 хв на IP) з автоматичним `recordThreatStrikeDistributed` та записом події `NOTE_ENUMERATION_BLOCKED` у `security_logs` та SOC-телеметрію.
+  3. **Закрито пропуск UA-прив’язки та timing-оракул на `/api/cron/cleanup` (`app/api/cron/cleanup/route.ts`):** `verifyAdminSession` тепер перевіряє `User-Agent` cookie-сесії, а всі невдалі `401` відповіді вирівняно через `applyAuthTimingFloor` проти підбору `CRON_SECRET` / `ADMIN_SECRET_KEY`.
+  4. **Посилення OAuth / Email PKCE Callback (`app/auth/callback/route.ts`):** примусові `Secure` + `SameSite` прапори на cookie в проді, авто-страйк за серійні підробки PKCE `code` (`auth:callback:fail`) та zero-PII аудит успішних OAuth-входів у `security_logs`.
+  5. **Захист білінг-чекаута та статусу (`app/api/billing/checkout/route.ts`, `status/route.ts`, `auth/logout/route.ts`):** додано `hasForbiddenPrototypeKeys` + 15-секундний per-user cooldown проти спаму інвойсами, сувору regex-валідацію `order_id` (`^bn_(pro|enterprise)_[A-Za-z0-9_-]{8,32}$`) та очищення legacy cookie `burnnote_admin_token` при виході.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)

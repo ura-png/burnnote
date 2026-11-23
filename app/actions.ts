@@ -853,6 +853,21 @@ export async function getNoteMetadataAction(noteId: string) {
       .single();
 
     if (selectErr || !note) {
+      // Anti-Enumeration Shield: detect automated scanning of random note IDs (max 12 misses / 5 min per IP)
+      const missAllowed = await checkDistributedRateLimit('meta:miss', ip, 12, 300);
+      if (!missAllowed) {
+        await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+        if (shouldLogSecurityEvent(`enum:meta:${ip}`, 300_000)) {
+          await Promise.allSettled([
+            supabaseAdmin.from('security_logs').insert({
+              ip_address: ip,
+              action: 'NOTE_ENUMERATION_BLOCKED',
+              details: `Заблоковано серійне сканування неіснуючих ідентифікаторів нотаток (Enumeration Shield) з IP ${ip}.`,
+            }),
+          ]);
+        }
+        return { exists: false, error: 'Забагато невдалих перевірок. Доступ тимчасово обмежено.' };
+      }
       return { exists: false, error: 'Нотатку не знайдено або вже знищено.' };
     }
 
@@ -2173,6 +2188,7 @@ export async function getAdminTelemetryAction(): Promise<{
           'NOTE_AUTOBURNED_BRUTEFORCE',
           'BILLING_WEBHOOK_INVALID_SIG',
           'PARAMETER_TAMPERING',
+          'NOTE_ENUMERATION_BLOCKED',
         ]);
         for (const ev of last24hEvents as Array<{ action: string; created_at: string }>) {
           const ts = new Date(ev.created_at).getTime();

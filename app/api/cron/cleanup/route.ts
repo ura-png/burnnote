@@ -6,6 +6,7 @@ import {
   verifyAdminSession,
 } from '@/lib/crypto-server';
 import { cleanupExpiredNotesAndFiles } from '@/lib/storage-server';
+import { applyAuthTimingFloor } from '@/lib/auth-server';
 import { extractClientIpFromHeaders, getRateLimitIpKey, isIpAllowedForAdmin } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
@@ -36,7 +37,7 @@ async function isAuthorizedCronOrAdmin(req: NextRequest, clientIp: string): Prom
   try {
     const cookieStore = cookies();
     const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
-    const session = verifyAdminSession(token);
+    const session = verifyAdminSession(token, req.headers.get('user-agent'));
     const currentBoundIp = getRateLimitIpKey(clientIp);
     if (session && session.role === 'admin' && session.ip === currentBoundIp) {
       const revoked = await isAdminSessionRevokedDistributed(session.jti, session.iat);
@@ -48,6 +49,7 @@ async function isAuthorizedCronOrAdmin(req: NextRequest, clientIp: string): Prom
 }
 
 async function handleCleanup(req: NextRequest) {
+  const startMs = Date.now();
   const noStoreHeaders = { 'Cache-Control': 'no-store' };
   const clientIp = extractClientIpFromHeaders(req.headers);
 
@@ -63,6 +65,7 @@ async function handleCleanup(req: NextRequest) {
 
   if (!(await isAuthorizedCronOrAdmin(req, clientIp))) {
     await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    await applyAuthTimingFloor(startMs, 250, 120);
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: noStoreHeaders });
   }
 

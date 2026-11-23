@@ -52,5 +52,6 @@ export async function POST(req: NextRequest) {
   );
   response.cookies.delete(USER_SESSION_COOKIE);
   response.cookies.delete(ADMIN_SESSION_COOKIE);
+  response.cookies.delete('burnnote_admin_token');
   return response;
 }

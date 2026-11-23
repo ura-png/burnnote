@@ -60,7 +60,11 @@ export async function GET(req: NextRequest) {
       },
       setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
         cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options);
+          response.cookies.set(name, value, {
+            ...options,
+            secure: process.env.NODE_ENV === 'production' ? true : options.secure,
+            sameSite: options.sameSite || 'lax',
+          });
         });
       },
     },
@@ -69,21 +73,34 @@ export async function GET(req: NextRequest) {
   const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error || !data?.user) {
+    const failAllowed = await checkDistributedRateLimit('auth:callback:fail', ip, 5, 300);
+    if (!failAllowed) {
+      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    }
     return NextResponse.redirect(new URL('/auth/login?error=auth_callback_failed', appBase));
   }
 
-  // Ensure profile row exists in `public.profiles` (defense-in-depth alongside DB trigger)
+  // Ensure profile row exists in `public.profiles` & record zero-PII OAuth login audit event
   if (isSupabaseConfigured()) {
-    try {
-      await supabaseAdmin.from('profiles').upsert(
+    const provider =
+      typeof data.user.app_metadata?.provider === 'string'
+        ? data.user.app_metadata.provider
+        : 'oauth';
+    await Promise.allSettled([
+      supabaseAdmin.from('profiles').upsert(
         {
           id: data.user.id,
           email: data.user.email || null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'id', ignoreDuplicates: true }
-      );
-    } catch {}
+      ),
+      supabaseAdmin.from('security_logs').insert({
+        ip_address: ip,
+        action: 'USER_LOGIN',
+        details: `Успішний вхід користувача через ${provider} callback (PKCE).`,
+      }),
+    ]);
   }
 
   // Security Boundary: OAuth / email-link callbacks NEVER silently issue an Admin Console session cookie.

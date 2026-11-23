@@ -33,7 +33,8 @@ export async function GET(req: NextRequest) {
   }
 
   const authUser = await getAuthenticatedSupabaseUser();
-  const orderIdParam = req.nextUrl.searchParams.get('order_id')?.trim().slice(0, 128) || null;
+  const rawOrderId = req.nextUrl.searchParams.get('order_id')?.trim().slice(0, 128) || '';
+  const orderIdParam = /^bn_(pro|enterprise)_[A-Za-z0-9_-]{8,32}$/.test(rawOrderId) ? rawOrderId : null;
 
   if (!authUser) {
     return NextResponse.json(

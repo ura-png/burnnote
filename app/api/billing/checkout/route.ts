@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { nanoid } from 'nanoid';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { getAuthenticatedSupabaseUser } from '@/lib/supabase-server';
-import { billingCheckoutSchema } from '@/lib/validations';
+import { billingCheckoutSchema, hasForbiddenPrototypeKeys } from '@/lib/validations';
 import {
   BILLING_PLAN_PRICES_USD,
   NOWPAYMENTS_API_URL,
@@ -11,7 +11,11 @@ import {
 } from '@/lib/billing-server';
 import { getCanonicalAppOrigin, getIpnCallbackOrigin } from '@/lib/app-url';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
-import { isIpBlockedDistributed } from '@/lib/rate-limit-server';
+import {
+  claimOnceDistributed,
+  isIpBlockedDistributed,
+  recordThreatStrikeDistributed,
+} from '@/lib/rate-limit-server';
 
 export const runtime = 'nodejs';
 
@@ -87,6 +91,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (hasForbiddenPrototypeKeys(rawBody)) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    return NextResponse.json(
+      { success: false, error: 'Заборонена структура запиту.' },
+      { status: 400, headers: noStoreHeaders }
+    );
+  }
+
   // 2. Validate plan ('pro' | 'enterprise')
   const parsed = billingCheckoutSchema.safeParse(rawBody);
   if (!parsed.success) {
@@ -132,6 +144,7 @@ export async function POST(req: NextRequest) {
     checkBillingCheckoutRateLimit(`ip:${clientIp}`),
   ]);
   if (!userAllowed || !ipAllowed) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
     return NextResponse.json(
       {
         success: false,
@@ -141,6 +154,22 @@ export async function POST(req: NextRequest) {
       {
         status: 429,
         headers: { ...noStoreHeaders, 'Retry-After': '60' },
+      }
+    );
+  }
+
+  // 4B. 15-second per-user invoice creation cooldown (stops orphan invoice flooding / API quota exhaustion)
+  const cooldownAllowed = await claimOnceDistributed(`checkout_cooldown:${authUser.id}`, 15);
+  if (!cooldownAllowed) {
+    return NextResponse.json(
+      {
+        success: false,
+        rateLimited: true,
+        error: 'Зачекайте 15 секунд перед створенням нового платіжного рахунку.',
+      },
+      {
+        status: 429,
+        headers: { ...noStoreHeaders, 'Retry-After': '15' },
       }
     );
   }

@@ -70,6 +70,18 @@ function base64ToUint8Array(base64: string): Uint8Array {
 }
 
 /**
+ * Explicitly overwrite sensitive raw key & plaintext Uint8Array buffers in browser RAM with 0x00
+ * immediately after WebCrypto finishes using them (reduces heap-snapshot exposure window).
+ */
+function zeroizeBytes(...buffers: Array<Uint8Array | null | undefined>): void {
+  for (const buf of buffers) {
+    if (buf && buf.byteLength > 0) {
+      buf.fill(0);
+    }
+  }
+}
+
+/**
  * Generate a random 256-bit AES-GCM master encryption key encoded in Base64
  */
 export async function generateMasterKey(): Promise<string> {
@@ -86,7 +98,12 @@ export async function generateMasterKey(): Promise<string> {
     ["encrypt", "decrypt"]
   );
   const exportedRawKey = await window.crypto.subtle.exportKey("raw", randomKey);
-  return uint8ArrayToBase64(new Uint8Array(exportedRawKey));
+  const rawView = new Uint8Array(exportedRawKey);
+  try {
+    return uint8ArrayToBase64(rawView);
+  } finally {
+    zeroizeBytes(rawView);
+  }
 }
 
 const NOTE_V4_AAD_BYTES = new TextEncoder().encode("burnnote:v4:note:zk-envelope");
@@ -170,16 +187,20 @@ export async function encryptNote(
   if (existingMasterKeyBase64) {
     encryptionKey = existingMasterKeyBase64;
     const rawKeyBytes = base64ToUint8Array(existingMasterKeyBase64);
-    if (rawKeyBytes.length !== 32) {
-      throw new Error("Invalid 256-bit AES-GCM key length.");
+    try {
+      if (rawKeyBytes.length !== 32) {
+        throw new Error("Invalid 256-bit AES-GCM key length.");
+      }
+      randomKey = await window.crypto.subtle.importKey(
+        "raw",
+        rawKeyBytes as any,
+        { name: "AES-GCM" },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    } finally {
+      zeroizeBytes(rawKeyBytes);
     }
-    randomKey = await window.crypto.subtle.importKey(
-      "raw",
-      rawKeyBytes as any,
-      { name: "AES-GCM" },
-      false,
-      ["encrypt", "decrypt"]
-    );
   } else {
     // 1. Generate master random 256-bit AES key
     randomKey = await window.crypto.subtle.generateKey(
@@ -188,7 +209,12 @@ export async function encryptNote(
       ["encrypt", "decrypt"]
     );
     const exportedRawKey = await window.crypto.subtle.exportKey("raw", randomKey);
-    encryptionKey = uint8ArrayToBase64(new Uint8Array(exportedRawKey));
+    const rawView = new Uint8Array(exportedRawKey);
+    try {
+      encryptionKey = uint8ArrayToBase64(rawView);
+    } finally {
+      zeroizeBytes(rawView);
+    }
   }
 
   // 2. Generate 12-byte random IV
@@ -197,15 +223,20 @@ export async function encryptNote(
   // 3. Pack plaintext into length-hiding CSPRNG bucket frame & encrypt with AES-256-GCM + AAD
   const plainBytes = new TextEncoder().encode(text);
   const paddedFrame = packLengthHiddenFrame(plainBytes);
-  const encryptedBuffer = await window.crypto.subtle.encrypt(
-    {
-      name: "AES-GCM",
-      iv: iv as any,
-      additionalData: NOTE_V4_AAD_BYTES as any,
-    },
-    randomKey,
-    paddedFrame as any
-  );
+  let encryptedBuffer: ArrayBuffer;
+  try {
+    encryptedBuffer = await window.crypto.subtle.encrypt(
+      {
+        name: "AES-GCM",
+        iv: iv as any,
+        additionalData: NOTE_V4_AAD_BYTES as any,
+      },
+      randomKey,
+      paddedFrame as any
+    );
+  } finally {
+    zeroizeBytes(plainBytes, paddedFrame);
+  }
 
   // 4. Pack into v4 format: v4:<iv_base64>:<ciphertext_base64>
   const ivB64 = uint8ArrayToBase64(iv);
@@ -246,16 +277,21 @@ export async function decryptNote(
     }
 
     const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
-    if (rawKeyBytes.length !== 32) {
-      throw new Error("Invalid 256-bit AES-GCM key length.");
+    let key: CryptoKey;
+    try {
+      if (rawKeyBytes.length !== 32) {
+        throw new Error("Invalid 256-bit AES-GCM key length.");
+      }
+      key = await window.crypto.subtle.importKey(
+        "raw",
+        rawKeyBytes as any,
+        { name: "AES-GCM" },
+        false,
+        ["decrypt"]
+      );
+    } finally {
+      zeroizeBytes(rawKeyBytes);
     }
-    const key = await window.crypto.subtle.importKey(
-      "raw",
-      rawKeyBytes as any,
-      { name: "AES-GCM" },
-      false,
-      ["decrypt"]
-    );
 
     const decryptedBuffer = await window.crypto.subtle.decrypt(
       {
@@ -267,8 +303,13 @@ export async function decryptNote(
       data as any
     );
 
-    const unpacked = unpackLengthHiddenFrame(new Uint8Array(decryptedBuffer));
-    return new TextDecoder().decode(unpacked);
+    const frameView = new Uint8Array(decryptedBuffer);
+    try {
+      const unpacked = unpackLengthHiddenFrame(frameView);
+      return new TextDecoder().decode(unpacked);
+    } finally {
+      zeroizeBytes(frameView);
+    }
   }
 
   // 1. Parse v3 format: v3:<iv_base64>:<ciphertext_base64>
@@ -373,39 +414,45 @@ export async function derivePasswordCombinedMasterKey(
 
   const safeIterations = Math.min(1_000_000, Math.max(100_000, Math.floor(Number(iterations) || PBKDF2_ITERATIONS)));
   const urlKeyBytes = base64ToUint8Array(urlMasterKeyBase64);
-  if (urlKeyBytes.length !== 32) {
-    throw new Error("Invalid 256-bit URL master key length.");
-  }
-
   const encoder = new TextEncoder();
-  // Domain-separated salt ("enc:" prefix) so the encryption key is cryptographically independent of the server verification hash
+  const passwordBytes = encoder.encode(password);
   const domainSeparatedSalt = encoder.encode(`burnnote_enc_v1:${saltBase64}`);
+  let pwKeyBytes: Uint8Array | null = null;
+  let combined: Uint8Array | null = null;
 
-  const baseKey = await window.crypto.subtle.importKey(
-    "raw",
-    encoder.encode(password),
-    { name: "PBKDF2" },
-    false,
-    ["deriveBits"]
-  );
+  try {
+    if (urlKeyBytes.length !== 32) {
+      throw new Error("Invalid 256-bit URL master key length.");
+    }
 
-  const derivedBits = await window.crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: domainSeparatedSalt as any,
-      iterations: safeIterations,
-      hash: "SHA-256",
-    },
-    baseKey,
-    256
-  );
+    const baseKey = await window.crypto.subtle.importKey(
+      "raw",
+      passwordBytes as any,
+      { name: "PBKDF2" },
+      false,
+      ["deriveBits"]
+    );
 
-  const pwKeyBytes = new Uint8Array(derivedBits);
-  const combined = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) {
-    combined[i] = urlKeyBytes[i] ^ pwKeyBytes[i];
+    const derivedBits = await window.crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        salt: domainSeparatedSalt as any,
+        iterations: safeIterations,
+        hash: "SHA-256",
+      },
+      baseKey,
+      256
+    );
+
+    pwKeyBytes = new Uint8Array(derivedBits);
+    combined = new Uint8Array(32);
+    for (let i = 0; i < 32; i++) {
+      combined[i] = urlKeyBytes[i] ^ pwKeyBytes[i];
+    }
+    return uint8ArrayToBase64(combined);
+  } finally {
+    zeroizeBytes(urlKeyBytes, passwordBytes, pwKeyBytes, combined);
   }
-  return uint8ArrayToBase64(combined);
 }
 
 /**
@@ -443,32 +490,39 @@ export async function hashPassword(
   const safeIterations = Math.min(1_000_000, Math.max(100_000, Math.floor(Number(iterations) || PBKDF2_ITERATIONS)));
 
   const encoder = new TextEncoder();
+  const passwordBytes = encoder.encode(password);
   const saltBytes = existingSaltB64
     ? base64ToUint8Array(existingSaltB64)
     : window.crypto.getRandomValues(new Uint8Array(16));
   const saltB64 = existingSaltB64 ?? uint8ArrayToBase64(saltBytes);
+  let hashView: Uint8Array | null = null;
 
-  const baseKey = await window.crypto.subtle.importKey(
-    "raw",
-    encoder.encode(password),
-    { name: "PBKDF2" },
-    false,
-    ["deriveBits"]
-  );
+  try {
+    const baseKey = await window.crypto.subtle.importKey(
+      "raw",
+      passwordBytes as any,
+      { name: "PBKDF2" },
+      false,
+      ["deriveBits"]
+    );
 
-  const derivedBits = await window.crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: saltBytes as any,
-      iterations: safeIterations,
-      hash: "SHA-256",
-    },
-    baseKey,
-    256
-  );
+    const derivedBits = await window.crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        salt: saltBytes as any,
+        iterations: safeIterations,
+        hash: "SHA-256",
+      },
+      baseKey,
+      256
+    );
 
-  const hashB64 = uint8ArrayToBase64(new Uint8Array(derivedBits));
-  return `pbkdf2_sha256$${safeIterations}$${saltB64}$${hashB64}`;
+    hashView = new Uint8Array(derivedBits);
+    const hashB64 = uint8ArrayToBase64(hashView);
+    return `pbkdf2_sha256$${safeIterations}$${saltB64}$${hashB64}`;
+  } finally {
+    zeroizeBytes(passwordBytes, hashView);
+  }
 }
 
 /**
@@ -535,28 +589,38 @@ export async function encryptFileToBlob(
 
   const fileBuffer = await file.arrayBuffer();
   const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
-  if (rawKeyBytes.length !== 32) {
-    throw new Error("Invalid 256-bit AES-GCM key length.");
+  let key: CryptoKey;
+  try {
+    if (rawKeyBytes.length !== 32) {
+      throw new Error("Invalid 256-bit AES-GCM key length.");
+    }
+    key = await window.crypto.subtle.importKey(
+      "raw",
+      rawKeyBytes as any,
+      { name: "AES-GCM" },
+      false,
+      ["encrypt"]
+    );
+  } finally {
+    zeroizeBytes(rawKeyBytes);
   }
 
-  const key = await window.crypto.subtle.importKey(
-    "raw",
-    rawKeyBytes as any,
-    { name: "AES-GCM" },
-    false,
-    ["encrypt"]
-  );
-
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
-  const encryptedBuffer = await window.crypto.subtle.encrypt(
-    {
-      name: "AES-GCM",
-      iv: iv as any,
-      additionalData: FILE_V4_AAD_BYTES as any,
-    },
-    key,
-    fileBuffer as any
-  );
+  const fileBytesView = new Uint8Array(fileBuffer);
+  let encryptedBuffer: ArrayBuffer;
+  try {
+    encryptedBuffer = await window.crypto.subtle.encrypt(
+      {
+        name: "AES-GCM",
+        iv: iv as any,
+        additionalData: FILE_V4_AAD_BYTES as any,
+      },
+      key,
+      fileBytesView as any
+    );
+  } finally {
+    zeroizeBytes(fileBytesView);
+  }
 
   const encryptedBlob = new Blob([BNF4_MAGIC, iv, new Uint8Array(encryptedBuffer)], {
     type: "application/octet-stream",
@@ -609,16 +673,21 @@ export async function decryptFileFromArrayBuffer(
   const cipherBytes = bytes.slice(offset + 12);
 
   const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
-  if (rawKeyBytes.length !== 32) {
-    throw new Error("Invalid 256-bit AES-GCM key length.");
+  let key: CryptoKey;
+  try {
+    if (rawKeyBytes.length !== 32) {
+      throw new Error("Invalid 256-bit AES-GCM key length.");
+    }
+    key = await window.crypto.subtle.importKey(
+      "raw",
+      rawKeyBytes as any,
+      { name: "AES-GCM" },
+      false,
+      ["decrypt"]
+    );
+  } finally {
+    zeroizeBytes(rawKeyBytes);
   }
-  const key = await window.crypto.subtle.importKey(
-    "raw",
-    rawKeyBytes as any,
-    { name: "AES-GCM" },
-    false,
-    ["decrypt"]
-  );
 
   const decryptedBuffer = await window.crypto.subtle.decrypt(
     hasBnf4Magic
