@@ -1,7 +1,20 @@
 import crypto from 'node:crypto';
+import WebSocket from 'ws';
+import { finalizeEvent, nip19 } from 'nostr-tools';
 import { isSupabaseConfigured, supabaseAdmin } from '@/lib/supabase-admin';
 
-export type PlatformType = 'telegram' | 'x' | 'bluesky' | 'mastodon' | 'devto' | 'discord' | 'sandbox';
+export type PlatformType =
+  | 'telegram'
+  | 'x'
+  | 'bluesky'
+  | 'mastodon'
+  | 'nostr'
+  | 'threads'
+  | 'devto'
+  | 'hashnode'
+  | 'linkedin'
+  | 'discord'
+  | 'sandbox';
 
 export interface AutopostItem {
   id: string;
@@ -77,8 +90,28 @@ interface CloudConfig {
     accessToken: string;
     cooldownHours: number;
   };
+  nostr: {
+    privateKeyHex: string;
+    relays: string[];
+    cooldownHours: number;
+  };
+  threads: {
+    userId: string;
+    accessToken: string;
+    cooldownHours: number;
+  };
   devto: {
     apiKey: string;
+    cooldownHours: number;
+  };
+  hashnode: {
+    accessToken: string;
+    publicationId: string;
+    cooldownHours: number;
+  };
+  linkedin: {
+    accessToken: string;
+    authorUrn: string;
     cooldownHours: number;
   };
   discord: {
@@ -142,9 +175,31 @@ export function getCloudAutoposterConfig(): CloudConfig {
       accessToken: (process.env.MASTODON_ACCESS_TOKEN || '').trim(),
       cooldownHours: toNum(process.env.MASTODON_COOLDOWN_HOURS, 4),
     },
+    nostr: {
+      privateKeyHex: (process.env.NOSTR_PRIVATE_KEY_HEX || '').trim(),
+      relays: toList(process.env.NOSTR_RELAYS).length
+        ? toList(process.env.NOSTR_RELAYS)
+        : ['wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.snort.social', 'wss://relay.damus.io'],
+      cooldownHours: toNum(process.env.NOSTR_COOLDOWN_HOURS, 4),
+    },
+    threads: {
+      userId: (process.env.THREADS_USER_ID || '').trim(),
+      accessToken: (process.env.THREADS_ACCESS_TOKEN || '').trim(),
+      cooldownHours: toNum(process.env.THREADS_COOLDOWN_HOURS, 6),
+    },
     devto: {
       apiKey: (process.env.DEVTO_API_KEY || '').trim(),
       cooldownHours: toNum(process.env.DEVTO_COOLDOWN_HOURS, 72),
+    },
+    hashnode: {
+      accessToken: (process.env.HASHNODE_ACCESS_TOKEN || '').trim(),
+      publicationId: (process.env.HASHNODE_PUBLICATION_ID || '').trim(),
+      cooldownHours: toNum(process.env.HASHNODE_COOLDOWN_HOURS, 72),
+    },
+    linkedin: {
+      accessToken: (process.env.LINKEDIN_ACCESS_TOKEN || '').trim(),
+      authorUrn: (process.env.LINKEDIN_AUTHOR_URN || '').trim(),
+      cooldownHours: toNum(process.env.LINKEDIN_COOLDOWN_HOURS, 24),
     },
     discord: {
       webhookUrl: (process.env.DISCORD_WEBHOOK_URL || '').trim(),
@@ -460,6 +515,36 @@ function buildConfiguredChannels(cfg: CloudConfig): ChannelState[] {
     });
   }
 
+  if (cfg.nostr.privateKeyHex && /^[0-9a-f]{64}$/i.test(cfg.nostr.privateKeyHex)) {
+    list.push({
+      id: 'nostr:main',
+      platform: 'nostr',
+      label: 'Nostr (Privacy/Crypto)',
+      target: 'relays',
+      enabled: true,
+      cooldownHours: cfg.nostr.cooldownHours,
+      lastPostedAt: null,
+      lastPostId: null,
+      consecutiveErrors: 0,
+      pausedReason: null,
+    });
+  }
+
+  if (cfg.threads.userId && cfg.threads.accessToken) {
+    list.push({
+      id: 'threads:main',
+      platform: 'threads',
+      label: 'Threads (Meta)',
+      target: cfg.threads.userId,
+      enabled: true,
+      cooldownHours: cfg.threads.cooldownHours,
+      lastPostedAt: null,
+      lastPostId: null,
+      consecutiveErrors: 0,
+      pausedReason: null,
+    });
+  }
+
   if (cfg.devto.apiKey) {
     list.push({
       id: 'devto:main',
@@ -468,6 +553,36 @@ function buildConfiguredChannels(cfg: CloudConfig): ChannelState[] {
       target: 'devto',
       enabled: true,
       cooldownHours: cfg.devto.cooldownHours,
+      lastPostedAt: null,
+      lastPostId: null,
+      consecutiveErrors: 0,
+      pausedReason: null,
+    });
+  }
+
+  if (cfg.hashnode.accessToken && cfg.hashnode.publicationId) {
+    list.push({
+      id: 'hashnode:main',
+      platform: 'hashnode',
+      label: 'Hashnode (Articles)',
+      target: cfg.hashnode.publicationId,
+      enabled: true,
+      cooldownHours: cfg.hashnode.cooldownHours,
+      lastPostedAt: null,
+      lastPostId: null,
+      consecutiveErrors: 0,
+      pausedReason: null,
+    });
+  }
+
+  if (cfg.linkedin.accessToken && cfg.linkedin.authorUrn) {
+    list.push({
+      id: 'linkedin:main',
+      platform: 'linkedin',
+      label: 'LinkedIn',
+      target: cfg.linkedin.authorUrn,
+      enabled: true,
+      cooldownHours: cfg.linkedin.cooldownHours,
       lastPostedAt: null,
       lastPostId: null,
       consecutiveErrors: 0,
@@ -743,17 +858,18 @@ async function preparePostForPlatform(
     return `${body}${suffix}`.trim();
   }
 
-  if (platform === 'mastodon') {
+  if (platform === 'mastodon' || platform === 'nostr' || platform === 'threads' || platform === 'linkedin') {
+    const limit = platform === 'linkedin' ? 1200 : 480;
     const cta = EN_CTAS[(post.usedCount || 0) % EN_CTAS.length];
     const ctaLine = cta ? `${cta} ${url}` : url;
     const suffix = `\n\n${ctaLine}${tags ? `\n${tags}` : ''}`;
-    const maxBody = Math.max(80, 480 - suffix.length);
+    const maxBody = Math.max(80, limit - suffix.length);
     let body = rawBody.trim();
     if (body.length > maxBody) body = `${body.slice(0, maxBody - 1).trimEnd()}…`;
     return `${body}${suffix}`.trim();
   }
 
-  if (platform === 'devto') {
+  if (platform === 'devto' || platform === 'hashnode') {
     const md = [
       rawBody.trim(),
       '',
@@ -957,6 +1073,176 @@ async function publishToPlatform(
     }
     return {
       externalUrl: data.url || `${cfg.mastodon.instanceUrl}/statuses/${data.id}`,
+      preview: text.slice(0, 140),
+    };
+  }
+
+  if (channel.platform === 'nostr') {
+    const skBytes = new Uint8Array(Buffer.from(cfg.nostr.privateKeyHex, 'hex'));
+    const cleanTags = (post?.tags || ['privacy', 'infosec', 'burnnote'])
+      .map((t) => String(t).toLowerCase().replace(/[^a-z0-9]/g, ''))
+      .filter(Boolean)
+      .slice(0, 4);
+    const event = finalizeEvent(
+      {
+        kind: 1,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: cleanTags.map((t) => ['t', t]),
+        content: text.slice(0, 500),
+      },
+      skBytes
+    );
+
+    const results = await Promise.all(
+      cfg.nostr.relays.map(
+        (relayUrl) =>
+          new Promise<{ relayUrl: string; ok: boolean; reason: string }>((resolve) => {
+            const ws = new WebSocket(relayUrl, { handshakeTimeout: 5000 });
+            const timer = setTimeout(() => {
+              try {
+                ws.close();
+              } catch {}
+              resolve({ relayUrl, ok: false, reason: 'timeout' });
+            }, 6000);
+            ws.on('open', () => ws.send(JSON.stringify(['EVENT', event])));
+            ws.on('message', (raw) => {
+              try {
+                const msg = JSON.parse(raw.toString());
+                if (msg[0] === 'OK' && msg[1] === event.id) {
+                  clearTimeout(timer);
+                  ws.close();
+                  resolve({ relayUrl, ok: Boolean(msg[2]), reason: String(msg[3] || 'ok') });
+                }
+              } catch {}
+            });
+            ws.on('error', (err) => {
+              clearTimeout(timer);
+              resolve({ relayUrl, ok: false, reason: err.message });
+            });
+          })
+      )
+    );
+
+    const accepted = results.filter((r) => r.ok);
+    if (accepted.length === 0) {
+      throw new ApiError(
+        `Nostr relays rejected/failed: ${results.map((r) => `${r.relayUrl}:${r.reason}`).join('; ')}`,
+        502
+      );
+    }
+    const noteId = nip19.noteEncode(event.id);
+    return {
+      externalUrl: `https://primal.net/e/${noteId}`,
+      preview: text.slice(0, 140),
+    };
+  }
+
+  if (channel.platform === 'threads') {
+    const createRes = await fetch(
+      `https://graph.threads.net/v1.0/${encodeURIComponent(cfg.threads.userId)}/threads`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          media_type: 'TEXT',
+          text: text.slice(0, 500),
+          access_token: cfg.threads.accessToken,
+        }),
+      }
+    );
+    const createData = await createRes.json().catch(() => ({}));
+    if (!createRes.ok || !createData.id) {
+      throw new ApiError(
+        `Threads container (${createRes.status}): ${createData?.error?.message || createRes.statusText}`,
+        createRes.status
+      );
+    }
+    const pubRes = await fetch(
+      `https://graph.threads.net/v1.0/${encodeURIComponent(cfg.threads.userId)}/threads_publish`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          creation_id: createData.id,
+          access_token: cfg.threads.accessToken,
+        }),
+      }
+    );
+    const pubData = await pubRes.json().catch(() => ({}));
+    if (!pubRes.ok || !pubData.id) {
+      throw new ApiError(
+        `Threads publish (${pubRes.status}): ${pubData?.error?.message || pubRes.statusText}`,
+        pubRes.status
+      );
+    }
+    return {
+      externalUrl: `https://www.threads.net/t/${pubData.id}`,
+      preview: text.slice(0, 140),
+    };
+  }
+
+  if (channel.platform === 'hashnode') {
+    const articleTitle = (post?.title || 'Zero-Knowledge Self-Destructing Notes with BurnNote').slice(0, 120);
+    const res = await fetch('https://gql.hashnode.com', {
+      method: 'POST',
+      headers: {
+        Authorization: cfg.hashnode.accessToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        query: `mutation PublishPost($input: PublishPostInput!) { publishPost(input: $input) { post { id url title } } }`,
+        variables: {
+          input: {
+            title: articleTitle,
+            publicationId: cfg.hashnode.publicationId,
+            contentMarkdown: text,
+            tags: [{ slug: 'security', name: 'Security' }, { slug: 'privacy', name: 'Privacy' }],
+          },
+        },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.errors?.length || !data?.data?.publishPost?.post?.url) {
+      throw new ApiError(
+        `Hashnode (${res.status}): ${data.errors?.[0]?.message || res.statusText}`,
+        res.status
+      );
+    }
+    return {
+      externalUrl: data.data.publishPost.post.url,
+      preview: articleTitle,
+    };
+  }
+
+  if (channel.platform === 'linkedin') {
+    const res = await fetch('https://api.linkedin.com/v2/ugcPosts', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.linkedin.accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Restli-Protocol-Version': '2.0.0',
+      },
+      body: JSON.stringify({
+        author: cfg.linkedin.authorUrn,
+        lifecycleState: 'PUBLISHED',
+        specificContent: {
+          'com.linkedin.ugc.ShareContent': {
+            shareCommentary: { text: text.slice(0, 1300) },
+            shareMediaCategory: 'NONE',
+          },
+        },
+        visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new ApiError(
+        `LinkedIn (${res.status}): ${data.message || res.statusText}`,
+        res.status
+      );
+    }
+    return {
+      externalUrl: data.id ? `https://www.linkedin.com/feed/update/${data.id}` : 'https://www.linkedin.com',
       preview: text.slice(0, 140),
     };
   }
