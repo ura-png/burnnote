@@ -450,32 +450,43 @@ export default function ViewNotePage() {
           if (parsed.isCodeSnippet === true) {
             setIsCodeMode(true);
           }
-          if (parsed.fileMeta && typeof parsed.fileMeta === 'object' && parsed.fileMeta.storage === 'supabase') {
+          // Security: ONLY attach a downloadable file when the server actually issued a signed Storage fileDownloadToken!
+          // Closes FREE-tier inline Base64 file smuggling (`parsed.file`) and forged `fileMeta` UI spoofing.
+          if (
+            (result as any).fileDownloadToken &&
+            parsed.fileMeta &&
+            typeof parsed.fileMeta === 'object' &&
+            parsed.fileMeta.storage === 'supabase'
+          ) {
             setAttachedFile({
               storage: 'supabase',
               name: typeof parsed.fileMeta.name === 'string' ? parsed.fileMeta.name : 'attachment.bin',
               type: typeof parsed.fileMeta.type === 'string' ? parsed.fileMeta.type : 'application/octet-stream',
               size: Number.isFinite(Number(parsed.fileMeta.size)) ? Number(parsed.fileMeta.size) : 0,
             });
-          } else if (parsed.file && typeof parsed.file === 'object') {
-            setAttachedFile({
-              storage: 'inline',
-              name: typeof parsed.file.name === 'string' ? parsed.file.name : 'attachment.bin',
-              type: typeof parsed.file.type === 'string' ? parsed.file.type : 'application/octet-stream',
-              size: Number.isFinite(Number(parsed.file.size)) ? Number(parsed.file.size) : 0,
-              data: typeof parsed.file.data === 'string' ? parsed.file.data : undefined,
-            });
           }
-          if (typeof parsed.burnAfterReadTimer === 'number' && Number.isFinite(parsed.burnAfterReadTimer) && parsed.burnAfterReadTimer > 0) {
-            const clampedTimer = Math.min(3600, Math.max(60, Math.floor(parsed.burnAfterReadTimer)));
-            setPostReadSeconds(clampedTimer);
-            setInitialPostReadSeconds(clampedTimer);
+
+          // Strict screen burn timer whitelist: rejects tampered values (e.g., 10,000 min = 600,000s, negative, or omitted)
+          // and forces any unrecognized/tampered value safely to 300s (5 minutes).
+          const ALLOWED_SCREEN_TIMERS = new Set([0, 60, 300, 900, 3600]);
+          const rawTimer =
+            typeof parsed.burnAfterReadTimer === 'number' && Number.isFinite(parsed.burnAfterReadTimer)
+              ? Math.floor(parsed.burnAfterReadTimer)
+              : 300;
+          const safeTimer = ALLOWED_SCREEN_TIMERS.has(rawTimer) ? rawTimer : 300;
+          if (safeTimer > 0) {
+            setPostReadSeconds(safeTimer);
+            setInitialPostReadSeconds(safeTimer);
           }
         } else {
           setDecryptedContent(rawDecrypted);
+          setPostReadSeconds(300);
+          setInitialPostReadSeconds(300);
         }
       } catch {
         setDecryptedContent(rawDecrypted);
+        setPostReadSeconds(300);
+        setInitialPostReadSeconds(300);
       }
 
       // Immediately strip key from sessionStorage & URL hash and wipe plaintext password from RAM

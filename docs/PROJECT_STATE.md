@@ -660,3 +660,17 @@
   4. **[HIGH] Прив’язка адмін-cookie до нормалізованої IP-адреси / IPv6 `/64` (`app/api/admin/auth/route.ts`, `app/security/page.tsx`, `app/actions.ts`):**
      - `burnnote_admin_session` тепер перевіряє `session.ip === getRateLimitIpKey(currentIp)` на кожному запиті, блокуючи повторне використання вкраденого cookie з іншої IP-адреси чи мережі.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-23 16:41] — Task: Stage 6 Phase 10 — Client-Side Parameter Tampering Elimination & 1-Click Admin TOTP 2FA QR Generator
+
+- **Змінені файли:** `lib/validations.ts`, `app/actions.ts`, `app/api/notes/create/route.ts`, `app/n/[id]/page.tsx`, `components/TerminalLogViewer.tsx`, `components/SecurityTerminalClient.tsx`, `docs/PROJECT_STATE.md`
+- **Знайдені та закриті обходи підміни параметрів клієнта:**
+  1. **Обхід ліміту файлів на FREE через inline Base64 (`parsed.file` у `app/n/[id]/page.tsx`):** видалено legacy-гілку `storage: 'inline'` та введено вимогу наявності серверно підписаного `fileDownloadToken` перед відображенням прикріпленого файлу.
+  2. **Підміна екранного таймера згорання (`burnAfterReadTimer: 600000` [10 000 хв] / `0` / `-1` у `app/n/[id]/page.tsx`):** введено суворий whitelist `[0, 60, 300, 900, 3600]`; будь-яке підмінене або відсутнє значення примусово скидається на безпечні `300 с` (5 хв).
+  3. **Роздування текстових лімітів на FREE / PRO (`app/actions.ts`, `lib/validations.ts`, `app/api/notes/create/route.ts`):** ущільнено стелі шифротексту (`FREE: 16,384 -> 8,500`, `PRO: 550,000 -> 320,000`, `ENTERPRISE: 2,750,000 -> 1,600,000`).
+  4. **Downgrade хешу пароля при створенні нотатки (`lib/validations.ts`):** `CREATE_PASSWORD_HASH_REGEX` тепер жорстко вимагає `pbkdf2_sha256$600000$...` для всіх нових нотаток (забороняючи `100,000` ітерацій або сирий SHA-256).
+  5. **Активний захист від підміни `expiresInHours: 10000` / `maxViews: 999` (`app/actions.ts`, `components/TerminalLogViewer.tsx`):** спроби підміни параметрів тепер фіксуються подією `PARAMETER_TAMPERING` (бейдж `TAMPERING` у SOC-терміналі) та нараховують штрафні бали IPS (авто-бан IP після серії спроб).
+  6. **1-Click генератор TOTP 2FA QR-коду в адмінці (`components/SecurityTerminalClient.tsx`):** у вкладці `System Health` додано локальний генератор 160-бітного Base32 секрету + QR-код для Google Authenticator (`ADMIN_TOTP_SECRET`).
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)

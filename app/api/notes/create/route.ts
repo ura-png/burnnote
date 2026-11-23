@@ -8,7 +8,7 @@ import {
   recordThreatStrikeDistributed,
 } from '@/lib/rate-limit-server';
 
-const MAX_CREATE_BODY_BYTES = 3_000_000; // 3 MB hard HTTP body cap (matches Enterprise 2.75 MB ciphertext + JSON)
+const MAX_CREATE_BODY_BYTES = 1_750_000; // 1.75 MB hard HTTP body cap (matches Enterprise 1.6 MB ciphertext + JSON)
 
 export async function POST(req: NextRequest) {
   const baseHeaders: Record<string, string> = {

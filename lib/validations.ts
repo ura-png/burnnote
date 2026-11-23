@@ -7,15 +7,20 @@ import { z } from 'zod';
  * Plan-aware limits are cross-checked at the action layer (actions.ts) AND enforced at the DB layer (PostgreSQL CHECK constraints).
  */
 
-const PASSWORD_HASH_REGEX =
+// Strict OWASP 2024 PBKDF2-SHA256 600,000-iteration hash format for ALL newly created notes (blocks hash downgrade attacks)
+const CREATE_PASSWORD_HASH_REGEX =
+  /^(|pbkdf2_sha256\$600000\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64})$/;
+
+// Backwards-compatible hash format for reading previously created notes
+const CONSUME_PASSWORD_HASH_REGEX =
   /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$([1-9]\d{5}|1000000)\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
 
 const STORAGE_PATH_REGEX = /^notes\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{8,64}\.bin$/;
 const CIPHERTEXT_FORMAT_REGEX = /^(v[23]:)?[A-Za-z0-9+/=:_-]+$/;
 
-// Maximum ciphertext ceiling: Enterprise 500k UTF-8 chars (~2 MB) + AES-GCM/Base64/JSON overhead <= 2.75 MB.
+// Maximum ciphertext ceiling: Enterprise 500k UTF-8 chars (~1.0 MB for 2-byte Cyrillic) + AES-GCM/Base64/JSON overhead <= 1.6 MB.
 // Encrypted file binaries are uploaded directly to Supabase Storage (`burnnote-files`), NEVER stored inside ciphertext.
-export const MAX_CIPHERTEXT_CHARS = 2_750_000;
+export const MAX_CIPHERTEXT_CHARS = 1_600_000;
 
 // Note Creation Validation
 export const createNoteSchema = z
@@ -23,7 +28,7 @@ export const createNoteSchema = z
     ciphertext: z
       .string()
       .min(10, 'Ciphertext payload is too short.')
-      .max(MAX_CIPHERTEXT_CHARS, 'Payload exceeds maximum allowable size (2.75 MB).')
+      .max(MAX_CIPHERTEXT_CHARS, 'Payload exceeds maximum allowable size (1.6 MB).')
       .regex(CIPHERTEXT_FORMAT_REGEX, 'Ciphertext must be a valid encoded encrypted payload.')
       .refine((val) => !val.includes('\u0000'), {
         message: 'Ciphertext contains forbidden null bytes.',
@@ -42,7 +47,7 @@ export const createNoteSchema = z
     passwordHash: z
       .string()
       .max(200, 'Password hash cannot exceed 200 characters.')
-      .regex(PASSWORD_HASH_REGEX, 'Password hash format is invalid.')
+      .regex(CREATE_PASSWORD_HASH_REGEX, 'Password hash must use PBKDF2-SHA256 (600,000 iterations).')
       .optional()
       .nullable(),
     filePath: z
@@ -110,7 +115,7 @@ export const consumeNoteSchema = z
     passwordHashAttempt: z
       .string()
       .max(200, 'Password attempt hash exceeds maximum length.')
-      .regex(PASSWORD_HASH_REGEX, 'Password hash attempt format is invalid.')
+      .regex(CONSUME_PASSWORD_HASH_REGEX, 'Password hash attempt format is invalid.')
       .optional()
       .nullable(),
   })

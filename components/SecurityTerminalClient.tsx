@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   ShieldCheck,
   Activity,
@@ -33,6 +34,8 @@ import {
   Radar,
   Shield,
   Sparkles,
+  Copy,
+  Smartphone,
 } from 'lucide-react';
 import {
   getRecentSecurityLogsAction,
@@ -86,6 +89,20 @@ export default function SecurityTerminalClient() {
   const [isRevokingAll, setIsRevokingAll] = useState<boolean>(false);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState<boolean>(false);
   const [selectedBucketIdx, setSelectedBucketIdx] = useState<number | null>(null);
+  const [generatedTotpSecret, setGeneratedTotpSecret] = useState<string | null>(null);
+  const [copiedTotpSecret, setCopiedTotpSecret] = useState<boolean>(false);
+
+  const handleGenerateLocalTotpSecret = () => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const bytes = new Uint8Array(32);
+    window.crypto.getRandomValues(bytes);
+    let secret = '';
+    for (let i = 0; i < 32; i++) {
+      secret += alphabet[bytes[i] % alphabet.length];
+    }
+    setGeneratedTotpSecret(secret);
+    setCopiedTotpSecret(false);
+  };
 
   const [telemetry, setTelemetry] = useState<AdminTelemetry>({
     activeNotes: 0,
@@ -1956,6 +1973,72 @@ export default function SecurityTerminalClient() {
               </div>
             </div>
           </div>
+
+          {/* 1-Click Local TOTP 2FA (Google Authenticator) Setup Generator */}
+          {!telemetry.securityPosture?.mfaTotpEnabled && (
+            <div className="astryx-surface p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <h4 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-[var(--color-brand)]" />
+                    <span>Налаштувати 2FA для адмінки (Google Authenticator / TOTP)</span>
+                  </h4>
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    Згенеруйте локальний 160-бітний Base32 секрет прямо в браузері, відскануйте QR-код у Google Authenticator та додайте <code className="font-mono">ADMIN_TOTP_SECRET</code> у Vercel.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGenerateLocalTotpSecret}
+                  className="astryx-btn-primary w-full sm:w-auto h-10 sm:h-9 px-4 text-xs shrink-0"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>{generatedTotpSecret ? 'Згенерувати новий секрет' : 'Згенерувати TOTP QR-код'}</span>
+                </button>
+              </div>
+
+              {generatedTotpSecret && (
+                <div className="astryx-panel p-4 flex flex-col sm:flex-row items-center gap-5">
+                  <div className="p-3 bg-white rounded-[12px] border border-[var(--color-border)] shrink-0">
+                    <QRCodeSVG
+                      value={`otpauth://totp/BurnNote:Admin?secret=${generatedTotpSecret}&issuer=BurnNote&algorithm=SHA1&digits=6&period=30`}
+                      size={140}
+                      level="M"
+                    />
+                  </div>
+                  <div className="space-y-2.5 flex-1 min-w-0 w-full text-xs">
+                    <p className="font-semibold text-[var(--color-text-primary)]">
+                      1. Відскануйте QR-код у Google Authenticator / Apple Passwords / 1Password
+                    </p>
+                    <p className="text-[var(--color-text-secondary)] leading-relaxed">
+                      2. Додайте змінну середовища <code className="font-mono font-semibold text-[var(--color-text-primary)]">ADMIN_TOTP_SECRET</code> у Vercel → Settings → Environment Variables та зробіть Redeploy:
+                    </p>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <code className="astryx-input flex-1 px-3 py-2 text-xs font-mono break-all select-all">
+                        {generatedTotpSecret}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(generatedTotpSecret);
+                            setCopiedTotpSecret(true);
+                            setTimeout(() => setCopiedTotpSecret(false), 2000);
+                          } catch {}
+                        }}
+                        className={`h-9 px-3.5 rounded-full text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                          copiedTotpSecret ? 'astryx-badge-success' : 'astryx-btn-secondary'
+                        }`}
+                      >
+                        {copiedTotpSecret ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedTotpSecret ? 'Скопійовано!' : 'Копіювати секрет'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

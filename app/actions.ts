@@ -223,9 +223,24 @@ export async function createBurnNoteAction(data: {
   // Trigger throttled opportunistic cleanup (every 10 min globally) so expired notes & orphan blobs never accumulate
   maybeTriggerBackgroundCleanup().catch(() => {});
 
-  // 1. Strict Zod Validation Check
+  // 1. Strict Zod Validation Check (detects & logs client-side DevTools parameter tampering like expiresInHours=10000 or maxViews=999)
   const validation = createNoteSchema.safeParse(data);
   if (!validation.success) {
+    const fuzzAllowed = await checkDistributedRateLimit('tamper:create', ip, 6, 60);
+    if (!fuzzAllowed) {
+      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    }
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`tamper:create:${ip}`, 60_000)) {
+      const fields = validation.error.issues.map((i) => i.path.join('.') || 'payload').slice(0, 3).join(', ');
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: ip,
+          action: 'PARAMETER_TAMPERING',
+          details: `Заблоковано спробу підміни параметрів нотатки (${fields}) з IP ${ip}.`,
+        })
+        .then(() => {}, () => {});
+    }
     const errorMsg = validation.error.issues.map((i) => i.message).join('; ');
     return { success: false, error: `Помилка валідації вхідних даних: ${errorMsg}` };
   }
@@ -389,7 +404,7 @@ export async function createBurnNoteAction(data: {
     };
   }
 
-  // 4. Strict Plan-Aware Whitelist Enforcement for maxViews & expiresInHours
+  // 4. Strict Plan-Aware Whitelist Enforcement for maxViews & expiresInHours (with active anti-tampering strike recording)
   const maxAllowedViews = planLimits.allowedViews[planLimits.allowedViews.length - 1];
   if (
     !Number.isInteger(cleanData.maxViews) ||
@@ -397,6 +412,17 @@ export async function createBurnNoteAction(data: {
     cleanData.maxViews > maxAllowedViews ||
     !planLimits.allowedViews.includes(cleanData.maxViews)
   ) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`tamper:views:${ip}`, 60_000)) {
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: ip,
+          action: 'PARAMETER_TAMPERING',
+          details: `Спроба підміни maxViews=${cleanData.maxViews} на тарифі ${activeTier} з IP ${ip}.`,
+        })
+        .then(() => {}, () => {});
+    }
     return {
       success: false,
       error: `Недопустима кількість переглядів для тарифу ${activeTier}. Дозволені значення: ${planLimits.allowedViews.join(', ')}.`,
@@ -417,6 +443,17 @@ export async function createBurnNoteAction(data: {
     cleanData.expiresInHours > planLimits.maxTtlHours ||
     matchedTtl === undefined
   ) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`tamper:ttl:${ip}`, 60_000)) {
+      supabaseAdmin
+        .from('security_logs')
+        .insert({
+          ip_address: ip,
+          action: 'PARAMETER_TAMPERING',
+          details: `Спроба підміни TTL (${cleanData.expiresInHours} год) на тарифі ${activeTier} з IP ${ip}.`,
+        })
+        .then(() => {}, () => {});
+    }
     return {
       success: false,
       error: `Недопустимий час життя нотатки для вашого плану (${activeTier}). Дозволено до ${planLimits.maxTtlHours} год.`,
@@ -425,13 +462,14 @@ export async function createBurnNoteAction(data: {
   const resolvedExpiresInHours = matchedTtl;
 
   if (!planLimits.allowPassword && cleanData.passwordHash) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     return {
       success: false,
       error: 'Захист нотатки додатковим паролем доступний лише для користувачів тарифів PRO та ENTERPRISE.',
     };
   }
 
-  // Strict per-plan ciphertext caps (file binaries live in Storage, NOT in DB ciphertext!)
+  // Strict per-plan ciphertext caps (tightened to real UTF-8 + Base64 + AES-GCM overhead so FREE users cannot smuggle 10k+ ASCII chars or inline Base64 files!)
   if (activeTier === 'FREE') {
     if (cleanData.expiresInHours !== 24) {
       return {
@@ -440,12 +478,14 @@ export async function createBurnNoteAction(data: {
       };
     }
     if (cleanData.filePath || cleanData.uploadProofToken || (cleanData.fileSizeBytes && cleanData.fileSizeBytes > 0)) {
+      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
       return {
         success: false,
         error: 'Прикріплення зашифрованих файлів доступне лише для тарифів PRO (до 50 МБ) та ENTERPRISE (до 250 МБ).',
       };
     }
-    if (cleanData.ciphertext.length > 16_384) {
+    // 2,000 Ukrainian 2-byte UTF-8 chars = ~4,200B -> Base64 ~5,650 chars; 8,500 cap covers worst-case UTF-8 + JSON while blocking oversized smuggling
+    if (cleanData.ciphertext.length > 8_500) {
       return {
         success: false,
         error: 'Перевищено ліміт розміру нотатки для тарифу FREE (до 2 000 символів). Оновіться до PRO або ENTERPRISE.',
@@ -460,8 +500,8 @@ export async function createBurnNoteAction(data: {
         error: `Максимальний розмір файлу для тарифу ${activeTier}: ${maxMb} МБ.`,
       };
     }
-    // PRO (100k chars): max 550 KB ciphertext; ENTERPRISE (500k chars): max 2.75 MB ciphertext
-    const maxCipherChars = activeTier === 'ENTERPRISE' ? 2_750_000 : 550_000;
+    // PRO (100k chars): max 320 KB ciphertext; ENTERPRISE (500k chars): max 1.6 MB ciphertext
+    const maxCipherChars = activeTier === 'ENTERPRISE' ? 1_600_000 : 320_000;
     if (cleanData.ciphertext.length > maxCipherChars) {
       return {
         success: false,

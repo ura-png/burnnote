@@ -58,7 +58,8 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
         log.action.includes('HONEYPOT') ||
         log.action.includes('BANNED') ||
         log.action.includes('AUTOBURNED') ||
-        log.action.includes('INVALID_SIG')
+        log.action.includes('INVALID_SIG') ||
+        log.action.includes('TAMPERING')
       );
     }
     if (filter === 'NOTES') return log.action.includes('NOTE_');
@@ -109,6 +110,12 @@ export default function TerminalLogViewer({ logs, isConnected, onClear }: Termin
         return (
           <span className="px-2 py-0.5 rounded-full astryx-badge-danger text-[10px] font-mono font-semibold">
             WEBHOOK_SPOOF
+          </span>
+        );
+      case 'PARAMETER_TAMPERING':
+        return (
+          <span className="px-2 py-0.5 rounded-full astryx-badge-danger text-[10px] font-mono font-semibold">
+            TAMPERING
           </span>
         );
       case 'UNAUTHORIZED_ADMIN_ATTEMPT':
