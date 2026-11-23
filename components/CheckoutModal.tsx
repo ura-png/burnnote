@@ -90,8 +90,24 @@ export default function CheckoutModal() {
         return;
       }
 
-      if (data.invoice_url) {
-        window.location.href = data.invoice_url;
+      if (typeof data.invoice_url === 'string') {
+        let safeRedirect: string | null = null;
+        try {
+          const parsedUrl = new URL(data.invoice_url);
+          const host = parsedUrl.hostname.toLowerCase();
+          if (
+            parsedUrl.protocol === 'https:' &&
+            (host === 'nowpayments.io' || host.endsWith('.nowpayments.io'))
+          ) {
+            safeRedirect = parsedUrl.toString();
+          }
+        } catch {}
+        if (safeRedirect) {
+          window.location.href = safeRedirect;
+          return;
+        }
+        setError('Заблоковано небезпечне посилання платіжного провайдера.');
+        setIsCreatingInvoice(false);
         return;
       }
 

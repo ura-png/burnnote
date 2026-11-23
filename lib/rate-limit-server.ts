@@ -97,6 +97,18 @@ let inMemAutoShieldUntil = 0;
 
 function pruneMapIfNeeded<K, V>(map: Map<K, V>, maxSize = MAX_INMEM_ENTRIES) {
   if (map.size < maxSize) return;
+  const now = Date.now();
+  // First pass: evict strictly expired entries so active IP bans / revoked JTIs are never pushed out prematurely
+  for (const [key, val] of map.entries()) {
+    if (
+      (typeof val === 'number' && val <= now) ||
+      (val && typeof val === 'object' && 'resetAt' in val && typeof (val as any).resetAt === 'number' && (val as any).resetAt <= now) ||
+      (val && typeof val === 'object' && 'lockedUntil' in val && typeof (val as any).lockedUntil === 'number' && (val as any).lockedUntil > 0 && (val as any).lockedUntil <= now)
+    ) {
+      map.delete(key);
+    }
+  }
+  if (map.size < maxSize) return;
   const excess = Math.max(1, Math.floor(maxSize * 0.25));
   let removed = 0;
   for (const key of map.keys()) {
@@ -1095,7 +1107,7 @@ export async function isAdminSessionRevokedDistributed(
     }
   }
 
-  // Tier 1: Redis
+  // Tier 1: Redis (fast path for immediate revocation hit; falls through to Postgres on miss to prevent split-brain bypass)
   if (isRedisHealthy()) {
     const res = await withRedisTimeout(async (c) => {
       const [revokedJti, revokedBefore] = await Promise.all([
@@ -1106,7 +1118,10 @@ export async function isAdminSessionRevokedDistributed(
     });
     if (res) {
       if (res.revokedJti) {
-        if (cleanJti) inMemRevokedAdminJtis.set(cleanJti, now + 300_000);
+        if (cleanJti) {
+          pruneMapIfNeeded(inMemRevokedAdminJtis, 1000);
+          inMemRevokedAdminJtis.set(cleanJti, now + 300_000);
+        }
         return true;
       }
       const cutoff = Number(res.revokedBefore || 0);
@@ -1114,11 +1129,10 @@ export async function isAdminSessionRevokedDistributed(
         inMemAdminRevokedBeforeMs = Math.max(inMemAdminRevokedBeforeMs, cutoff);
         if (issuedAtMs < cutoff) return true;
       }
-      return false;
     }
   }
 
-  // Tier 2: Postgres `public.security_state`
+  // Tier 2: Postgres `public.security_state` (authoritative durable revocation store — prevents Redis-outage split-brain bypass)
   if (isSupabaseConfigured()) {
     try {
       const keys = ['admin_revoked_before_ms'];
@@ -1133,6 +1147,7 @@ export async function isAdminSessionRevokedDistributed(
           const notExpired = !row.expires_at || new Date(row.expires_at).getTime() > now;
           if (!notExpired) continue;
           if (cleanJti && row.state_key === `admin_revoked:${cleanJti}`) {
+            pruneMapIfNeeded(inMemRevokedAdminJtis, 1000);
             inMemRevokedAdminJtis.set(cleanJti, now + 300_000);
             return true;
           }

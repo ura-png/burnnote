@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
+import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { checkAuthRateLimit, NEUTRAL_SIGNUP_MESSAGE } from '@/lib/auth-server';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
@@ -88,6 +89,37 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { success: false, error: 'Забагато запитів. Спробуйте через 15 хвилин.' },
       { status: 429, headers: { ...noStoreHeaders, 'Retry-After': '900' } }
+    );
+  }
+
+  // Never send verification emails for configured Admin emails or role==='admin' accounts (prevents SMTP spam & enumeration)
+  let suppressForAdmin = false;
+  const adminEmailsList = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (adminEmailsList.includes(parsed.data.email.toLowerCase())) {
+    suppressForAdmin = true;
+  } else if (isSupabaseConfigured()) {
+    try {
+      const { data: prof } = await supabaseAdmin
+        .from('profiles')
+        .select('id')
+        .eq('email', parsed.data.email.toLowerCase())
+        .maybeSingle();
+      if (prof?.id) {
+        const { data: adminUserData } = await supabaseAdmin.auth.admin.getUserById(prof.id);
+        if (adminUserData?.user?.app_metadata?.role === 'admin') {
+          suppressForAdmin = true;
+        }
+      }
+    } catch {}
+  }
+
+  if (suppressForAdmin) {
+    return NextResponse.json(
+      { success: true, message: NEUTRAL_SIGNUP_MESSAGE },
+      { status: 200, headers: noStoreHeaders }
     );
   }
 

@@ -27,6 +27,18 @@ function getIpnBaseUrl(req: NextRequest): string {
   return getIpnCallbackOrigin(req);
 }
 
+function isSafeNowPaymentsInvoiceUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== 'string' || rawUrl.length > 1024) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'nowpayments.io' || host.endsWith('.nowpayments.io');
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(req: NextRequest) {
   const noStoreHeaders: Record<string, string> = {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
@@ -188,7 +200,7 @@ export async function POST(req: NextRequest) {
     });
 
     const npJson = await npRes.json().catch(() => null);
-    if (!npRes.ok || !npJson?.invoice_url || !npJson?.id) {
+    if (!npRes.ok || !isSafeNowPaymentsInvoiceUrl(npJson?.invoice_url) || !npJson?.id) {
       return NextResponse.json(
         {
           success: false,
@@ -235,15 +247,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Audit trail in security_logs (non-blocking)
-  supabaseAdmin
-    .from('security_logs')
-    .insert({
+  // Audit trail in security_logs (awaited so Vercel Serverless never drops billing logs)
+  await Promise.allSettled([
+    supabaseAdmin.from('security_logs').insert({
       ip_address: clientIp,
       action: 'BILLING_INVOICE_CREATED',
       details: `Створено крипто-інвойс NOWPayments [${orderId}] на план ${plan.toUpperCase()} ($${amountUsd}).`,
-    })
-    .then(() => {}, () => {});
+    }),
+  ]);
 
   return NextResponse.json(
     {

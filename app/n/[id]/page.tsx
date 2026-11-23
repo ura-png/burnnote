@@ -598,7 +598,12 @@ export default function ViewNotePage() {
         body: JSON.stringify({ token: access.token }),
       });
       const dlJson = await dlRes.json().catch(() => ({}));
-      if (!dlRes.ok || !dlJson.success || !dlJson.signedUrl) {
+      if (
+        !dlRes.ok ||
+        !dlJson.success ||
+        typeof dlJson.signedUrl !== 'string' ||
+        !dlJson.signedUrl.startsWith('https://')
+      ) {
         throw new Error(dlJson.error || 'Signed download URL unavailable.');
       }
 
@@ -618,26 +623,7 @@ export default function ViewNotePage() {
         burnStorageFileIfFinal(false);
       }
     } else {
-      const inlineData = attachedFile.data || '';
-      if (activeKey) {
-        try {
-          blob = await decryptFile(inlineData, activeKey, attachedFile.type);
-        } catch {
-          const binaryString = atob(inlineData);
-          const bytes = new Uint8Array(binaryString.length);
-          for (let i = 0; i < binaryString.length; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
-          }
-          blob = new Blob([bytes], { type: attachedFile.type });
-        }
-      } else {
-        const binaryString = atob(inlineData);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-        blob = new Blob([bytes], { type: attachedFile.type });
-      }
+      return null;
     }
 
     setDecryptedBlobCache(blob);

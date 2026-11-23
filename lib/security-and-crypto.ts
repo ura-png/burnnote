@@ -496,7 +496,13 @@ export async function decryptFileFromArrayBuffer(
     cipherBytes as any
   );
 
-  return new Blob([decryptedBuffer], { type: fileType || "application/octet-stream" });
+  // Never store an untrusted sender-supplied active MIME (e.g. text/html, image/svg+xml) on a Blob in browser RAM;
+  // callers always re-verify via inspectFileSecurity() before rendering inline image previews.
+  const safeBlobType =
+    fileType && /^image\/(png|jpeg|gif|webp)$|^text\/plain$|^application\/pdf$/.test(fileType.toLowerCase())
+      ? fileType
+      : "application/octet-stream";
+  return new Blob([decryptedBuffer], { type: safeBlobType });
 }
 
 /**
@@ -735,22 +741,39 @@ export async function inspectFileSecurity(
   const isPdf =
     b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d;
 
-  // Check for HTML / SVG / Active XML script injection across full 4 KB header (defeats whitespace padding)
-  const headAscii = new TextDecoder('utf-8', { fatal: false }).decode(b).toLowerCase();
+  // Check for HTML / SVG / Active XML script injection across full 4 KB header (defeats whitespace & UTF-16 null-byte padding)
+  const headAscii = new TextDecoder('utf-8', { fatal: false })
+    .decode(b)
+    .replace(/\u0000/g, '')
+    .toLowerCase();
   const containsHtmlOrSvgScript =
     headAscii.includes('<script') ||
     headAscii.includes('<svg') ||
     headAscii.includes('<!doctype html') ||
     headAscii.includes('<html') ||
+    headAscii.includes('<iframe') ||
+    headAscii.includes('<object') ||
+    headAscii.includes('<embed') ||
+    headAscii.includes('http-equiv="refresh"') ||
+    headAscii.includes("http-equiv='refresh'") ||
     headAscii.includes('<?xml-stylesheet') ||
     headAscii.includes('<!entity');
 
-  // Check for active JavaScript / Launch actions inside PDF headers
+  // Check for active JavaScript / Launch / OpenAction / Additional Actions inside BOTH PDF header AND 64 KB trailer/catalog
+  let pdfScanText = headAscii;
+  if (isPdf && blobOrFile.size > 4096) {
+    const tailStart = Math.max(4096, blobOrFile.size - 65_536);
+    const tailSlice = await blobOrFile.slice(tailStart).arrayBuffer();
+    const tailAscii = new TextDecoder('latin1').decode(new Uint8Array(tailSlice)).toLowerCase();
+    pdfScanText = `${headAscii}\n${tailAscii}`;
+  }
   const isMaliciousPdf =
     isPdf &&
-    (/\/javascript\b/i.test(headAscii) ||
-      /\/launch\b/i.test(headAscii) ||
-      (/\/openaction\b/i.test(headAscii) && /\/js\b/i.test(headAscii)));
+    (/\/javascript\b/i.test(pdfScanText) ||
+      /\/launch\b/i.test(pdfScanText) ||
+      /\/richmedia\b/i.test(pdfScanText) ||
+      (/\/openaction\b/i.test(pdfScanText) && /\/js\b/i.test(pdfScanText)) ||
+      (/\/aa\b/i.test(pdfScanText) && /\/js\b/i.test(pdfScanText)));
 
   // Check for disguised shell scripts (`#!/bin/...`) masquerading as an image
   const isShebangScript = b.length >= 2 && b[0] === 0x23 && b[1] === 0x21;

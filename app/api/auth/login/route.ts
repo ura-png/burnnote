@@ -91,14 +91,13 @@ export async function POST(req: NextRequest) {
   if (!allowed) {
     await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`auth:login:rl:${clientIp}`, 60_000)) {
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: clientIp,
           action: 'BRUTEFORCE_ATTEMPT',
           details: 'Перевищено ліміт спроб входу в акаунт (Auth 429).',
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
 
     return NextResponse.json(
@@ -168,14 +167,13 @@ export async function POST(req: NextRequest) {
   };
 
   if (isSupabaseConfigured()) {
-    supabaseAdmin
-      .from('security_logs')
-      .insert({
+    await Promise.allSettled([
+      supabaseAdmin.from('security_logs').insert({
         ip_address: clientIp,
         action: 'USER_LOGIN',
         details: `Успішний вхід користувача через Supabase Auth [${effectivePlan}].`,
-      })
-      .then(() => {}, () => {});
+      }),
+    ]);
   }
 
   // Security Boundary: Regular email/password login NEVER silently issues an Admin Console session cookie.

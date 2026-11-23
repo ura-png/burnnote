@@ -232,14 +232,13 @@ export async function createBurnNoteAction(data: {
     }
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`tamper:create:${ip}`, 60_000)) {
       const fields = validation.error.issues.map((i) => i.path.join('.') || 'payload').slice(0, 3).join(', ');
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: ip,
           action: 'PARAMETER_TAMPERING',
           details: `Заблоковано спробу підміни параметрів нотатки (${fields}) з IP ${ip}.`,
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
     const errorMsg = validation.error.issues.map((i) => i.message).join('; ');
     return { success: false, error: `Помилка валідації вхідних даних: ${errorMsg}` };
@@ -250,14 +249,13 @@ export async function createBurnNoteAction(data: {
   if (cleanData.website && cleanData.website.trim().length > 0) {
     await recordThreatStrikeDistributed(ip, 'ADMIN_BREACH', true);
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`honeypot:note:${ip}`, 3600_000)) {
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: ip,
           action: 'HONEYPOT_BOT_FIELD',
           details: `Спрацювала прихована bot-пастка при створенні нотатки — IP ${ip} заблоковано на 24 год.`,
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
     return {
       success: false,
@@ -379,14 +377,13 @@ export async function createBurnNoteAction(data: {
 
     // Deduplicate DB log writes (max 1 per IP per 60s) so spammers cannot flood `security_logs`
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`rl:create:${ip}`, 60_000)) {
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: ip,
           action: 'RATE_LIMIT_EXCEEDED',
           details: detailsMsg,
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
 
     pushInMemoryLog({
@@ -414,14 +411,13 @@ export async function createBurnNoteAction(data: {
   ) {
     await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`tamper:views:${ip}`, 60_000)) {
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: ip,
           action: 'PARAMETER_TAMPERING',
           details: `Спроба підміни maxViews=${cleanData.maxViews} на тарифі ${activeTier} з IP ${ip}.`,
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
     return {
       success: false,
@@ -445,14 +441,13 @@ export async function createBurnNoteAction(data: {
   ) {
     await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`tamper:ttl:${ip}`, 60_000)) {
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: ip,
           action: 'PARAMETER_TAMPERING',
           details: `Спроба підміни TTL (${cleanData.expiresInHours} год) на тарифі ${activeTier} з IP ${ip}.`,
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
     return {
       success: false,
@@ -906,16 +901,15 @@ export async function consumeNoteAction(
   if (!consumeIpAllowed || !consumeNoteAllowed) {
     await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     if (isSupabaseConfigured() && shouldLogSecurityEvent(`rl:consume:${ip}`, 60_000)) {
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: ip,
           action: 'RATE_LIMIT_EXCEEDED',
           details: !consumeNoteAllowed
             ? `Заблоковано серійні спроби звернення до нотатки з IP ${ip}.`
             : `Перевищено ліміт читання (20/min) для IP ${ip}.`,
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
     return {
       success: false,
@@ -1235,7 +1229,6 @@ export async function consumeNoteAction(
     return {
       success: true,
       ciphertext: result.ciphertext,
-      filePath: result.file_path,
     };
   } catch {
     return { success: false, message: 'Помилка читання нотатки. Спробуйте ще раз.' };
@@ -2776,7 +2769,7 @@ export async function adminGrantPlanByEmailAction(input: {
   }
 
   const cleanEmail = (input.email || '').trim().toLowerCase();
-  if (!cleanEmail || cleanEmail.length > 254 || !/^[^\s@%_]+@[^\s@%_]+\.[^\s@%_]+$/.test(cleanEmail)) {
+  if (!cleanEmail || cleanEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     return { success: false, error: 'Введіть коректну email-адресу користувача.' };
   }
 

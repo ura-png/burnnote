@@ -106,14 +106,13 @@ export async function POST(req: NextRequest) {
   if (!isValidSig) {
     await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
     if (shouldLogSecurityEvent(`webhook:invalidsig:${clientIp}`, 60_000)) {
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: clientIp,
           action: 'BILLING_WEBHOOK_INVALID_SIG',
           details: 'Відхилено вебхук NOWPayments із невалідним HMAC-SHA512 підписом (x-nowpayments-sig).',
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
     }
 
     return NextResponse.json(
@@ -364,14 +363,13 @@ export async function POST(req: NextRequest) {
     } catch {}
   }
 
-  supabaseAdmin
-    .from('security_logs')
-    .insert({
+  await Promise.allSettled([
+    supabaseAdmin.from('security_logs').insert({
       ip_address: clientIp,
       action: 'CRYPTO_SUBSCRIPTION_ACTIVATED',
       details: `NOWPayments IPN підтверджено [${claimedInvoice.order_id || claimedInvoice.id}]: активовано тариф ${finalPlan.toUpperCase()} до ${newExpiresAt}.`,
-    })
-    .then(() => {}, () => {});
+    }),
+  ]);
 
   return NextResponse.json(
     {

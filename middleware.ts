@@ -72,27 +72,28 @@ export function middleware(request: NextRequest) {
   }
 
   // 0F. Block Next.js Image Optimization endpoint (unused; closes image proxy DoS/RCE surface)
-  if (pathname === '/_next/image' || pathname.startsWith('/_next/image/')) {
+  const lowerPath = pathname.toLowerCase();
+  if (lowerPath === '/_next/image' || lowerPath.startsWith('/_next/image/')) {
     return new NextResponse(null, { status: 404 });
   }
 
   // 1. Public /admin route is permanently removed (Spec Section 5)
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+  if (lowerPath === '/admin' || lowerPath.startsWith('/admin/')) {
     return NextResponse.rewrite(new URL('/not-found', request.url), { status: 404 });
   }
 
   // 2. Network Gate / IP Allowlist for protected Admin routes (/security and /api/admin)
-  if (pathname.startsWith('/security') || pathname.startsWith('/api/admin')) {
+  if (lowerPath.startsWith('/security') || lowerPath.startsWith('/api/admin')) {
     const clientIp = extractClientIpFromHeaders(request.headers);
     if (!isIpAllowedForAdmin(clientIp)) {
-      return pathname.startsWith('/api/') || isServerAction
+      return lowerPath.startsWith('/api/') || isServerAction
         ? NextResponse.json({ success: false, error: 'Not Found' }, { status: 404 })
         : NextResponse.rewrite(new URL('/not-found', request.url), { status: 404 });
     }
   }
 
   // 3. Strict CORS & Cross-Origin Request Defense for API routes AND Next.js Server Actions (`Next-Action`)
-  if (pathname.startsWith('/api') || isServerAction) {
+  if (lowerPath.startsWith('/api') || isServerAction) {
     const origin = request.headers.get('origin');
     const referer = request.headers.get('referer');
     // Prioritize the browser-forbidden `host` header over `x-forwarded-host` so an attacker
@@ -103,7 +104,7 @@ export function middleware(request: NextRequest) {
       null;
 
     // Preflight OPTIONS handling for /api
-    if (request.method === 'OPTIONS' && pathname.startsWith('/api')) {
+    if (request.method === 'OPTIONS' && lowerPath.startsWith('/api')) {
       const isAllowedOrigin = isSameOriginUrl(origin, host);
       return new NextResponse(null, {
         status: 204,
@@ -118,8 +119,8 @@ export function middleware(request: NextRequest) {
     }
 
     // Exempt server-to-server webhook & cron endpoints authenticated via cryptographic HMAC / Bearer secret
-    const isWebhookRoute = pathname.startsWith('/api/billing/webhook/');
-    const isCronRoute = pathname.startsWith('/api/cron/');
+    const isWebhookRoute = lowerPath.startsWith('/api/billing/webhook/');
+    const isCronRoute = lowerPath.startsWith('/api/cron/');
 
     if (STATE_CHANGING_METHODS.has(request.method.toUpperCase()) && !isWebhookRoute && !isCronRoute) {
       const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase();
@@ -148,10 +149,15 @@ export function middleware(request: NextRequest) {
       } else {
         const requiresBrowserOrigin =
           isServerAction ||
-          pathname.startsWith('/api/admin/auth') ||
-          pathname.startsWith('/api/billing/checkout') ||
-          pathname.startsWith('/api/files/upload-url') ||
-          pathname.startsWith('/api/auth/logout');
+          lowerPath.startsWith('/api/admin/auth') ||
+          lowerPath.startsWith('/api/billing/checkout') ||
+          lowerPath.startsWith('/api/files/upload-url') ||
+          lowerPath.startsWith('/api/files/download') ||
+          lowerPath.startsWith('/api/auth/logout') ||
+          lowerPath.startsWith('/api/auth/login') ||
+          lowerPath.startsWith('/api/auth/signup') ||
+          lowerPath.startsWith('/api/auth/reset-password') ||
+          lowerPath.startsWith('/api/auth/resend-verification');
         if (requiresBrowserOrigin && !isSameOriginUrl(referer, host) && secFetchSite !== 'same-origin') {
           return NextResponse.json(
             {

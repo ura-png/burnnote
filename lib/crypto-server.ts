@@ -17,6 +17,9 @@ export function isValidStorageFilePath(filePath: string | null | undefined): fil
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
+  // Prefer dedicated ADMIN_SESSION_SECRET if configured for cryptographic separation from login key
+  const dedicated = (process.env.ADMIN_SESSION_SECRET || '').trim();
+  if (dedicated) return dedicated;
   const configured = (process.env.ADMIN_SECRET_KEY || '').trim();
   if (configured) return configured;
   // Deterministic cross-instance fallback derived from server-only service key so Vercel Serverless
@@ -125,7 +128,7 @@ export function signTermsToken(): string {
  * Verify a signed Terms Gate token
  */
 export function verifyTermsToken(token: string | null | undefined): boolean {
-  if (!token) return false;
+  if (!token || token.length > 512) return false;
   try {
     const parts = token.split('.');
     if (parts.length !== 2) return false;
@@ -239,7 +242,7 @@ export function signFileUploadProof(input: {
  * Verify upload proof token (constant-time HMAC + path format + expiry)
  */
 export function verifyFileUploadProof(token: string | null | undefined): FileUploadProofPayload | null {
-  if (!token) return null;
+  if (!token || token.length > 1024) return null;
   try {
     const parts = token.split('.');
     if (parts.length !== 2) return null;
@@ -289,7 +292,7 @@ export function signFileAccessToken(input: {
  * Verify a file access token (used for Signed Download URL & Burn endpoints)
  */
 export function verifyFileAccessToken(token: string | null | undefined): FileAccessTokenPayload | null {
-  if (!token) return null;
+  if (!token || token.length > 1024) return null;
   try {
     const parts = token.split('.');
     if (parts.length !== 2) return null;

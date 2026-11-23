@@ -1,6 +1,18 @@
 /** @type {import('next').NextConfig} */
 const isProd = process.env.NODE_ENV === 'production';
 
+// Pin CSP connect-src strictly to our configured Supabase project origin (never arbitrary *.supabase.co or server-only Upstash)
+let pinnedSupabaseOrigin = 'https://*.supabase.co';
+try {
+  const rawSupabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  if (rawSupabaseUrl && !rawSupabaseUrl.includes('placeholder')) {
+    const parsed = new URL(rawSupabaseUrl);
+    if (parsed.protocol === 'https:') {
+      pinnedSupabaseOrigin = parsed.origin;
+    }
+  }
+} catch {}
+
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -99,11 +111,12 @@ const nextConfig = {
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
             "img-src 'self' data: blob:",
             "font-src 'self' data: https://fonts.gstatic.com",
-            "connect-src 'self' https://*.supabase.co https://*.upstash.io",
+            `connect-src 'self' ${pinnedSupabaseOrigin}`,
             "object-src 'none'",
             "worker-src 'none'",
             "media-src 'none'",
             "child-src 'none'",
+            "frame-src 'none'",
             "manifest-src 'self'",
             "base-uri 'self'",
             "form-action 'self'",
@@ -153,6 +166,23 @@ const nextConfig = {
         {
           key: "Cache-Control",
           value: "no-store, no-cache, must-revalidate, max-age=0",
+        },
+        {
+          key: "X-Robots-Tag",
+          value: "noindex, nofollow, noarchive",
+        },
+      ],
+    },
+    {
+      source: "/auth/:path*",
+      headers: [
+        {
+          key: "Cache-Control",
+          value: "no-store, no-cache, must-revalidate, max-age=0",
+        },
+        {
+          key: "Pragma",
+          value: "no-cache",
         },
         {
           key: "X-Robots-Tag",
