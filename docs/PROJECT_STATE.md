@@ -753,3 +753,20 @@
   4. **Захист TOTP-секрету та Safari-експортів в адмінці (`components/SecurityTerminalClient.tsx`):** локально згенерований TOTP QR-секрет отримав клас `no-print-secret`, авто-очищення буфера через 45с та миттєве стирання з RAM при перемиканні вкладки з `SYSTEM` чи закритті панелі; для CSV/JSON експортів додано затримку `5с` перед `URL.revokeObjectURL` для стабільності на iOS Safari.
   5. **Перевірка Git-історії та `public/`:** підтверджено, що жоден `.env` файл ніколи не потрапляв у git-історію, `.gitignore` повний, небезпечних статичних файлів у `public/` немає.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-23 17:32] — Task: Anti-AI-Slop Visual Redesign — Swiss Archival Cryptographic Design System
+
+- **Змінені файли:** `app/globals.css`, `app/layout.tsx`, `tailwind.config.ts`, `app/manifest.ts`, `components/Navbar.tsx`, `components/LanguageSwitcher.tsx`, `components/Footer.tsx`, `app/page.tsx`, `components/CreateNoteForm.tsx`, `components/BurnAnimation.tsx`, `app/pricing/page.tsx`, `docs/PROJECT_STATE.md`
+- **Що повністю перероблено:**
+  1. **Нова система кольорів і поверхонь (`app/globals.css`):** прибрано шаблонний жовто-бежевий SaaS фон (`#F8F4ED`) і типовий кобальтовий AI-синій (`#225BFF`). Впроваджено палітру **Swiss Archival Paper (`#F5F5F2` / `#FFFFFF` / `#111110`) + Matte Carbon Dark (`#0C0C0B` / `#141413`)** з фірмовим акцентом **Signal Vermilion (`#C93B1D` / `#E55333`)**, що відповідає суті BurnNote (вогонь / сургучна печатка / знищення).
+  2. **Знищено «суп із пілюль» (`rounded-full`) та м’які тіні:** усі поверхні отримали чіткі архітектурні рамки (`1px` без розмитих тіней), кнопки та інпути переведено на механічні радіуси `6px`, теги та статуси — на чіткі `4px`, цифри — на `tabular-nums`.
+  3. **Типографіка `IBM Plex Sans` + `IBM Plex Mono` (`app/layout.tsx`, `tailwind.config.ts`):** замість шаблонного Figtree підключено швейцарсько-інженерну пару шрифтів із повною українською кирилицею (`і, ї, є, ґ`).
+  4. **Чиста архітектура ключових екранів:**
+     - `Navbar.tsx`: однорядкова чітка панель `h-14` із текстовими посиланнями з тонким підкресленням активної вкладки, компактним `⌘K` і чітким квадратним логомарком із вермільоновим акцентом.
+     - `app/page.tsx`: прибрано шумний перемикач `Free | Pro ↗ | Enterprise ↗` у заголовку, додано лаконічний моноширинний індекс `AES-256-GCM · ZERO-KNOWLEDGE` та чітку 3-колонкову специфікацію з `1px` роздільниками.
+     - `CreateNoteForm.tsx`: редактор перероблено на чистий крипто-блокнот — верхні вкладки `Текст / Код` без пілюль, розділена типографіка (`IBM Plex Sans` для тексту, `IBM Plex Mono` для коду), прибрано постійну громіздку пунктирну dropzone-коробку (тепер drag-and-drop працює по всій формі + лаконічна кнопка «Файл» у нижній панелі).
+     - `BurnAnimation.tsx`: прибрано типові ШІ-анімовані частинки попелу — замінено на чіткий **Forensic Destruction Certificate**.
+     - `Footer.tsx`, `LanguageSwitcher.tsx`, `app/pricing/page.tsx`: прибрано дубльовані кнопки, літаючі пілюлі «Популярний» і зайві контейнери; усі ціни та бейджі вирівняні в моноширинному швейцарському ритмі.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)

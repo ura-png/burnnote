@@ -633,7 +633,7 @@ function PricingContent() {
                 )}
               </div>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-4xl font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
+                <span className="text-4xl font-mono font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
                   $0
                 </span>
                 <span className="text-xs text-[var(--color-text-tertiary)]">{p.forever}</span>
@@ -668,20 +668,21 @@ function PricingContent() {
           </Link>
         </div>
 
-        {/* 2. PRO PLAN (Featured — Crisp Accent Border) */}
+        {/* 2. PRO PLAN (Featured — Crisp Signal Top Accent) */}
         <div className="astryx-surface p-6 sm:p-7 flex flex-col justify-between space-y-6 relative border-2 border-[var(--color-accent)]">
-          <div className="absolute -top-3 left-6 px-3 py-0.5 rounded-full bg-[var(--color-accent)] text-[var(--color-on-accent)] text-[11px] font-semibold">
-            {activeDbPlan === 'pro' ? p.activePlanBadge : t.pricing.proPopularBadge}
-          </div>
-
           <div className="space-y-5">
             <div className="space-y-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-brand-text)] flex items-center gap-1.5">
-                <Crown className="w-3.5 h-3.5" />
-                {t.pricing.proTitle}
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--color-brand-text)] flex items-center gap-1.5">
+                  <Crown className="w-3.5 h-3.5" />
+                  {t.pricing.proTitle}
+                </span>
+                <span className="px-2 py-0.5 rounded-[4px] bg-[var(--color-accent)] text-[var(--color-on-accent)] font-mono text-[10px] uppercase tracking-wider font-semibold">
+                  {activeDbPlan === 'pro' ? p.activePlanBadge : t.pricing.proPopularBadge}
+                </span>
+              </div>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-4xl font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
+                <span className="text-4xl font-mono font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
                   ${PLAN_LIMITS.PRO.priceMonthlyUsd.toFixed(2)}
                 </span>
                 <span className="text-xs text-[var(--color-text-tertiary)]">{p.per30Days}</span>
@@ -741,20 +742,21 @@ function PricingContent() {
             activeDbPlan === 'enterprise' ? 'border-2 border-[var(--color-brand)]' : ''
           }`}
         >
-          {activeDbPlan === 'enterprise' && (
-            <div className="absolute -top-3 left-6 px-3 py-0.5 rounded-full bg-[var(--color-brand)] text-white text-[11px] font-semibold">
-              {p.activePlanBadge}
-            </div>
-          )}
-
           <div className="space-y-5">
             <div className="space-y-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)] flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5" />
-                {t.pricing.entTitle}
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--color-text-secondary)] flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5" />
+                  {t.pricing.entTitle}
+                </span>
+                {activeDbPlan === 'enterprise' && (
+                  <span className="px-2 py-0.5 rounded-[4px] bg-[var(--color-brand)] text-white font-mono text-[10px] uppercase tracking-wider font-semibold">
+                    {p.activePlanBadge}
+                  </span>
+                )}
+              </div>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-4xl font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
+                <span className="text-4xl font-mono font-semibold tracking-[-0.03em] text-[var(--color-text-primary)]">
                   ${PLAN_LIMITS.ENTERPRISE.priceMonthlyUsd.toFixed(2)}
                 </span>
                 <span className="text-xs text-[var(--color-text-tertiary)]">{p.per30Days}</span>

@@ -16,7 +16,7 @@ export default function LanguageSwitcher() {
 
   return (
     <div
-      className="inline-flex items-center p-0.5 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] text-xs"
+      className="inline-flex items-center p-0.5 rounded-[6px] bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] text-xs"
       role="group"
       aria-label="Language Switcher"
     >
@@ -28,10 +28,10 @@ export default function LanguageSwitcher() {
             type="button"
             onClick={() => setLang(item.code)}
             title={item.full}
-            className={`px-2.5 py-1 rounded-full transition-all text-[11px] font-medium ${
+            className={`px-2 py-0.5 rounded-[4px] transition-colors font-mono text-[11px] ${
               isActive
-                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] shadow-sm font-semibold'
-                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold border border-[var(--color-border)]'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border border-transparent'
             }`}
           >
             {item.label}

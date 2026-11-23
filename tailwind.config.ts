@@ -33,18 +33,17 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
-          "var(--font-figtree)",
-          "'Figtree'",
+          "var(--font-plex-sans)",
+          "'IBM Plex Sans'",
           "system-ui",
           "-apple-system",
           "BlinkMacSystemFont",
           "'Segoe UI'",
-          "Roboto",
           "sans-serif",
         ],
         mono: [
-          "var(--font-jetbrains-mono)",
-          "'JetBrains Mono'",
+          "var(--font-plex-mono)",
+          "'IBM Plex Mono'",
           "ui-monospace",
           "SFMono-Regular",
           "Menlo",

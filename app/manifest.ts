@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
       'Client-side AES-256-GCM encrypted self-destructing notes and files. Zero server knowledge.',
     start_url: '/',
     display: 'standalone',
-    background_color: '#F8F4ED',
-    theme_color: '#15110C',
+    background_color: '#F5F5F2',
+    theme_color: '#111110',
     icons: [
       {
         src: '/icon.svg',

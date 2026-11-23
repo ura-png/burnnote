@@ -123,29 +123,30 @@ export default function Navbar() {
   const isOnAdminPage = pathname?.startsWith('/security');
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-[var(--color-border)] bg-[var(--color-background-body)]/95 backdrop-blur-sm transition-colors">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
-        {/* Left: Brand Wordmark + Primary Nav */}
-        <div className="flex items-center gap-4 sm:gap-6 min-w-0">
+    <header className="sticky top-0 z-40 w-full border-b border-[var(--color-border)] bg-[var(--color-background-surface)] transition-colors">
+      <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-3">
+        {/* Left: Crisp Architectural Wordmark + Primary Nav */}
+        <div className="flex items-center gap-6 min-w-0">
           <Link
             href="/"
-            className="flex items-center gap-2 sm:gap-2.5 group shrink-0"
+            className="flex items-center gap-2.5 group shrink-0"
           >
-            <div className="w-8 h-8 rounded-[10px] bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center transition-transform duration-150 group-hover:scale-[1.03]">
-              <Flame className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-[6px] bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center relative">
+              <Flame className="w-3.5 h-3.5" />
+              <span className="w-1.5 h-1.5 rounded-[1px] bg-[var(--color-brand)] absolute -top-0.5 -right-0.5" />
             </div>
-            <span className="font-semibold text-[15px] tracking-[-0.02em] text-[var(--color-text-primary)]">
+            <span className="font-semibold text-[15px] tracking-[-0.025em] text-[var(--color-text-primary)]">
               BurnNote
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
+          <nav className="hidden md:flex items-center gap-5" aria-label="Primary">
             <Link
               href="/request"
-              className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
+              className={`text-[13px] py-1 border-b-2 transition-colors ${
                 pathname === '/request'
-                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+                  ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+                  : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
               }`}
             >
               {lang === 'uk'
@@ -159,10 +160,10 @@ export default function Navbar() {
 
             <Link
               href="/pricing"
-              className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
+              className={`text-[13px] py-1 border-b-2 transition-colors ${
                 pathname === '/pricing'
-                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+                  ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+                  : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
               }`}
             >
               {t.nav.pricing}
@@ -171,34 +172,32 @@ export default function Navbar() {
             <button
               type="button"
               onClick={openSecurityArch}
-              className="px-3 py-1.5 rounded-full text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+              className="text-[13px] py-1 border-b-2 border-transparent font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
             >
               {t.nav.cipherBadge}
             </button>
           </nav>
         </div>
 
-        {/* Center/Right Utilities */}
+        {/* Right Utilities — Crisp 6px Mechanical Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Command Palette Trigger (Astryx Search Pill) */}
+          {/* Quiet Compact Command Palette Trigger */}
           <button
             type="button"
             onClick={toggleCommandPalette}
-            className="hidden lg:flex items-center gap-2.5 h-9 pl-3.5 pr-2.5 rounded-full bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] hover:bg-[var(--color-overlay-hover)] text-xs text-[var(--color-text-secondary)] transition-colors"
+            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[6px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-subtle)] hover:bg-[var(--color-background-muted)] text-[11px] font-mono text-[var(--color-text-secondary)] transition-colors"
             title="Command Palette (Cmd+K / Ctrl+K)"
+            aria-label="Command Palette"
           >
-            <Search className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-            <span>{t.nav.commandPaletteBtn}</span>
-            <kbd className="px-1.5 py-0.5 rounded-full bg-[var(--color-background-muted)] text-[10px] font-mono text-[var(--color-text-secondary)]">
-              ⌘K
-            </kbd>
+            <Search className="w-3 h-3 text-[var(--color-text-tertiary)]" />
+            <span>⌘K</span>
           </button>
 
           {/* Admin-only quick switcher (invisible to non-admin visitors) */}
           {isAdmin && (
             <Link
               href={isOnAdminPage ? '/' : '/security'}
-              className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[6px] text-xs font-semibold transition-colors ${
                 isOnAdminPage
                   ? 'astryx-badge-success'
                   : 'astryx-badge-danger'
@@ -219,14 +218,13 @@ export default function Navbar() {
             </Link>
           )}
 
-          {/* Mobile Pricing Link — removed from cramped top bar and moved into clean Mobile Drawer */}
-          {/* Theme Toggle (Astryx Light / Dark) */}
+          {/* Theme Toggle */}
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
             title={theme === 'light' ? 'Dark mode' : 'Light mode'}
-            className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+            className="w-8 h-8 shrink-0 rounded-[6px] flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
           >
             {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
           </button>
@@ -236,14 +234,14 @@ export default function Navbar() {
             <LanguageSwitcher />
           </div>
 
-          {/* Mobile Drawer Trigger (More options, Search & Language) */}
+          {/* Mobile Drawer Trigger */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className={`md:hidden h-9 w-9 rounded-full border flex items-center justify-center transition-colors ${
+            className={`md:hidden h-8 w-8 rounded-[6px] border flex items-center justify-center transition-colors ${
               mobileMenuOpen
-                ? 'border-[var(--color-border-emphasized)] bg-[var(--color-background-surface)] text-[var(--color-text-primary)]'
-                : 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
+                ? 'border-[var(--color-text-primary)] bg-[var(--color-background-subtle)] text-[var(--color-text-primary)]'
+                : 'border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
             }`}
             title={mobileLabels.menu}
             aria-label={mobileLabels.menu}
@@ -252,11 +250,11 @@ export default function Navbar() {
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
 
-          {/* User Auth / Account Pill */}
+          {/* User Auth / Account Control */}
           {user ? (
             <button
               onClick={openAccountModal}
-              className="astryx-btn-secondary h-9 px-3 text-xs shrink-0 max-w-[190px]"
+              className="astryx-btn-secondary h-8 px-2.5 text-xs shrink-0 max-w-[190px]"
             >
               {isPro ? (
                 <Crown className="w-3.5 h-3.5 text-[var(--color-brand)] shrink-0" />
@@ -265,7 +263,7 @@ export default function Navbar() {
               )}
               <span className="hidden md:inline max-w-[96px] truncate">{user.email}</span>
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase shrink-0 ${
+                className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-mono font-semibold uppercase shrink-0 ${
                   isEnterprise
                     ? 'astryx-badge-brand'
                     : isPro
@@ -279,7 +277,7 @@ export default function Navbar() {
           ) : (
             <button
               onClick={() => openAuthModal('login')}
-              className="astryx-btn-primary h-9 px-3.5 sm:px-4 text-xs"
+              className="astryx-btn-primary h-8 px-3.5 text-xs"
             >
               <span>{t.nav.signIn}</span>
             </button>
@@ -287,37 +285,37 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Compact Mobile Quick-Nav Strip (< 768px) — primary sections stay 1-tap visible */}
+      {/* Compact Mobile Quick-Nav Strip (< 768px) */}
       <nav
         aria-label="Mobile quick navigation"
-        className="md:hidden border-t border-[var(--color-border)]/70 bg-[var(--color-background-body)]/95 px-3 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar"
+        className="md:hidden border-t border-[var(--color-border)] bg-[var(--color-background-surface)] px-3.5 py-1.5 flex items-center gap-3 overflow-x-auto no-scrollbar"
       >
         <Link
           href="/"
-          className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+          className={`shrink-0 py-1 text-xs border-b-2 transition-colors ${
             pathname === '/'
-              ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
-              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+              ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+              : 'border-transparent text-[var(--color-text-secondary)] font-medium'
           }`}
         >
           {mobileLabels.create}
         </Link>
         <Link
           href="/request"
-          className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+          className={`shrink-0 py-1 text-xs border-b-2 transition-colors ${
             pathname === '/request'
-              ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
-              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+              ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+              : 'border-transparent text-[var(--color-text-secondary)] font-medium'
           }`}
         >
           {mobileLabels.requestShort}
         </Link>
         <Link
           href="/pricing"
-          className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+          className={`shrink-0 py-1 text-xs border-b-2 transition-colors ${
             pathname === '/pricing'
-              ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
-              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] font-medium'
+              ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+              : 'border-transparent text-[var(--color-text-secondary)] font-medium'
           }`}
         >
           {t.nav.pricing}
@@ -325,20 +323,20 @@ export default function Navbar() {
         <button
           type="button"
           onClick={openSecurityArch}
-          className="shrink-0 px-3 py-1 rounded-full text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+          className="shrink-0 py-1 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
         >
           {mobileLabels.securityShort}
         </button>
         {isAdmin && (
           <Link
             href="/security"
-            className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+            className={`shrink-0 px-2 py-0.5 rounded-[4px] text-xs font-mono font-semibold transition-colors ${
               isOnAdminPage
-                ? 'astryx-badge-success font-semibold'
-                : 'astryx-badge-danger font-semibold'
+                ? 'astryx-badge-success'
+                : 'astryx-badge-danger'
             }`}
           >
-            SOC Admin
+            SOC
           </Link>
         )}
       </nav>

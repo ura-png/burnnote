@@ -643,7 +643,12 @@ export default function CreateNoteForm() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="astryx-surface max-w-4xl mx-auto overflow-hidden"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={`astryx-surface max-w-4xl mx-auto overflow-hidden relative transition-colors ${
+        isDragging ? 'border-[var(--color-brand)] ring-2 ring-[var(--color-brand-bg)]' : ''
+      }`}
     >
       {/* Hidden Bot Honeypot Field (invisible to humans) */}
       <input
@@ -656,17 +661,34 @@ export default function CreateNoteForm() {
         aria-hidden="true"
         className="hidden"
       />
-      {/* Top Toolbar — Clean Astryx Segmented Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)]">
-        {/* Left: Mode Switcher */}
-        <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--color-background-muted)] border border-[var(--color-border)] text-xs">
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      {/* Drag-and-Drop Overlay (only shown while dragging a file over the sheet) */}
+      {isDragging && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[var(--color-background-surface)]/92 border-2 border-dashed border-[var(--color-brand)]">
+          <div className="flex items-center gap-2.5 text-sm font-medium text-[var(--color-brand-text)]">
+            <UploadCloud className="w-5 h-5" />
+            <span>{t.form.dropzonePrompt}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Top Toolbar — Flush Swiss Architectural Tabs (zero pill-soup) */}
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)]">
+        {/* Left: Flush Tab Switcher */}
+        <div className="flex items-center gap-5">
           <button
             type="button"
             onClick={() => setIsCodeSnippet(false)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full transition-all text-xs ${
+            className={`inline-flex items-center gap-1.5 py-3 text-xs border-b-2 -mb-px transition-colors ${
               !isCodeSnippet
-                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
-                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
+                ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+                : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
@@ -675,10 +697,10 @@ export default function CreateNoteForm() {
           <button
             type="button"
             onClick={() => setIsCodeSnippet(true)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full transition-all text-xs ${
+            className={`inline-flex items-center gap-1.5 py-3 text-xs border-b-2 -mb-px transition-colors ${
               isCodeSnippet
-                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
-                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
+                ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+                : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
             }`}
           >
             <Code2 className="w-3.5 h-3.5" />
@@ -686,13 +708,13 @@ export default function CreateNoteForm() {
           </button>
         </div>
 
-        {/* Right: Privacy Mask + Encryption Indicator */}
-        <div className="flex items-center gap-2.5 text-xs">
+        {/* Right: Quiet Privacy Mask Toggle */}
+        <div className="flex items-center gap-2 text-xs">
           <button
             type="button"
             onClick={() => setIsPrivacyMasked(!isPrivacyMasked)}
             title={t.form.privacyMaskTitle}
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[5px] border text-xs font-medium transition-colors ${
               isPrivacyMasked
                 ? 'astryx-badge-danger'
                 : 'bg-[var(--color-background-surface)] border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
@@ -707,7 +729,7 @@ export default function CreateNoteForm() {
               <>
                 <Eye className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">
-                  {lang === 'uk' ? 'Приховати текст' : lang === 'pl' ? 'Ukryj tekst' : lang === 'de' ? 'Text verdecken' : 'Privacy mask'}
+                  {lang === 'uk' ? 'Приховати' : lang === 'pl' ? 'Ukryj' : lang === 'de' ? 'Verdecken' : 'Mask'}
                 </span>
               </>
             )}
@@ -720,14 +742,14 @@ export default function CreateNoteForm() {
         <motion.div
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mx-5 mt-4 px-4 py-3 rounded-[12px] astryx-badge-danger flex items-center gap-2.5 text-xs font-medium"
+          className="mx-4 sm:mx-6 mt-4 px-3.5 py-2.5 rounded-[6px] astryx-badge-danger flex items-center gap-2.5 text-xs font-medium"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span className="flex-1">{errorMessage}</span>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
-            className="p-1 rounded-full hover:bg-black/10 transition-colors"
+            className="p-1 rounded-[4px] hover:bg-black/10 transition-colors"
             aria-label="Dismiss error"
           >
             <X className="w-3.5 h-3.5" />
@@ -735,7 +757,7 @@ export default function CreateNoteForm() {
         </motion.div>
       )}
 
-      {/* Distraction-Free Editor Surface */}
+      {/* Distraction-Free Cryptographic Writing Sheet */}
       <div className="relative bg-[var(--color-background-surface)]">
         <textarea
           ref={textareaRef}
@@ -759,8 +781,10 @@ export default function CreateNoteForm() {
             filter: isPrivacyMasked ? 'blur(7px)' : 'none',
             userSelect: isPrivacyMasked ? 'none' : 'auto',
           }}
-          className={`w-full bg-transparent px-4 sm:px-6 py-4 sm:py-5 pb-12 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none resize-y leading-relaxed min-h-[190px] sm:min-h-[230px] transition-all ${
-            isCodeSnippet ? 'font-mono tracking-tight' : 'font-mono'
+          className={`w-full bg-transparent px-4 sm:px-6 py-4 sm:py-5 pb-11 text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none resize-y min-h-[200px] sm:min-h-[245px] transition-all ${
+            isCodeSnippet
+              ? 'font-mono text-[13.5px] leading-[1.65] tracking-tight'
+              : 'font-sans text-[15px] leading-[1.65]'
           }`}
         />
 
@@ -768,9 +792,9 @@ export default function CreateNoteForm() {
         {isPrivacyMasked && (
           <div
             onClick={() => setIsPrivacyMasked(false)}
-            className="absolute inset-0 flex items-center justify-center bg-[var(--color-background-surface)]/75 backdrop-blur-[2px] cursor-pointer"
+            className="absolute inset-0 flex items-center justify-center bg-[var(--color-background-surface)]/80 backdrop-blur-[2px] cursor-pointer"
           >
-            <div className="astryx-btn-secondary h-10 px-4 text-xs shadow-md">
+            <div className="astryx-btn-secondary h-9 px-3.5 text-xs">
               <Eye className="w-3.5 h-3.5" />
               <span>
                 {lang === 'uk'
@@ -785,28 +809,28 @@ export default function CreateNoteForm() {
           </div>
         )}
 
-        {/* Quiet Bottom Counter & Character Limit Track */}
-        <div className="absolute bottom-3 left-5 sm:left-6 right-5 sm:right-6 flex items-center justify-between gap-4 text-[11px] text-[var(--color-text-tertiary)] select-none pointer-events-none">
-          <div className="hidden sm:flex items-center gap-2.5 flex-1 max-w-[180px]">
-            <div className="w-full h-1 rounded-full bg-[var(--color-background-muted)] overflow-hidden">
+        {/* Quiet Monospace Meter */}
+        <div className="absolute bottom-3 left-4 sm:left-6 right-4 sm:right-6 flex items-center justify-between gap-4 text-[11px] text-[var(--color-text-tertiary)] select-none pointer-events-none">
+          <div className="hidden sm:flex items-center gap-2.5 flex-1 max-w-[140px]">
+            <div className="w-full h-[3px] bg-[var(--color-background-muted)] overflow-hidden">
               <div
-                className="h-full transition-all duration-150 rounded-full"
+                className="h-full transition-all duration-150"
                 style={{
                   width: `${charRatio}%`,
                   backgroundColor: isOverLimit
                     ? 'var(--color-error)'
                     : charRatio > 80
                     ? 'var(--color-warning)'
-                    : 'var(--color-accent)',
+                    : 'var(--color-text-primary)',
                 }}
               />
             </div>
           </div>
-          <div className="ml-auto flex items-center gap-2.5 font-mono">
+          <div className="ml-auto flex items-center gap-2 font-mono">
             <span>
               {t.form.linesPrefix} {lineCount}
             </span>
-            <span>·</span>
+            <span>/</span>
             <span
               className={
                 isOverLimit
@@ -814,8 +838,7 @@ export default function CreateNoteForm() {
                   : 'text-[var(--color-text-secondary)]'
               }
             >
-              {content.length.toLocaleString()} / {planLimits.maxChars.toLocaleString()}{' '}
-              {t.form.charsSuffix}
+              {content.length.toLocaleString()} / {planLimits.maxChars.toLocaleString()}
             </span>
           </div>
         </div>
@@ -823,7 +846,7 @@ export default function CreateNoteForm() {
 
       {/* 100% Local Zero-Knowledge Sensitive Credential Auto-Detector */}
       {detectedSecrets.length > 0 && (
-        <div className="px-4 sm:px-6 py-2.5 border-t border-[var(--color-border)] bg-[var(--color-warning-bg,var(--color-background-subtle))] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+        <div className="px-4 sm:px-6 py-2.5 border-t border-[var(--color-border)] bg-[var(--color-warning-bg)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
           <div className="flex items-start sm:items-center gap-2 text-[var(--color-text-primary)] min-w-0">
             <ShieldCheck className="w-4 h-4 text-[var(--color-brand)] shrink-0 mt-0.5 sm:mt-0" />
             <span className="leading-snug break-words">
@@ -839,7 +862,7 @@ export default function CreateNoteForm() {
           <button
             type="button"
             onClick={handleApplyMaxProtection}
-            className="astryx-btn-secondary w-full sm:w-auto justify-center h-9 sm:h-7 px-3 text-[11px] shrink-0"
+            className="astryx-btn-secondary w-full sm:w-auto justify-center h-8 px-3 text-[11px] shrink-0"
           >
             <Lock className="w-3 h-3" />
             <span>
@@ -855,116 +878,66 @@ export default function CreateNoteForm() {
         </div>
       )}
 
-      {/* Encrypted File Dropzone */}
-      <div className="px-5 sm:px-6 py-3.5 border-t border-[var(--color-border)] bg-[var(--color-background-subtle)]/70">
-        {!selectedFile ? (
-          <div
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`border border-dashed rounded-[12px] px-4 py-3 text-center cursor-pointer transition-colors ${
-              isDragging
-                ? 'border-[var(--color-brand)] bg-[var(--color-brand-bg)]'
-                : 'border-[var(--color-border-emphasized)] hover:border-[var(--color-text-secondary)] bg-[var(--color-background-surface)]'
-            }`}
-          >
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--color-text-secondary)]">
-              <UploadCloud className="w-4 h-4 text-[var(--color-text-secondary)]" />
-              <span>{t.form.dropzonePrompt}</span>
-              <span className="text-[var(--color-brand-text)] underline underline-offset-4 font-medium">
-                {t.form.dropzoneBrowse}
+      {/* Selected File Strip (only visible when a file is attached — keeps editor ultra-clean) */}
+      {selectedFile && (
+        <div className="px-4 sm:px-6 py-3 border-t border-[var(--color-border)] bg-[var(--color-background-subtle)] space-y-2">
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 overflow-hidden">
+              <Paperclip className="w-3.5 h-3.5 text-[var(--color-brand)] shrink-0" />
+              <span className="text-[var(--color-text-primary)] font-medium truncate max-w-[240px] sm:max-w-md">
+                {selectedFile.name}
               </span>
-              <span className="text-[11px] text-[var(--color-text-tertiary)]">
-                (
-                {isEnterprise
-                  ? lang === 'uk'
-                    ? 'Enterprise: до 250 МБ'
-                    : lang === 'pl'
-                    ? 'Enterprise: do 250 MB'
-                    : lang === 'de'
-                    ? 'Enterprise: bis 250 MB'
-                    : 'Enterprise: up to 250 MB'
-                  : isPro
-                  ? t.form.dropzoneProLimit
-                  : 'Pro / Enterprise'}
-                )
+              <span className="text-[11px] font-mono text-[var(--color-text-tertiary)] shrink-0">
+                {formatBytes(selectedFile.size)}
               </span>
             </div>
+
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleRemoveFile}
+              className="p-1 rounded-[4px] text-[var(--color-text-secondary)] hover:text-[var(--color-error)] hover:bg-[var(--color-error-bg)] transition-colors disabled:opacity-40"
+              aria-label="Remove attachment"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-        ) : (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-[12px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] text-xs">
-              <div className="flex items-center gap-2.5 overflow-hidden">
-                <Paperclip className="w-4 h-4 text-[var(--color-brand)] shrink-0" />
-                <span className="text-[var(--color-text-primary)] font-medium truncate max-w-[260px] sm:max-w-md">
-                  {selectedFile.name}
-                </span>
-                <span className="text-[11px] font-mono text-[var(--color-text-tertiary)]">
-                  {formatBytes(selectedFile.size)} ·{' '}
+
+          {uploadProgress !== null && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--color-text-secondary)]">
+                <span>
                   {lang === 'uk'
-                    ? 'Зашифровано'
+                    ? 'Завантаження зашифрованого файлу'
                     : lang === 'pl'
-                    ? 'Zaszyfrowano'
+                    ? 'Przesyłanie zaszyfrowanego pliku'
                     : lang === 'de'
-                    ? 'Verschlüsselt'
-                    : 'Encrypted'}
+                    ? 'Verschlüsselte Datei wird hochgeladen'
+                    : 'Uploading encrypted file'}
                 </span>
+                <span>{uploadProgress}%</span>
               </div>
-
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleRemoveFile}
-                className="p-1 rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-error)] hover:bg-[var(--color-error-bg)] transition-colors disabled:opacity-40"
-                aria-label="Remove attachment"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              <div className="h-[3px] bg-[var(--color-background-muted)] overflow-hidden">
+                <div
+                  className="h-full bg-[var(--color-brand)] transition-all duration-150"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
             </div>
+          )}
+        </div>
+      )}
 
-            {uploadProgress !== null && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-mono text-[var(--color-text-secondary)]">
-                  <span>
-                    {lang === 'uk'
-                      ? 'Завантаження зашифрованого файлу'
-                      : lang === 'pl'
-                      ? 'Przesyłanie zaszyfrowanego pliku'
-                      : lang === 'de'
-                      ? 'Verschlüsselte Datei wird hochgeladen'
-                      : 'Uploading encrypted file'}
-                  </span>
-                  <span>{uploadProgress}%</span>
-                </div>
-                <div className="h-1.5 rounded-full bg-[var(--color-background-muted)] overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--color-brand)] transition-all duration-150 rounded-full"
-                    style={{ width: `${uploadProgress}%` }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Policy Chips & Primary Pill Action */}
-      <div className="px-5 sm:px-6 py-4 border-t border-[var(--color-border)] bg-[var(--color-background-surface)] flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Policy Pills */}
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Bottom Policy Bar & Crisp Mechanical Submit Button */}
+      <div className="px-4 sm:px-6 py-3.5 border-t border-[var(--color-border)] bg-[var(--color-background-subtle)] flex flex-wrap items-center justify-between gap-3">
+        {/* Left: Sharp Utility Controls */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setShowAdvanced(true)}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[6px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-text-tertiary)] transition-colors"
           >
-            <Flame className="w-3.5 h-3.5 text-[var(--color-error)]" />
+            <Flame className="w-3.5 h-3.5 text-[var(--color-brand)]" />
             <span>
               {maxViews === 1
                 ? t.form.burnOnReadTag
@@ -975,11 +948,10 @@ export default function CreateNoteForm() {
           <button
             type="button"
             onClick={() => setShowAdvanced(true)}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[var(--color-background-subtle)] border border-[var(--color-border-emphasized)] text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[6px] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] text-xs font-mono font-medium text-[var(--color-text-primary)] hover:border-[var(--color-text-tertiary)] transition-colors"
           >
             <Clock className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
             <span>
-              {t.form.ttlTag}{' '}
               {expiresInHours < 1
                 ? `${Math.round(expiresInHours * 60)} ${t.modal.minSuffix}`
                 : `${expiresInHours} ${t.modal.hoursShortSuffix}`}
@@ -989,16 +961,43 @@ export default function CreateNoteForm() {
           <button
             type="button"
             onClick={handleTogglePassword}
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[6px] border text-xs font-medium transition-colors ${
               enablePassword
                 ? 'astryx-badge-success'
-                : 'bg-[var(--color-background-subtle)] border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
+                : 'bg-[var(--color-background-surface)] border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-text-tertiary)]'
             }`}
           >
             <Lock className="w-3.5 h-3.5" />
             <span>{enablePassword ? t.form.passwordProtectedTag : t.form.addPasswordTag}</span>
             {!isPro && (
-              <span className="px-1.5 py-0.2 rounded-full astryx-badge-brand text-[10px] font-semibold">
+              <span className="px-1 py-0.2 rounded-[3px] astryx-badge-brand font-mono text-[9px] font-semibold">
+                PRO
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[6px] border text-xs font-medium transition-colors ${
+              selectedFile
+                ? 'astryx-badge-brand'
+                : 'bg-[var(--color-background-surface)] border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-text-tertiary)]'
+            }`}
+            title={
+              isEnterprise
+                ? 'Enterprise: до 250 МБ'
+                : isPro
+                ? t.form.dropzoneProLimit
+                : 'Pro / Enterprise'
+            }
+          >
+            <Paperclip className="w-3.5 h-3.5" />
+            <span>
+              {lang === 'uk' ? 'Файл' : lang === 'pl' ? 'Plik' : lang === 'de' ? 'Datei' : 'File'}
+            </span>
+            {!isPro && (
+              <span className="px-1 py-0.2 rounded-[3px] astryx-badge-brand font-mono text-[9px] font-semibold">
                 PRO
               </span>
             )}
@@ -1007,7 +1006,7 @@ export default function CreateNoteForm() {
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
-            className="astryx-btn-ghost h-8 px-3 text-xs"
+            className="astryx-btn-ghost h-8 px-2.5 text-xs"
           >
             <span>{t.form.optionsBtn}</span>
             <ChevronDown
@@ -1018,11 +1017,11 @@ export default function CreateNoteForm() {
           </button>
         </div>
 
-        {/* Right: Signature Astryx Solid Pill CTA (full-width on phones, right-aligned on tablet/desktop) */}
+        {/* Right: Authoritative Carbon Ink CTA */}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full sm:w-auto sm:ml-auto astryx-btn-primary h-11 sm:h-10 px-5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full sm:w-auto sm:ml-auto astryx-btn-primary h-10 px-5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isSubmitting ? (
             <>
@@ -1033,7 +1032,7 @@ export default function CreateNoteForm() {
             <>
               <KeyRound className="w-4 h-4" />
               <span>{t.form.createNoteBtn}</span>
-              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-white/15 dark:bg-black/15">
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono rounded-[4px] bg-white/15 dark:bg-black/15">
                 ⌘↵
               </kbd>
             </>
