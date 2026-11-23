@@ -2,8 +2,8 @@ name: BurnNote 24/7 Autoposter Cron
 
 on:
   schedule:
-    # Runs every hour (per-channel cooldowns inside Supabase prevent spamming)
-    - cron: '17 * * * *'
+    # Runs every 30 minutes 24/7 (each platform enforces its own independent cooldown in Supabase)
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 jobs:

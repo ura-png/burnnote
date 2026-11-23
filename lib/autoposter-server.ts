@@ -9,6 +9,7 @@ export type PlatformType =
   | 'bluesky'
   | 'mastodon'
   | 'nostr'
+  | 'telegraph'
   | 'threads'
   | 'devto'
   | 'hashnode'
@@ -36,6 +37,7 @@ export interface ChannelState {
   target: string;
   enabled: boolean;
   cooldownHours: number;
+  customCooldown?: boolean;
   lastPostedAt: string | null;
   lastPostId: string | null;
   consecutiveErrors: number;
@@ -93,6 +95,10 @@ interface CloudConfig {
   nostr: {
     privateKeyHex: string;
     relays: string[];
+    cooldownHours: number;
+  };
+  telegraph: {
+    accessToken: string;
     cooldownHours: number;
   };
   threads: {
@@ -179,8 +185,19 @@ export function getCloudAutoposterConfig(): CloudConfig {
       privateKeyHex: (process.env.NOSTR_PRIVATE_KEY_HEX || '').trim(),
       relays: toList(process.env.NOSTR_RELAYS).length
         ? toList(process.env.NOSTR_RELAYS)
-        : ['wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.snort.social', 'wss://relay.damus.io'],
+        : [
+            'wss://nos.lol',
+            'wss://relay.primal.net',
+            'wss://relay.snort.social',
+            'wss://relay.damus.io',
+            'wss://relay.nostr.band',
+            'wss://nostr.mom',
+          ],
       cooldownHours: toNum(process.env.NOSTR_COOLDOWN_HOURS, 4),
+    },
+    telegraph: {
+      accessToken: (process.env.TELEGRAPH_ACCESS_TOKEN || '').trim(),
+      cooldownHours: toNum(process.env.TELEGRAPH_COOLDOWN_HOURS, 24),
     },
     threads: {
       userId: (process.env.THREADS_USER_ID || '').trim(),
@@ -530,6 +547,21 @@ function buildConfiguredChannels(cfg: CloudConfig): ChannelState[] {
     });
   }
 
+  if (cfg.telegraph.accessToken) {
+    list.push({
+      id: 'telegraph:main',
+      platform: 'telegraph',
+      label: 'Telegraph (SEO Articles)',
+      target: 'telegra.ph',
+      enabled: true,
+      cooldownHours: cfg.telegraph.cooldownHours,
+      lastPostedAt: null,
+      lastPostId: null,
+      consecutiveErrors: 0,
+      pausedReason: null,
+    });
+  }
+
   if (cfg.threads.userId && cfg.threads.accessToken) {
     list.push({
       id: 'threads:main',
@@ -668,7 +700,9 @@ async function loadState(cfg: CloudConfig): Promise<AutoposterState> {
       existing.platform = def.platform;
       existing.label = def.label;
       existing.target = def.target;
-      existing.cooldownHours = def.cooldownHours;
+      if (!existing.customCooldown) {
+        existing.cooldownHours = def.cooldownHours;
+      }
     }
   }
   for (const [id, ch] of Object.entries(state.channels)) {
@@ -881,6 +915,10 @@ async function preparePostForPlatform(
       `Try it free with no signup required: [${url}](${url})`,
     ].join('\n');
     return md;
+  }
+
+  if (platform === 'telegraph') {
+    return rawBody.trim();
   }
 
   const header = title ? `🔥 ${title}\n\n` : '';
@@ -1134,6 +1172,69 @@ async function publishToPlatform(
     return {
       externalUrl: `https://primal.net/e/${noteId}`,
       preview: text.slice(0, 140),
+    };
+  }
+
+  if (channel.platform === 'telegraph') {
+    const title = (post?.title || 'Zero-Knowledge Self-Destructing Notes with BurnNote').slice(0, 200);
+    const siteUrl = post?.url || cfg.siteUrl;
+    const contentNodes = [
+      { tag: 'p', children: [text.trim()] },
+      { tag: 'h3', children: ['Why BurnNote Zero-Knowledge Encryption?'] },
+      {
+        tag: 'ul',
+        children: [
+          {
+            tag: 'li',
+            children: [
+              'Client-side AES-256-GCM encryption via Web Crypto API — the key lives only in the URL #fragment and never reaches the server.',
+            ],
+          },
+          {
+            tag: 'li',
+            children: [
+              'Preview & Bot Shield prevents Telegram, Slack, and Discord crawlers from accidentally burning your link.',
+            ],
+          },
+          {
+            tag: 'li',
+            children: [
+              'Supports encrypted text notes and confidential files up to 50MB with atomic deletion after one read.',
+            ],
+          },
+        ],
+      },
+      {
+        tag: 'p',
+        children: [
+          'Try BurnNote free with no registration required: ',
+          { tag: 'a', attrs: { href: siteUrl }, children: [siteUrl] },
+        ],
+      },
+    ];
+
+    const res = await fetch('https://api.telegra.ph/createPage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        access_token: cfg.telegraph.accessToken,
+        title,
+        author_name: 'BurnNote — Zero-Knowledge Vault',
+        author_url: siteUrl,
+        content: contentNodes,
+        return_content: false,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok || !data?.result?.url) {
+      throw new ApiError(
+        `Telegraph (${res.status}): ${data.error || res.statusText}`,
+        res.status
+      );
+    }
+    return {
+      externalUrl: data.result.url,
+      preview: title,
     };
   }
 
@@ -1518,6 +1619,7 @@ export async function handleTelegramWebhookUpdate(update: Record<string, unknown
         '/queue — черга постів і майданчиків',
         '/channels — список каналів та cooldown',
         '/toggle <channel_id> — увімкнути/вимкнути канал',
+        '/cooldown <channel_id> <годин> — змінити кулдаун конкретного майданчика',
         '/add_post <текст> — додати пост у чергу',
         '/history — останні 10 записів журналу',
         '/dryrun on|off — тестовий / бойовий режим',
@@ -1605,6 +1707,27 @@ export async function handleTelegramWebhookUpdate(update: Record<string, unknown
       lines.push(`${icon} ${ch.label} (${ch.id}) | ${ch.cooldownHours}г | ${cdText}${pauseNote}`);
     }
     await sendTelegramAdmin(cfg, lines.join('\n'));
+    return { authorized: true, command: cmd };
+  }
+
+  if (cmd === '/cooldown') {
+    const id = rest[0];
+    const hours = Number(rest[1]);
+    const ch = id ? state.channels[id] : null;
+    if (!ch || !Number.isFinite(hours) || hours < 0.5 || hours > 720) {
+      await sendTelegramAdmin(
+        cfg,
+        'Використання: /cooldown <channel_id> <годин>\nНаприклад: /cooldown bluesky:burnnote00.bsky.social 6\nСписок ID: /channels'
+      );
+      return { authorized: true, command: cmd };
+    }
+    ch.cooldownHours = hours;
+    ch.customCooldown = true;
+    await saveState(state);
+    await sendTelegramAdmin(
+      cfg,
+      `⏱ Кулдаун для ${ch.label} змінено на ${hours} год (збережено в Supabase).`
+    );
     return { authorized: true, command: cmd };
   }
 
