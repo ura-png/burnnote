@@ -678,7 +678,7 @@ export default function CreateNoteForm() {
         </div>
       )}
 
-      {/* Top Toolbar — Flush Swiss Architectural Tabs (zero pill-soup) */}
+      {/* Top Toolbar — Flush Astryx Neutral Tabs (zero pill-soup) */}
       <div className="flex items-center justify-between gap-3 px-4 sm:px-6 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)]">
         {/* Left: Flush Tab Switcher */}
         <div className="flex items-center gap-5">
@@ -687,7 +687,7 @@ export default function CreateNoteForm() {
             onClick={() => setIsCodeSnippet(false)}
             className={`inline-flex items-center gap-1.5 py-3 text-xs border-b-2 -mb-px transition-colors ${
               !isCodeSnippet
-                ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+                ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
                 : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
             }`}
           >
@@ -699,7 +699,7 @@ export default function CreateNoteForm() {
             onClick={() => setIsCodeSnippet(true)}
             className={`inline-flex items-center gap-1.5 py-3 text-xs border-b-2 -mb-px transition-colors ${
               isCodeSnippet
-                ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+                ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
                 : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
             }`}
           >
@@ -714,7 +714,7 @@ export default function CreateNoteForm() {
             type="button"
             onClick={() => setIsPrivacyMasked(!isPrivacyMasked)}
             title={t.form.privacyMaskTitle}
-            className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[5px] border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[var(--radius-inner)] border text-xs font-medium transition-colors ${
               isPrivacyMasked
                 ? 'astryx-badge-danger'
                 : 'bg-[var(--color-background-surface)] border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'

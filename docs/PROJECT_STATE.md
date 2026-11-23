@@ -770,3 +770,19 @@
      - `BurnAnimation.tsx`: прибрано типові ШІ-анімовані частинки попелу — замінено на чіткий **Forensic Destruction Certificate**.
      - `Footer.tsx`, `LanguageSwitcher.tsx`, `app/pricing/page.tsx`: прибрано дубльовані кнопки, літаючі пілюлі «Популярний» і зайві контейнери; усі ціни та бейджі вирівняні в моноширинному швейцарському ритмі.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+
+---
+
+## [2026-11-23 17:45] — Task: Authentic Meta Astryx Design System (`@astryxdesign/theme-neutral@0.7.17`) Token Architecture
+
+- **Змінені файли:** `app/globals.css`, `app/layout.tsx`, `tailwind.config.ts`, `app/manifest.ts`, `context/ThemeContext.tsx`, `components/Navbar.tsx`, `components/LanguageSwitcher.tsx`, `app/page.tsx`, `components/CreateNoteForm.tsx`, `app/pricing/page.tsx`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  1. Витягнуто та верифіковано офіційний пакет Meta **`@astryxdesign/theme-neutral@0.7.17`** (`https://astryx.atmeta.com` — `src/neutralTheme.ts`, `palette.config.json`, `dist/theme.css`). Через несумісність `peerDependencies` (`@astryxdesign/core` вимагає React 19 + StyleX, тоді як BurnNote працює на Next.js 14.2.35 + React 18.3.1 + Tailwind CSS) усі **100% автентичні токени офіційної теми Neutral Light & Dark** інтегровано напряму в CSS-архітектуру без ламаючої міграції фреймворку.
+  2. **Офіційна палітра `@astryxdesign/theme-neutral@0.7.17`:**
+     - Light: `body #F1F1F1`, `surface #FFFFFF`, `subtle #F7F7F7`, `gray #E2E2E2`, `text #000000 / #474747 / #6A6A6A`, `accent #1B1B1B`, `info/focus #0074E2`, `success #198100`, `error #C9303A`, `warning #FFCE2F`.
+     - Dark: `body #1B1B1B`, `surface #262626`, `subtle #202020`, `code #111111`, `text #FFFFFF / #9E9E9E / #7A7A7A`, `accent #F1F1F1`, `info/focus #6D9CFE`, `success #64AF4C`, `error #FF705D` + **Figma-style 1px white inset rim-bezel тіні** (`--shadow-low / --shadow-med / --shadow-high`).
+  3. **Офіційна концентрична шкала радіусів Astryx (без «супу з пілюль»):** `--radius-inner: 6px` (`0.375rem`), `--radius-element: 10px` (`0.625rem`), `--radius-container: 12px` (`0.75rem`), `--radius-page: 28px` (`1.75rem`).
+  4. **Типографіка та Motion Astryx:** `Figtree` + кириличний `Inter` fallback + `JetBrains Mono`, таймінги `--duration-fast: 125ms` / `--duration-medium: 300ms` / `--duration-slow: 700ms`, крива `cubic-bezier(0.2, 0, 0, 1)`, атрибут `data-astryx-theme="neutral"` синхронізовано в `app/layout.tsx` та `context/ThemeContext.tsx`.
+  5. Збережено всі анти-нейрослопні композиційні спрощення (чистий редактор, без пілюль у шапці, Forensic Destruction Certificate у `BurnAnimation`) та 100% захисту Phases 9–16.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)

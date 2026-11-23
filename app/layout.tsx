@@ -52,7 +52,7 @@ export const metadata: Metadata = {
   },
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('burnnote_astryx_theme');var m=(s==='dark'||s==='light')?s:'light';var r=document.documentElement;r.dataset.theme=m;r.dataset.astryxTheme='astryx';r.style.colorScheme=m;if(m==='dark'){r.classList.add('dark');}else{r.classList.remove('dark');}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('burnnote_astryx_theme');var m=(s==='dark'||s==='light')?s:'light';var r=document.documentElement;r.dataset.theme=m;r.dataset.astryxTheme='neutral';r.style.colorScheme=m;if(m==='dark'){r.classList.add('dark');}else{r.classList.remove('dark');}}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -63,7 +63,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-theme="light"
-      data-astryx-theme="astryx"
+      data-astryx-theme="neutral"
       suppressHydrationWarning
     >
       <head>
@@ -71,7 +71,7 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
         />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

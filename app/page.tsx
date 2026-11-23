@@ -27,17 +27,17 @@ export default function HomePage() {
 
   return (
     <div className="space-y-10 sm:space-y-14 max-w-4xl mx-auto">
-      {/* Confident Swiss Editorial Header — No Pill Clutter, No SaaS Marketing Fluff */}
+      {/* Official Meta Astryx Neutral Editorial Header — Zero Pill Clutter */}
       <section className="space-y-3 pt-1">
         <div className="flex items-center justify-between gap-4">
           <div className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] uppercase text-[var(--color-text-tertiary)]">
-            <span className="w-1.5 h-1.5 bg-[var(--color-brand)] shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-success)] shrink-0" />
             <span>AES-256-GCM · Zero-Knowledge</span>
           </div>
           {currentPlan !== 'FREE' && (
             <Link
               href="/pricing"
-              className="font-mono text-[11px] uppercase tracking-[0.06em] px-2 py-0.5 rounded-[4px] astryx-badge-brand"
+              className="font-mono text-[11px] uppercase tracking-[0.06em] px-2 py-0.5 rounded-[var(--radius-inner)] astryx-badge-brand"
             >
               {currentPlan}
             </Link>
@@ -61,7 +61,7 @@ export default function HomePage() {
         <CreateNoteForm />
       </section>
 
-      {/* Architectural Specification Strip — Swiss Hairline Index */}
+      {/* Architectural Specification Strip — Astryx Neutral Index */}
       <section className="pt-8 border-t border-[var(--color-border)] space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
           <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-[var(--color-text-tertiary)]">
@@ -79,7 +79,7 @@ export default function HomePage() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
           <div className="space-y-1.5 pt-3 border-t border-[var(--color-border)]">
-            <span className="font-mono text-[11px] text-[var(--color-brand-text)]">01 /</span>
+            <span className="font-mono text-[11px] text-[var(--color-text-tertiary)]">01 /</span>
             <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
               {t.home.card1Title}
             </h3>
@@ -89,7 +89,7 @@ export default function HomePage() {
           </div>
 
           <div className="space-y-1.5 pt-3 border-t border-[var(--color-border)]">
-            <span className="font-mono text-[11px] text-[var(--color-brand-text)]">02 /</span>
+            <span className="font-mono text-[11px] text-[var(--color-text-tertiary)]">02 /</span>
             <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
               {t.home.card2Title}
             </h3>
@@ -99,7 +99,7 @@ export default function HomePage() {
           </div>
 
           <div className="space-y-1.5 pt-3 border-t border-[var(--color-border)]">
-            <span className="font-mono text-[11px] text-[var(--color-brand-text)]">03 /</span>
+            <span className="font-mono text-[11px] text-[var(--color-text-tertiary)]">03 /</span>
             <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
               {t.home.card3Title}
             </h3>

@@ -577,7 +577,7 @@ function PricingContent() {
       )}
 
       {showFinishedBanner && (
-        <div className="p-5 rounded-[16px] astryx-badge-success flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="p-5 rounded-[var(--radius-container)] astryx-badge-success flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
             <div className="space-y-1">
@@ -677,7 +677,7 @@ function PricingContent() {
                   <Crown className="w-3.5 h-3.5" />
                   {t.pricing.proTitle}
                 </span>
-                <span className="px-2 py-0.5 rounded-[4px] bg-[var(--color-accent)] text-[var(--color-on-accent)] font-mono text-[10px] uppercase tracking-wider font-semibold">
+                <span className="px-2 py-0.5 rounded-[var(--radius-inner)] bg-[var(--color-accent)] text-[var(--color-on-accent)] font-mono text-[10px] uppercase tracking-wider font-semibold">
                   {activeDbPlan === 'pro' ? p.activePlanBadge : t.pricing.proPopularBadge}
                 </span>
               </div>
@@ -813,7 +813,7 @@ function PricingContent() {
 
       {/* Zero-Knowledge Crypto Security Notice */}
       <div className="astryx-panel p-6 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-        <div className="w-10 h-10 rounded-full bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] text-[var(--color-text-primary)] flex items-center justify-center shrink-0">
+        <div className="w-10 h-10 rounded-[var(--radius-element)] bg-[var(--color-background-surface)] border border-[var(--color-border-emphasized)] text-[var(--color-text-primary)] flex items-center justify-center shrink-0">
           <Lock className="w-4 h-4" />
         </div>
         <div className="space-y-1 flex-1">

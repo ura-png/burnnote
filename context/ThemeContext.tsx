@@ -22,7 +22,7 @@ function applyThemeToDocument(mode: AstryxThemeMode) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.dataset.theme = mode;
-  root.dataset.astryxTheme = 'astryx';
+  root.dataset.astryxTheme = 'neutral';
   root.style.colorScheme = mode;
   if (mode === 'dark') {
     root.classList.add('dark');

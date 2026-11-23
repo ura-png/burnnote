@@ -131,9 +131,8 @@ export default function Navbar() {
             href="/"
             className="flex items-center gap-2.5 group shrink-0"
           >
-            <div className="w-7 h-7 rounded-[6px] bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center relative">
+            <div className="w-7 h-7 rounded-[var(--radius-inner)] bg-[var(--color-accent)] text-[var(--color-on-accent)] flex items-center justify-center">
               <Flame className="w-3.5 h-3.5" />
-              <span className="w-1.5 h-1.5 rounded-[1px] bg-[var(--color-brand)] absolute -top-0.5 -right-0.5" />
             </div>
             <span className="font-semibold text-[15px] tracking-[-0.025em] text-[var(--color-text-primary)]">
               BurnNote
@@ -145,7 +144,7 @@ export default function Navbar() {
               href="/request"
               className={`text-[13px] py-1 border-b-2 transition-colors ${
                 pathname === '/request'
-                  ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+                  ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
                   : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
               }`}
             >
@@ -162,7 +161,7 @@ export default function Navbar() {
               href="/pricing"
               className={`text-[13px] py-1 border-b-2 transition-colors ${
                 pathname === '/pricing'
-                  ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+                  ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
                   : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
               }`}
             >
@@ -179,13 +178,13 @@ export default function Navbar() {
           </nav>
         </div>
 
-        {/* Right Utilities — Crisp 6px Mechanical Controls */}
+        {/* Right Utilities — Official Astryx Concentric Controls (10px element / 6px inner) */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Quiet Compact Command Palette Trigger */}
           <button
             type="button"
             onClick={toggleCommandPalette}
-            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[6px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-subtle)] hover:bg-[var(--color-background-muted)] text-[11px] font-mono text-[var(--color-text-secondary)] transition-colors"
+            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-element)] border border-[var(--color-border-emphasized)] bg-[var(--color-background-subtle)] hover:bg-[var(--color-background-muted)] text-[11px] font-mono text-[var(--color-text-secondary)] transition-colors"
             title="Command Palette (Cmd+K / Ctrl+K)"
             aria-label="Command Palette"
           >
@@ -197,7 +196,7 @@ export default function Navbar() {
           {isAdmin && (
             <Link
               href={isOnAdminPage ? '/' : '/security'}
-              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[6px] text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[var(--radius-element)] text-xs font-semibold transition-colors ${
                 isOnAdminPage
                   ? 'astryx-badge-success'
                   : 'astryx-badge-danger'
@@ -224,7 +223,7 @@ export default function Navbar() {
             onClick={toggleTheme}
             aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
             title={theme === 'light' ? 'Dark mode' : 'Light mode'}
-            className="w-8 h-8 shrink-0 rounded-[6px] flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+            className="w-8 h-8 shrink-0 rounded-[var(--radius-element)] flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
           >
             {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
           </button>
@@ -238,7 +237,7 @@ export default function Navbar() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className={`md:hidden h-8 w-8 rounded-[6px] border flex items-center justify-center transition-colors ${
+            className={`md:hidden h-8 w-8 rounded-[var(--radius-element)] border flex items-center justify-center transition-colors ${
               mobileMenuOpen
                 ? 'border-[var(--color-text-primary)] bg-[var(--color-background-subtle)] text-[var(--color-text-primary)]'
                 : 'border-[var(--color-border-emphasized)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
@@ -294,7 +293,7 @@ export default function Navbar() {
           href="/"
           className={`shrink-0 py-1 text-xs border-b-2 transition-colors ${
             pathname === '/'
-              ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+              ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
               : 'border-transparent text-[var(--color-text-secondary)] font-medium'
           }`}
         >
@@ -304,7 +303,7 @@ export default function Navbar() {
           href="/request"
           className={`shrink-0 py-1 text-xs border-b-2 transition-colors ${
             pathname === '/request'
-              ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+              ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
               : 'border-transparent text-[var(--color-text-secondary)] font-medium'
           }`}
         >
@@ -314,7 +313,7 @@ export default function Navbar() {
           href="/pricing"
           className={`shrink-0 py-1 text-xs border-b-2 transition-colors ${
             pathname === '/pricing'
-              ? 'border-[var(--color-brand)] text-[var(--color-text-primary)] font-semibold'
+              ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
               : 'border-transparent text-[var(--color-text-secondary)] font-medium'
           }`}
         >
