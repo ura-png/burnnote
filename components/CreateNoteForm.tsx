@@ -230,6 +230,10 @@ export default function CreateNoteForm() {
     setEnablePassword(true);
     setShowAdvanced(true);
     navigator.clipboard?.writeText(generated).catch(() => {});
+    // Auto-clear generated password from OS clipboard after 30 seconds
+    setTimeout(() => {
+      navigator.clipboard?.writeText('').catch(() => {});
+    }, 30_000);
     setGeneratedCopied(true);
     setTimeout(() => setGeneratedCopied(false), 2000);
   };

@@ -740,3 +740,16 @@
   4. **[MEDIUM] Авто-очищення буфера обміну для згенерованого пароля в `CommandPalette` (`components/CommandPalette.tsx`):** згенерований 24-символьний пароль автоматично стирається з буфера обміну ОС через 30 секунд.
   5. **[MEDIUM] SSR Rate-Limit на `/security` (`app/security/page.tsx`) та обробка помилки скасування підписки (`components/AccountModal.tsx`):** додано розподілений ліміт `30/хв` на саму сторінку `/security` та відображення серверної помилки при збої `cancelSubscriptionAction`.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-23 17:22] — Task: Stage 6 Phase 16 — Final Hygiene & Cross-Cutting Hardening Sweep (Consume JSON Content-Type Guard, `/request` & Password Clipboard/RAM Auto-Wipe, TOTP QR Print/Tab Shield & Git History Secret Check)
+
+- **Змінені файли:** `app/api/notes/[id]/consume/route.ts`, `app/request/page.tsx`, `components/CreateNoteForm.tsx`, `components/SecurityTerminalClient.tsx`, `docs/PROJECT_STATE.md`
+- **Знайдені та закриті останні мікро-ризики:**
+  1. **`POST /api/notes/[id]/consume` (`app/api/notes/[id]/consume/route.ts`):** додано сувору перевірку `Content-Type: application/json` (`415`) для запитів із тілом (додатковий захист від CORS simple-request CSRF).
+  2. **Стирання буфера обміну й RAM на `/request` (`app/request/page.tsx`):** скопійоване зворотне посилання з `#key=...` автоматично очищується з буфера обміну ОС через 30с, а `secretText` і `generatedReplyUrl` стираються при виході зі сторінки.
+  3. **Авто-очищення буфера для згенерованого пароля нотатки (`components/CreateNoteForm.tsx`):** 24-символьний пароль, згенерований у формі створення нотатки, автоматично стирається з буфера ОС через 30с.
+  4. **Захист TOTP-секрету та Safari-експортів в адмінці (`components/SecurityTerminalClient.tsx`):** локально згенерований TOTP QR-секрет отримав клас `no-print-secret`, авто-очищення буфера через 45с та миттєве стирання з RAM при перемиканні вкладки з `SYSTEM` чи закритті панелі; для CSV/JSON експортів додано затримку `5с` перед `URL.revokeObjectURL` для стабільності на iOS Safari.
+  5. **Перевірка Git-історії та `public/`:** підтверджено, що жоден `.env` файл ніколи не потрапляв у git-історію, `.gitignore` повний, небезпечних статичних файлів у `public/` немає.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)

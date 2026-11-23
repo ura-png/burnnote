@@ -92,6 +92,20 @@ export default function SecurityTerminalClient() {
   const [generatedTotpSecret, setGeneratedTotpSecret] = useState<string | null>(null);
   const [copiedTotpSecret, setCopiedTotpSecret] = useState<boolean>(false);
 
+  // Wipe locally generated TOTP secret from RAM whenever switching away from SYSTEM tab or unmounting
+  useEffect(() => {
+    if (activeTab !== 'SYSTEM' && generatedTotpSecret) {
+      setGeneratedTotpSecret(null);
+      setCopiedTotpSecret(false);
+    }
+  }, [activeTab, generatedTotpSecret]);
+
+  useEffect(() => {
+    return () => {
+      setGeneratedTotpSecret(null);
+    };
+  }, []);
+
   const handleGenerateLocalTotpSecret = () => {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
     const bytes = new Uint8Array(32);
@@ -262,7 +276,11 @@ export default function SecurityTerminalClient() {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {}
+    }, 5_000);
   };
 
   const handleUnblockIp = async (ipToUnblock: string) => {
@@ -379,7 +397,11 @@ export default function SecurityTerminalClient() {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {}
+    }, 5_000);
   };
 
   useEffect(() => {
@@ -1998,7 +2020,7 @@ export default function SecurityTerminalClient() {
               </div>
 
               {generatedTotpSecret && (
-                <div className="astryx-panel p-4 flex flex-col sm:flex-row items-center gap-5">
+                <div className="astryx-panel p-4 flex flex-col sm:flex-row items-center gap-5 no-print-secret">
                   <div className="p-3 bg-white rounded-[12px] border border-[var(--color-border)] shrink-0">
                     <QRCodeSVG
                       value={`otpauth://totp/BurnNote:Admin?secret=${generatedTotpSecret}&issuer=BurnNote&algorithm=SHA1&digits=6&period=30`}
@@ -2024,6 +2046,9 @@ export default function SecurityTerminalClient() {
                             await navigator.clipboard.writeText(generatedTotpSecret);
                             setCopiedTotpSecret(true);
                             setTimeout(() => setCopiedTotpSecret(false), 2000);
+                            setTimeout(() => {
+                              navigator.clipboard?.writeText('').catch(() => {});
+                            }, 45_000);
                           } catch {}
                         }}
                         className={`h-9 px-3.5 rounded-full text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0 ${

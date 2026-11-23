@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
@@ -169,6 +169,20 @@ function RequestSecretContent() {
   const [error, setError] = useState<string | null>(null);
   const [generatedReplyUrl, setGeneratedReplyUrl] = useState<string | null>(null);
   const [copiedReply, setCopiedReply] = useState(false);
+  const clipboardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Wipe secret draft, reply #key link, and copied clipboard on unmount
+  useEffect(() => {
+    return () => {
+      if (clipboardTimerRef.current) {
+        clearTimeout(clipboardTimerRef.current);
+        clipboardTimerRef.current = null;
+        navigator.clipboard?.writeText('').catch(() => {});
+      }
+      setSecretText('');
+      setGeneratedReplyUrl(null);
+    };
+  }, []);
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://burnnote-vault.vercel.app';
@@ -270,6 +284,11 @@ function RequestSecretContent() {
       await navigator.clipboard.writeText(generatedReplyUrl);
       setCopiedReply(true);
       setTimeout(() => setCopiedReply(false), 2000);
+      if (clipboardTimerRef.current) clearTimeout(clipboardTimerRef.current);
+      clipboardTimerRef.current = setTimeout(() => {
+        navigator.clipboard?.writeText('').catch(() => {});
+        clipboardTimerRef.current = null;
+      }, 30_000);
     } catch {}
   };
 

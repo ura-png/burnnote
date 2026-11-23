@@ -50,6 +50,13 @@ export async function POST(
         );
       }
       if (rawText.trim()) {
+        const contentType = req.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          return NextResponse.json(
+            { success: false, error: 'Content-Type must be application/json.' },
+            { status: 415, headers: baseHeaders }
+          );
+        }
         let body: any;
         try {
           body = JSON.parse(rawText);
