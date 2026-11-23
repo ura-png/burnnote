@@ -182,6 +182,10 @@ export default function CommandPalette() {
         action: () => {
           const pass = generateSecurePassword(24);
           navigator.clipboard?.writeText(pass).catch(() => {});
+          // Auto-clear generated password from OS clipboard after 30 seconds
+          setTimeout(() => {
+            navigator.clipboard?.writeText('').catch(() => {});
+          }, 30_000);
           setCopiedPass(true);
           window.dispatchEvent(
             new CustomEvent('burnnote:generated-password', { detail: { password: pass } })

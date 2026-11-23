@@ -35,6 +35,10 @@ export default function AuthModal() {
 
   useEffect(() => {
     if (!isAuthModalOpen) {
+      setPassword('');
+      setConfirmPassword('');
+      setShowPassword(false);
+      setShowConfirmPassword(false);
       setError(null);
       setInfoMessage(null);
       setShowResendForEmail(false);

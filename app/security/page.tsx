@@ -5,6 +5,7 @@ import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/crypto-server';
 import { getAuthenticatedSupabaseUser } from '@/lib/supabase-server';
 import { extractClientIpFromHeaders, getRateLimitIpKey, isIpAllowedForAdmin } from '@/lib/client-ip';
 import {
+  checkDistributedRateLimit,
   logUnauthorizedAdminPageAttempt,
   isAdminSessionRevokedDistributed,
   isIpBlockedDistributed,
@@ -28,6 +29,10 @@ export const dynamic = 'force-dynamic';
 export default async function SecurityPage() {
   const ip = extractClientIpFromHeaders(headers());
   if (!isIpAllowedForAdmin(ip) || (await isIpBlockedDistributed(ip))) {
+    notFound();
+  }
+  const pageAllowed = await checkDistributedRateLimit('security:page', ip, 30, 60);
+  if (!pageAllowed) {
     notFound();
   }
 

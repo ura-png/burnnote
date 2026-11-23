@@ -14,7 +14,31 @@ function LoginFormContent() {
   const { login, resetPassword, resendVerification } = useAuth();
   const { lang } = useLanguage();
 
-  const nextPath = searchParams.get('next') || '/';
+  const rawNext = searchParams.get('next') || '/';
+  const safeNextPath = (() => {
+    const trimmed = rawNext.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (
+      !trimmed ||
+      trimmed.length > 512 ||
+      !trimmed.startsWith('/') ||
+      trimmed.startsWith('//') ||
+      trimmed.includes('\\') ||
+      /%5c|%2f%2f/i.test(trimmed) ||
+      trimmed.startsWith('/@') ||
+      trimmed.toLowerCase().startsWith('/auth/')
+    ) {
+      return '/';
+    }
+    try {
+      const parsed = new URL(trimmed, 'https://burnnote.invalid');
+      if (parsed.origin !== 'https://burnnote.invalid' || !parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) {
+        return '/';
+      }
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return '/';
+    }
+  })();
   const callbackError = searchParams.get('error');
 
   const [mode, setMode] = useState<'login' | 'reset'>('login');
@@ -56,11 +80,8 @@ function LoginFormContent() {
     setIsSubmitting(false);
 
     if (res.success) {
-      const safeNext =
-        nextPath.startsWith('/') && !nextPath.startsWith('//') && !nextPath.includes('\\')
-          ? nextPath
-          : '/';
-      router.push(safeNext);
+      setPassword('');
+      router.push(safeNextPath);
       router.refresh();
       return;
     }
@@ -109,7 +130,7 @@ function LoginFormContent() {
 
         {mode === 'login' && (
           <>
-            <OAuthButtons nextPath={nextPath} onError={(msg) => setError(msg)} />
+            <OAuthButtons nextPath={safeNextPath} onError={(msg) => setError(msg)} />
 
             <div className="relative flex items-center py-0.5">
               <div className="flex-1 border-t border-[var(--color-border)]" />

@@ -115,12 +115,9 @@ export async function getAuthenticatedSupabaseUser(): Promise<AuthenticatedSupab
         ? user.app_metadata.provider
         : 'email';
 
-    // OAuth providers (Google / Apple) verify email ownership; email/password requires email_confirmed_at
+    // Require authoritative Supabase confirmation timestamp (never blindly assume confirmation from provider string alone)
     const emailConfirmed =
-      Boolean(user.email_confirmed_at) ||
-      Boolean((user as any).confirmed_at) ||
-      provider === 'google' ||
-      provider === 'apple';
+      Boolean(user.email_confirmed_at) || Boolean((user as any).confirmed_at);
 
     return {
       id: user.id,

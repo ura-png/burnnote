@@ -60,6 +60,8 @@ export default function AccountModal() {
       if (res.success) {
         setCancelNotice(t.account.cancelNoticeMsg);
         await refreshUser();
+      } else if (res.error) {
+        setCancelNotice(res.error);
       }
     } catch {
     } finally {

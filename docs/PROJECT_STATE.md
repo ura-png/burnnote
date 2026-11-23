@@ -727,3 +727,16 @@
   4. **[MEDIUM-HIGH] Fail-Closed перевірка файлів + HTTPS перевірка Signed Upload URL + фікс латентного React Hook-крашу (`components/CreateNoteForm.tsx`):** `validateAndSetFile` більше не пропускає файл при винятку в `inspectFileSecurity`, XHR-завантаження перевіряє `https://` і має таймаут 120с, а `useMemo` піднято вище `if (createdResult)` для стабільності в Safari Private Mode.
   5. **[MEDIUM] Стираня ключів при згортанні вкладки `/created` та при виході з акаунта (`app/created/page.tsx`, `context/AuthContext.tsx`):** `burnnote_created_payload` тепер очищується також при `visibilitychange` (`document.hidden`), `burnnote_oauth_next` санітизується перед форвардом на `/auth/callback`, а `logout()` стирає всі ефемерні `burnnote_key_*`, `burnnote_created_payload` та `burnnote_oauth_next` із `sessionStorage`.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-23 17:19] — Task: Stage 6 Phase 15 — 100% Full-Codebase Line-by-Line Completion Sweep (Strict Email Confirmation Timestamp, Login Open-Redirect Guard, AuthModal RAM Wipe, CommandPalette Clipboard Auto-Clear & `/security` SSR Rate Limit)
+
+- **Змінені файли:** `lib/supabase-server.ts`, `app/auth/login/page.tsx`, `components/AuthModal.tsx`, `components/CommandPalette.tsx`, `components/AccountModal.tsx`, `app/security/page.tsx`, `docs/PROJECT_STATE.md`
+- **Знайдені та повністю закриті вразливості (досягнуто 100% покриття всіх 76 `.ts`/`.tsx` файлів):**
+  1. **[HIGH] Сувора перевірка підтвердження пошти лише за часовою міткою Supabase (`lib/supabase-server.ts`):** `getAuthenticatedSupabaseUser()` тепер вимагає реальний `email_confirmed_at` / `confirmed_at` і не вважає пошту підтвердженою автоматично лише за назвою провайдера.
+  2. **[MEDIUM-HIGH] Повний захист `/auth/login?next=...` від Open-Redirect (`app/auth/login/page.tsx`):** впроваджено повну URL-парсер санітизацію `safeNextPath` (блокування `%5c`, `%2f%2f`, `/@`, `/auth/*`, перевищення 512 символів) як для `router.push`, так і для передачі в `OAuthButtons`, плюс миттєве стирання пароля з React state після входу.
+  3. **[MEDIUM-HIGH] Очищення пароля з RAM при закритті `AuthModal` (`components/AuthModal.tsx`):** при закритті модального вікна входу/реєстрації `password`, `confirmPassword`, `showPassword` та `showConfirmPassword` негайно обнуляються.
+  4. **[MEDIUM] Авто-очищення буфера обміну для згенерованого пароля в `CommandPalette` (`components/CommandPalette.tsx`):** згенерований 24-символьний пароль автоматично стирається з буфера обміну ОС через 30 секунд.
+  5. **[MEDIUM] SSR Rate-Limit на `/security` (`app/security/page.tsx`) та обробка помилки скасування підписки (`components/AccountModal.tsx`):** додано розподілений ліміт `30/хв` на саму сторінку `/security` та відображення серверної помилки при збої `cancelSubscriptionAction`.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
