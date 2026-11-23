@@ -47,7 +47,10 @@ export async function POST(req: NextRequest) {
     { success: true },
     {
       status: 200,
-      headers: noStoreHeaders,
+      headers: {
+        ...noStoreHeaders,
+        'Clear-Site-Data': '"cache"',
+      },
     }
   );
   response.cookies.delete(USER_SESSION_COOKIE);

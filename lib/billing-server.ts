@@ -121,11 +121,12 @@ export function computeUpgradedSubscriptionState(params: {
     };
   }
 
-  // Same-tier renewal: stack directly onto remaining active time
+  const MAX_STACKED_MS = 5 * 365 * 24 * 60 * 60 * 1000;
+  // Same-tier renewal: stack directly onto remaining active time (capped at 5 years)
   if (existingPlanRaw === paidPlan) {
     return {
       plan: paidPlan,
-      expiresAt: new Date(nowMs + remainingMs + durationMs).toISOString(),
+      expiresAt: new Date(nowMs + Math.min(MAX_STACKED_MS, remainingMs + durationMs)).toISOString(),
     };
   }
 
@@ -137,7 +138,7 @@ export function computeUpgradedSubscriptionState(params: {
     const proratedRemainingMs = Math.round(remainingMs * (proPrice / entPrice));
     return {
       plan: 'enterprise',
-      expiresAt: new Date(nowMs + proratedRemainingMs + durationMs).toISOString(),
+      expiresAt: new Date(nowMs + Math.min(MAX_STACKED_MS, proratedRemainingMs + durationMs)).toISOString(),
     };
   }
 
@@ -145,7 +146,7 @@ export function computeUpgradedSubscriptionState(params: {
   const proratedPaidMs = Math.round(durationMs * (proPrice / entPrice));
   return {
     plan: 'enterprise',
-    expiresAt: new Date(nowMs + remainingMs + proratedPaidMs).toISOString(),
+    expiresAt: new Date(nowMs + Math.min(MAX_STACKED_MS, remainingMs + proratedPaidMs)).toISOString(),
   };
 }
 

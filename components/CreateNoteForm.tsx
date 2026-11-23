@@ -33,6 +33,8 @@ import {
   sanitizeAttachmentFilename,
   detectSensitiveSecrets,
   evaluatePasswordStrength,
+  detectInvisibleTrojanChars,
+  stripInvisibleTrojanChars,
 } from '@/lib/security-and-crypto';
 import { createBurnNoteAction, acceptTermsAction } from '@/app/actions';
 import { fetchAndSolvePowChallenge } from '@/lib/pow-client';
@@ -62,6 +64,10 @@ export default function CreateNoteForm() {
   const [isDragging, setIsDragging] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [generatedCopied, setGeneratedCopied] = useState(false);
+  // Sender-enforced recipient viewer policies (encrypted end-to-end inside v4 AAD payload)
+  const [noCopyMode, setNoCopyMode] = useState(false);
+  const [requireHoldToPeek, setRequireHoldToPeek] = useState(false);
+  const [decoyText, setDecoyText] = useState('');
 
   // Status & states
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -84,6 +90,16 @@ export default function CreateNoteForm() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const isSubmittingRef = useRef(false);
+  const generatedPassTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (generatedPassTimerRef.current) {
+        clearTimeout(generatedPassTimerRef.current);
+        generatedPassTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Keep form state within current plan limits if the user logs out or downgrades plan
   useEffect(() => {
@@ -231,8 +247,10 @@ export default function CreateNoteForm() {
     setShowAdvanced(true);
     navigator.clipboard?.writeText(generated).catch(() => {});
     // Auto-clear generated password from OS clipboard after 30 seconds
-    setTimeout(() => {
+    if (generatedPassTimerRef.current) clearTimeout(generatedPassTimerRef.current);
+    generatedPassTimerRef.current = setTimeout(() => {
       navigator.clipboard?.writeText('').catch(() => {});
+      generatedPassTimerRef.current = null;
     }, 30_000);
     setGeneratedCopied(true);
     setTimeout(() => setGeneratedCopied(false), 2000);
@@ -493,13 +511,17 @@ export default function CreateNoteForm() {
         };
       }
 
-      // 2. Build lightweight payload (file binary is already in Storage; only encrypted metadata goes in DB)
+      // 2. Build lightweight payload (file binary is already in Storage; only encrypted metadata & viewer policies go in DB)
+      const trimmedDecoy = decoyText.trim().slice(0, 300);
       const payloadToEncrypt = {
         text: content,
         isCodeSnippet,
         timestamp: new Date().toISOString(),
         burnAfterReadTimer: burnAfterReadSeconds,
         fileMeta: fileMetaPayload,
+        ...(noCopyMode ? { noCopy: true } : {}),
+        ...(requireHoldToPeek ? { requireHoldToPeek: true } : {}),
+        ...(trimmedDecoy ? { decoyText: trimmedDecoy } : {}),
       };
 
       // 3. Encrypt the note JSON with the effective AES-256-GCM key (dual-key when password is set)
@@ -572,6 +594,9 @@ export default function CreateNoteForm() {
       setContent('');
       setPassword('');
       setConfirmPassword('');
+      setDecoyText('');
+      setNoCopyMode(false);
+      setRequireHoldToPeek(false);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
 
@@ -605,6 +630,9 @@ export default function CreateNoteForm() {
     setContent('');
     setPassword('');
     setConfirmPassword('');
+    setDecoyText('');
+    setNoCopyMode(false);
+    setRequireHoldToPeek(false);
     setEnablePassword(false);
     setSelectedFile(null);
     setCreatedResult(null);
@@ -615,6 +643,7 @@ export default function CreateNoteForm() {
   };
 
   const detectedSecrets = React.useMemo(() => detectSensitiveSecrets(content), [content]);
+  const trojanUnicode = React.useMemo(() => detectInvisibleTrojanChars(content), [content]);
   const passwordStrength = React.useMemo(
     () => (enablePassword && password ? evaluatePasswordStrength(password) : null),
     [enablePassword, password]
@@ -764,6 +793,17 @@ export default function CreateNoteForm() {
           id="note-content"
           value={content}
           onChange={(e) => setContent(e.target.value)}
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          translate="no"
+          data-gramm="false"
+          data-gramm_editor="false"
+          data-enable-grammarly="false"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          data-bwignore="true"
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
               e.preventDefault();
@@ -874,6 +914,27 @@ export default function CreateNoteForm() {
                 ? 'Max protection (15m + password)'
                 : 'Max protection (1 view + mask)'}
             </span>
+          </button>
+        </div>
+      )}
+
+      {/* Local BiDi Trojan-Source (CVE-2021-42574) & Hidden Zero-Width Unicode Guard */}
+      {trojanUnicode.hasThreat && (
+        <div className="px-4 sm:px-6 py-2.5 border-t border-[var(--color-border)] bg-[var(--color-error-bg)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-start sm:items-center gap-2 text-[var(--color-error-text)] min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0" />
+            <span className="leading-snug">
+              {lang === 'uk'
+                ? `Виявлено приховані керуючі Unicode-символи (BiDi: ${trojanUnicode.bidiCount}, Zero-Width: ${trojanUnicode.zeroWidthCount}), які можуть маскувати шкідливий код.`
+                : `Hidden Unicode control characters detected (BiDi: ${trojanUnicode.bidiCount}, Zero-Width: ${trojanUnicode.zeroWidthCount}) — possible Trojan-Source spoofing.`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setContent((prev) => stripInvisibleTrojanChars(prev))}
+            className="astryx-btn-secondary w-full sm:w-auto justify-center h-8 px-3 text-[11px] shrink-0"
+          >
+            {lang === 'uk' ? 'Очистити невидимі символи' : 'Strip hidden chars'}
           </button>
         </div>
       )}
@@ -1245,6 +1306,10 @@ export default function CreateNoteForm() {
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder={t.form.passphrasePlaceholder}
+                        autoComplete="new-password"
+                        spellCheck={false}
+                        data-1p-ignore="true"
+                        data-lpignore="true"
                         className="astryx-input w-full pl-3.5 pr-9 py-2 text-xs font-mono"
                       />
                       <button
@@ -1310,6 +1375,10 @@ export default function CreateNoteForm() {
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder={t.form.passphraseRepeatPlaceholder}
+                        autoComplete="new-password"
+                        spellCheck={false}
+                        data-1p-ignore="true"
+                        data-lpignore="true"
                         className="astryx-input w-full pl-3.5 pr-9 py-2 text-xs font-mono"
                       />
                       <button
@@ -1324,6 +1393,79 @@ export default function CreateNoteForm() {
                   </div>
                 </motion.div>
               )}
+            </div>
+            {/* Encrypted Recipient Viewer Policies (Zero-Knowledge E2EE) */}
+            <div className="pt-4 border-t border-[var(--color-border)] space-y-3">
+              <div className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-2">
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-brand)]" />
+                <span>
+                  {lang === 'uk'
+                    ? 'Захист екрана отримувача (шифрується в E2EE)'
+                    : 'Recipient screen protection (E2EE enforced)'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <label className="flex items-start gap-2.5 p-2.5 rounded-[var(--radius-inner)] border border-[var(--color-border)] bg-[var(--color-background-surface)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={noCopyMode}
+                    onChange={(e) => setNoCopyMode(e.target.checked)}
+                    className="mt-0.5 w-3.5 h-3.5 accent-[var(--color-accent)]"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block font-medium text-[var(--color-text-primary)]">
+                      {lang === 'uk' ? 'Заборонити копіювання (Read-Only)' : 'Disable copy & selection'}
+                    </span>
+                    <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+                      {lang === 'uk'
+                        ? 'Блокує кнопку Копіювати, Ctrl+C та виділення тексту'
+                        : 'Blocks Copy button, Ctrl+C, cut & text selection'}
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-2.5 rounded-[var(--radius-inner)] border border-[var(--color-border)] bg-[var(--color-background-surface)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={requireHoldToPeek}
+                    onChange={(e) => setRequireHoldToPeek(e.target.checked)}
+                    className="mt-0.5 w-3.5 h-3.5 accent-[var(--color-accent)]"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block font-medium text-[var(--color-text-primary)]">
+                      {lang === 'uk' ? 'Режим «Утримувати для перегляду»' : 'Hold-to-Peek spotlight mode'}
+                    </span>
+                    <span className="block text-[11px] text-[var(--color-text-tertiary)]">
+                      {lang === 'uk'
+                        ? 'Текст зникає з DOM тієї ж мілісекунди, як відпустити кнопку'
+                        : 'Unmounts text from DOM the millisecond pointer/Space is released'}
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-[var(--color-text-secondary)]">
+                  {lang === 'uk'
+                    ? 'Текст-прикриття / Decoy (опційно — миттєва підміна за Ctrl+Shift+D)'
+                    : 'Decoy cover message (optional — instant Ctrl+Shift+D plausible deniability swap)'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={decoyText}
+                  onChange={(e) => setDecoyText(e.target.value)}
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder={
+                    lang === 'uk'
+                      ? 'Напр.: Список покупок — молоко, хліб, кава, зустріч о 15:00'
+                      : 'e.g. Meeting notes — sync at 3pm, review Q4 roadmap'
+                  }
+                  className="astryx-input w-full px-3 py-2 text-xs"
+                />
+              </div>
             </div>
           </motion.div>
         )}

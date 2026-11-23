@@ -294,8 +294,8 @@ export function verifyFileUploadProof(
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as FileUploadProofPayload;
     if (!parsed.exp || Date.now() > parsed.exp) return null;
     if (!isValidStorageFilePath(parsed.filePath)) return null;
-    if (parsed.ipHash && clientIp) {
-      if (!safeTimingCompare(parsed.ipHash, hashIpForBinding(clientIp))) return null;
+    if (clientIp) {
+      if (!parsed.ipHash || !safeTimingCompare(parsed.ipHash, hashIpForBinding(clientIp))) return null;
     }
     return parsed;
   } catch {
@@ -357,8 +357,8 @@ export function verifyFileAccessToken(
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as FileAccessTokenPayload;
     if (!parsed.exp || Date.now() > parsed.exp) return null;
     if (!isValidStorageFilePath(parsed.filePath)) return null;
-    if (parsed.ipHash && clientIp) {
-      if (!safeTimingCompare(parsed.ipHash, hashIpForBinding(clientIp))) return null;
+    if (clientIp) {
+      if (!parsed.ipHash || !safeTimingCompare(parsed.ipHash, hashIpForBinding(clientIp))) return null;
     }
     return parsed;
   } catch {

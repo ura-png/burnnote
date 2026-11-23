@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
 import {
+  applyAuthTimingFloor,
   checkAuthRateLimit,
   isConfiguredAdminEmail,
   validateRealEmailForSignup,
@@ -40,6 +41,7 @@ function getAppBaseUrl(req: NextRequest): string {
 }
 
 export async function POST(req: NextRequest) {
+  const startMs = Date.now();
   const noStoreHeaders: Record<string, string> = {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   };
@@ -160,7 +162,9 @@ export async function POST(req: NextRequest) {
   }
 
   // 3. Protect ADMIN_EMAILS (including Gmail dot / +alias / googlemail variants) from unverified pre-registration
+  //    Equalize latency with timing floor so attackers cannot time-enumerate ADMIN_EMAILS
   if (isConfiguredAdminEmail(email)) {
+    await applyAuthTimingFloor(startMs, 260, 140);
     return NextResponse.json(
       {
         success: true,

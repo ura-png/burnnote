@@ -27,7 +27,6 @@ import {
   decryptNote,
   hashPassword,
   hashPasswordLegacy,
-  decryptFile,
   decryptFileFromArrayBuffer,
   derivePasswordCombinedMasterKey,
   inspectFileSecurity,
@@ -35,6 +34,9 @@ import {
   computeNoteFingerprint,
   computeContentIntegritySeal,
   normalizeSplitDecryptionKey,
+  detectInvisibleTrojanChars,
+  stripInvisibleTrojanChars,
+  inspectViewerEnvironmentRisk,
 } from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
 import { formatBytes, formatTimeRemaining } from '@/lib/utils';
@@ -99,6 +101,30 @@ export default function ViewNotePage() {
   const [linkFingerprint, setLinkFingerprint] = useState<string>('');
   const [contentSeal, setContentSeal] = useState<string>('');
   const [cipherProtocol, setCipherProtocol] = useState<string>('v4');
+  // Phase 21 Fortress Viewer States
+  const [noCopyEnforced, setNoCopyEnforced] = useState(false);
+  const [holdToPeekMode, setHoldToPeekMode] = useState(false);
+  const [isPeeking, setIsPeeking] = useState(false);
+  const [decoyCoverText, setDecoyCoverText] = useState<string | null>(null);
+  const [isDecoyActive, setIsDecoyActive] = useState(false);
+  const [envRisk, setEnvRisk] = useState<{ isAutomated: boolean; isDevToolsSuspected: boolean }>({
+    isAutomated: false,
+    isDevToolsSuspected: false,
+  });
+  const [viewerSessionTag] = useState<string>(() => {
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+      const b = new Uint8Array(3);
+      window.crypto.getRandomValues(b);
+      return Array.from(b)
+        .map((x) => x.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase();
+    }
+    return 'ZK0000';
+  });
+  const [revealUtcStamp, setRevealUtcStamp] = useState<string>('');
+  const lastActivityRef = useRef<number>(Date.now());
+  const broadcastRef = useRef<BroadcastChannel | null>(null);
 
   const hasCheckedRef = useRef(false);
   const isConsumingRef = useRef(false);
@@ -117,6 +143,10 @@ export default function ViewNotePage() {
       clipboardWipeTimerRef.current = null;
     }
     setClipboardWipeSeconds(null);
+    // Clear browser text selection (closes Linux X11 middle-click primary selection leak)
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch {}
     if (hasCopiedSecretRef.current && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       hasCopiedSecretRef.current = false;
       navigator.clipboard.writeText('').catch(() => {});
@@ -271,16 +301,54 @@ export default function ViewNotePage() {
     };
   }, [noteId, extractKeyFromBrowser]);
 
-  // Instant Panic Wipe (<10ms zero-animation RAM + Clipboard + Blob wipe & redirect)
-  const triggerInstantPanicWipe = useCallback(() => {
+  // Instant Panic Wipe (<10ms zero-animation RAM + Clipboard + Blob wipe & cross-tab broadcast)
+  const triggerInstantPanicWipe = useCallback((fromBroadcast: boolean = false) => {
     burnStorageFileIfFinal(true);
     clearClipboardNow();
     try {
       navigator.clipboard?.writeText('').catch(() => {});
     } catch {}
+    if (!fromBroadcast) {
+      try {
+        broadcastRef.current?.postMessage({ type: 'PANIC_WIPE', noteId });
+      } catch {}
+    }
     setDecryptedContent('');
     setPassword('');
     setManualKeyInput('');
+    setAttachedFile(null);
+    setDecryptedBlobCache(null);
+    setPreviewTextContent(null);
+    setPreviewWarning(null);
+    setDecoyCoverText(null);
+    setIsDecoyActive(false);
+    setIsPeeking(false);
+    if (previewObjectUrl) {
+      try {
+        URL.revokeObjectURL(previewObjectUrl);
+      } catch {}
+      setPreviewObjectUrl(null);
+    }
+    setEncryptionKey(null);
+    activeKeyRef.current = null;
+    fileAccessRef.current = null;
+    wipeEphemeralStorage();
+    setStage('BURNED');
+    router.replace('/burned');
+  }, [burnStorageFileIfFinal, clearClipboardNow, noteId, previewObjectUrl, router, wipeEphemeralStorage]);
+
+  // Duress / Plausible Deniability Swap (Ctrl+Shift+D): silently wipes real secret & shows harmless decoy cover text
+  const triggerDecoySwap = useCallback(() => {
+    burnStorageFileIfFinal(true);
+    clearClipboardNow();
+    try {
+      navigator.clipboard?.writeText('').catch(() => {});
+    } catch {}
+    const fallbackDecoy =
+      lang === 'uk'
+        ? 'Нотатки зустрічі (15:00):\n- Перевірити квартальний графік\n- Купити каву та папір для принтера\n- Узгодити відпустку на наступний місяць'
+        : 'Meeting notes (3:00 PM):\n- Review Q4 schedule\n- Pick up coffee & printer paper\n- Confirm team off-site dates';
+    setDecryptedContent(decoyCoverText || fallbackDecoy);
     setAttachedFile(null);
     setDecryptedBlobCache(null);
     setPreviewTextContent(null);
@@ -295,9 +363,74 @@ export default function ViewNotePage() {
     activeKeyRef.current = null;
     fileAccessRef.current = null;
     wipeEphemeralStorage();
-    setStage('BURNED');
-    router.replace('/burned');
-  }, [burnStorageFileIfFinal, clearClipboardNow, previewObjectUrl, router, wipeEphemeralStorage]);
+    setIsDecoyActive(true);
+    setIsScreenBlurred(false);
+    setHoldToPeekMode(false);
+  }, [burnStorageFileIfFinal, clearClipboardNow, decoyCoverText, lang, previewObjectUrl, wipeEphemeralStorage]);
+
+  // Browser bfcache (Back/Forward Cache) Auto-Wipe + Cross-Tab BroadcastChannel Duplicate/Panic Guard
+  useEffect(() => {
+    if (typeof window === 'undefined' || !noteId) return;
+
+    // 0. Scrub cross-origin window.name persistence channel
+    try {
+      window.name = '';
+    } catch {}
+
+    // 1. Inspect non-blocking environment risks (headless automation / docked DevTools)
+    setEnvRisk(inspectViewerEnvironmentRisk());
+
+    // 1B. Native browser Menu -> Print hard-unmount shield (closes bypassing Ctrl+P via browser menu)
+    const handleBeforePrint = () => {
+      setIsScreenBlurred(true);
+      setIsPeeking(false);
+    };
+    window.addEventListener('beforeprint', handleBeforePrint);
+
+    // 2. bfcache resurrection protection
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        triggerInstantPanicWipe(true);
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+
+    // 3. Cross-tab BroadcastChannel sync (duplicate-tab detection & synchronized Panic Wipe)
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel('burnnote_zk_guard');
+        broadcastRef.current = channel;
+        channel.onmessage = (ev) => {
+          const msg = ev?.data;
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'PANIC_WIPE') {
+            triggerInstantPanicWipe(true);
+          } else if (msg.type === 'TAB_OPEN' && msg.noteId === noteId) {
+            setIsScreenBlurred(true);
+            setDomTamperAlert(
+              lang === 'uk'
+                ? 'Виявлено відкриття цієї ж нотатки в іншій вкладці браузера — екран автоматично замасковано.'
+                : 'Duplicate tab detected for this note — screen automatically masked.'
+            );
+          }
+        };
+        channel.postMessage({ type: 'TAB_OPEN', noteId });
+      } catch {}
+    }
+
+    return () => {
+      window.removeEventListener('beforeprint', handleBeforePrint);
+      window.removeEventListener('pageshow', handlePageShow);
+      try {
+        window.name = '';
+      } catch {}
+      try {
+        channel?.close();
+      } catch {}
+      broadcastRef.current = null;
+    };
+  }, [noteId, lang, triggerInstantPanicWipe]);
 
   // Burn sequence -> /burned (also immediately burns Storage blob & wipes clipboard/RAM)
   const triggerBurnSequence = useCallback(() => {
@@ -496,6 +629,17 @@ export default function ViewNotePage() {
           if (parsed.isCodeSnippet === true) {
             setIsCodeMode(true);
           }
+          if (parsed.noCopy === true) {
+            setNoCopyEnforced(true);
+          }
+          if (parsed.requireHoldToPeek === true) {
+            setHoldToPeekMode(true);
+            setIsPeeking(false);
+          }
+          if (typeof parsed.decoyText === 'string' && parsed.decoyText.trim()) {
+            setDecoyCoverText(parsed.decoyText.trim().slice(0, 300));
+          }
+          setRevealUtcStamp(new Date().toISOString().slice(11, 19) + 'Z');
           // Security: ONLY attach a downloadable file when the server actually issued a signed Storage fileDownloadToken!
           // Closes FREE-tier inline Base64 file smuggling (`parsed.file`) and forged `fileMeta` UI spoofing.
           if (
@@ -574,40 +718,125 @@ export default function ViewNotePage() {
       }
       if (stage === 'REVEALED') {
         const lowerKey = (e.key || '').toLowerCase();
+        // Duress / Plausible Deniability Swap (Ctrl+Shift+D or Cmd+Shift+D)
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && lowerKey === 'd') {
+          e.preventDefault();
+          triggerDecoySwap();
+          return;
+        }
         // Intercept Print (Ctrl/Cmd+P) & Save Page (Ctrl/Cmd+S) so decrypted secrets are never dumped to PDF/HTML
-        if ((e.ctrlKey || e.metaKey) && (lowerKey === 'p' || lowerKey === 's')) {
+        if ((e.ctrlKey || e.metaKey) && (lowerKey === 'p' || lowerKey === 's' || lowerKey === 'u')) {
           e.preventDefault();
           setIsScreenBlurred(true);
+          setIsPeeking(false);
           return;
+        }
+        // Intercept DevTools hotkeys (F12, Ctrl/Cmd+Shift+I/J/C, Cmd+Opt+I/J/C) -> auto-unmount DOM secret
+        if (
+          e.key === 'F12' ||
+          ((e.ctrlKey || e.metaKey) && (e.shiftKey || e.altKey) && ['i', 'j', 'c'].includes(lowerKey))
+        ) {
+          e.preventDefault();
+          setIsScreenBlurred(true);
+          setIsPeeking(false);
+          return;
+        }
+        // Enforce Sender No-Copy Mode on keyboard shortcuts (Ctrl/Cmd + C / X / A)
+        if (noCopyEnforced && (e.ctrlKey || e.metaKey) && ['c', 'x', 'a'].includes(lowerKey)) {
+          e.preventDefault();
+          return;
+        }
+        // Hold-to-Peek Spotlight Mode via Spacebar
+        if (holdToPeekMode && e.code === 'Space' && !e.repeat) {
+          const tag = (e.target as HTMLElement)?.tagName;
+          if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'BUTTON') {
+            e.preventDefault();
+            setIsPeeking(true);
+          }
         }
         // Anti-Screenshot: PrintScreen or macOS Cmd+Shift+3/4/5
         if (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey)) {
           setIsScreenBlurred(true);
+          setIsPeeking(false);
         }
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (stage === 'REVEALED' && holdToPeekMode && e.code === 'Space') {
+        setIsPeeking(false);
       }
     };
 
     const handleWindowBlur = () => {
       if (stage === 'REVEALED') {
         setIsScreenBlurred(true);
+        setIsPeeking(false);
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {}
       }
     };
 
     const handleVisibilityChange = () => {
       if (stage === 'REVEALED' && document.hidden) {
         setIsScreenBlurred(true);
+        setIsPeeking(false);
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {}
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleWindowBlur);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [stage, encryptionKey, password, metadata, triggerBurnSequence, triggerInstantPanicWipe]);
+  }, [
+    stage,
+    encryptionKey,
+    password,
+    metadata,
+    noCopyEnforced,
+    holdToPeekMode,
+    triggerBurnSequence,
+    triggerInstantPanicWipe,
+    triggerDecoySwap,
+  ]);
+
+  // 30-Second Inactivity Dead-Man's Auto-Mask Timer (prevents shoulder-surfing if user walks away)
+  useEffect(() => {
+    if (stage !== 'REVEALED' || isScreenBlurred || isDecoyActive) return;
+    lastActivityRef.current = Date.now();
+    const markActive = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    for (const ev of events) {
+      window.addEventListener(ev, markActive, { passive: true });
+    }
+    const idleTimer = setInterval(() => {
+      if (Date.now() - lastActivityRef.current >= 30_000) {
+        setIsScreenBlurred(true);
+        setIsPeeking(false);
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {}
+      }
+    }, 3000);
+    return () => {
+      clearInterval(idleTimer);
+      for (const ev of events) {
+        window.removeEventListener(ev, markActive);
+      }
+    };
+  }, [stage, isScreenBlurred, isDecoyActive]);
 
   // Real-Time DOM Injection / Malicious Extension Tamper Watcher while secret is visible
   useEffect(() => {
@@ -627,26 +856,29 @@ export default function ViewNotePage() {
     ]);
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
-        for (const added of Array.from(m.addedNodes)) {
-          if (added.nodeType === 1) {
-            const el = added as Element;
-            if (FORBIDDEN_INJECTED_TAGS.has(el.tagName)) {
-              setIsScreenBlurred(true);
-              setDomTamperAlert(
-                lang === 'uk'
-                  ? `Виявлено стороннє втручання в DOM (<${el.tagName.toLowerCase()}>) — секрет автоматично приховано!`
-                  : `Foreign DOM injection detected (<${el.tagName.toLowerCase()}>) — secret automatically masked!`
-              );
-              try {
-                el.remove();
-              } catch {}
-              return;
+        if (m.type === 'childList') {
+          for (const added of Array.from(m.addedNodes)) {
+            if (added.nodeType === 1) {
+              const el = added as Element;
+              if (FORBIDDEN_INJECTED_TAGS.has(el.tagName)) {
+                setIsScreenBlurred(true);
+                setIsPeeking(false);
+                setDomTamperAlert(
+                  lang === 'uk'
+                    ? `Виявлено стороннє втручання в DOM (<${el.tagName.toLowerCase()}>) — секрет автоматично приховано!`
+                    : `Foreign DOM injection detected (<${el.tagName.toLowerCase()}>) — secret automatically masked!`
+                );
+                try {
+                  el.remove();
+                } catch {}
+                return;
+              }
             }
           }
         }
       }
     });
-    observer.observe(node, { childList: true, subtree: true });
+    observer.observe(node, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden'] });
     return () => observer.disconnect();
   }, [stage, lang]);
 
@@ -657,7 +889,14 @@ export default function ViewNotePage() {
     };
   }, [clearClipboardNow]);
 
+  const isSecretHiddenFromDom = isScreenBlurred || (holdToPeekMode && !isPeeking);
+  const trojanReport = React.useMemo(
+    () => (stage === 'REVEALED' && !isDecoyActive ? detectInvisibleTrojanChars(decryptedContent) : { hasThreat: false, bidiCount: 0, zeroWidthCount: 0 }),
+    [stage, isDecoyActive, decryptedContent]
+  );
+
   const handleCopyText = async () => {
+    if (noCopyEnforced || isSecretHiddenFromDom) return;
     try {
       await navigator.clipboard.writeText(decryptedContent);
       hasCopiedSecretRef.current = true;
@@ -871,6 +1110,22 @@ export default function ViewNotePage() {
             </div>
           </div>
 
+          {/* Non-blocking Local Environment Risk Alert (Automation / Docked DevTools) */}
+          {(envRisk.isAutomated || envRisk.isDevToolsSuspected) && (
+            <div className="p-3 rounded-[var(--radius-element)] astryx-badge-warning flex items-start gap-2.5 text-xs leading-relaxed">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                {envRisk.isAutomated
+                  ? lang === 'uk'
+                    ? 'Виявлено автоматизований браузер (WebDriver). Переконайтеся, що сторонні скрипти не перехоплюють екран перед розшифруванням.'
+                    : 'Automated browser environment (WebDriver) detected. Ensure no capture script is active before decrypting.'
+                  : lang === 'uk'
+                  ? 'Схоже, у браузері відкрито панель розробника (DevTools). Закрийте її перед розшифруванням для максимальної конфіденційності.'
+                  : 'Browser Developer Tools appear to be open. Close DevTools before decrypting for maximum privacy.'}
+              </span>
+            </div>
+          )}
+
           {/* Security Policy Table */}
           <div className="astryx-panel p-4 space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -978,6 +1233,11 @@ export default function ViewNotePage() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleDecryptAndRead();
                   }}
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                  data-bwignore="true"
                   placeholder={t.view.passphraseInputPlaceholder}
                   className="astryx-input w-full pl-4 pr-10 py-3 text-sm font-mono"
                   autoFocus
@@ -1028,6 +1288,10 @@ export default function ViewNotePage() {
                 <input
                   type={showManualKey ? 'text' : 'password'}
                   value={manualKeyInput}
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   onChange={(e) => {
                     const val = e.target.value;
                     setManualKeyInput(val);
@@ -1181,10 +1445,32 @@ export default function ViewNotePage() {
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                 <button
                   type="button"
-                  onClick={() => setIsScreenBlurred(!isScreenBlurred)}
+                  onClick={() => {
+                    setHoldToPeekMode((v) => !v);
+                    setIsPeeking(false);
+                  }}
+                  title={
+                    lang === 'uk'
+                      ? 'Режим «Утримувати для перегляду»: секрет прибрано з DOM, поки ви не тримаєте кнопку або Пробіл'
+                      : 'Hold-to-Peek: unmounts secret from DOM unless button or Space is held'
+                  }
+                  className={`flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3 text-xs ${
+                    holdToPeekMode ? 'astryx-badge-brand rounded-[var(--radius-element)] inline-flex items-center gap-1.5 font-medium' : 'astryx-btn-secondary'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{lang === 'uk' ? 'Утримувати' : 'Hold-Peek'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsScreenBlurred((v) => !v);
+                    setIsPeeking(false);
+                  }}
                   className="astryx-btn-secondary flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3 text-xs"
                 >
                   {isScreenBlurred
@@ -1210,37 +1496,52 @@ export default function ViewNotePage() {
                     : 'Code'}
                 </button>
 
-                <button
-                  onClick={handleCopyText}
-                  className={`flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3.5 text-xs rounded-[var(--radius-element)] inline-flex items-center gap-1.5 font-medium transition-colors ${
-                    copied
-                      ? 'astryx-badge-success'
-                      : 'astryx-btn-secondary'
-                  }`}
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>
-                        {isCodeMode ? t.view.copiedCodeBtn : t.view.copiedBtn}
-                        {clipboardWipeSeconds !== null ? ` (${clipboardWipeSeconds}s)` : ''}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>
-                        {clipboardWipeSeconds !== null
-                          ? lang === 'uk'
-                            ? `Буфер: ${clipboardWipeSeconds}с`
-                            : `Wipe in ${clipboardWipeSeconds}s`
-                          : isCodeMode
-                          ? t.view.copyCodeBtn
-                          : t.view.copyBtn}
-                      </span>
-                    </>
-                  )}
-                </button>
+                {noCopyEnforced ? (
+                  <span
+                    title={
+                      lang === 'uk'
+                        ? 'Відправник заборонив копіювання цієї нотатки (E2EE Read-Only)'
+                        : 'Sender enforced Read-Only No-Copy mode'
+                    }
+                    className="astryx-badge-danger flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3 text-xs rounded-[var(--radius-element)] inline-flex items-center gap-1.5 font-medium"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{lang === 'uk' ? 'Без копіювання' : 'No-Copy'}</span>
+                  </span>
+                ) : (
+                  <button
+                    onClick={handleCopyText}
+                    disabled={isSecretHiddenFromDom}
+                    className={`flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3.5 text-xs rounded-[var(--radius-element)] inline-flex items-center gap-1.5 font-medium transition-colors disabled:opacity-40 ${
+                      copied
+                        ? 'astryx-badge-success'
+                        : 'astryx-btn-secondary'
+                    }`}
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>
+                          {isCodeMode ? t.view.copiedCodeBtn : t.view.copiedBtn}
+                          {clipboardWipeSeconds !== null ? ` (${clipboardWipeSeconds}s)` : ''}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>
+                          {clipboardWipeSeconds !== null
+                            ? lang === 'uk'
+                              ? `Буфер: ${clipboardWipeSeconds}с`
+                              : `Wipe in ${clipboardWipeSeconds}s`
+                            : isCodeMode
+                            ? t.view.copyCodeBtn
+                            : t.view.copyBtn}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1251,63 +1552,145 @@ export default function ViewNotePage() {
               </div>
             )}
 
+            {trojanReport.hasThreat && (
+              <div className="p-3 rounded-[var(--radius-element)] astryx-badge-warning flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {lang === 'uk'
+                      ? `Увага: текст містить приховані керуючі Unicode-символи (BiDi: ${trojanReport.bidiCount}, Zero-Width: ${trojanReport.zeroWidthCount}).`
+                      : `Warning: hidden Unicode control chars detected (BiDi: ${trojanReport.bidiCount}, Zero-Width: ${trojanReport.zeroWidthCount}).`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDecryptedContent((prev) => stripInvisibleTrojanChars(prev))}
+                  className="astryx-btn-secondary h-7 px-2.5 text-[11px] shrink-0"
+                >
+                  {lang === 'uk' ? 'Очистити' : 'Sanitize'}
+                </button>
+              </div>
+            )}
+
             <div
               className="relative"
               ref={secretViewportRef}
+              translate="no"
               onDragStart={(e) => e.preventDefault()}
+              onContextMenu={(e) => e.preventDefault()}
+              onCopy={(e) => {
+                if (noCopyEnforced || isSecretHiddenFromDom) e.preventDefault();
+              }}
+              onCut={(e) => {
+                if (noCopyEnforced || isSecretHiddenFromDom) e.preventDefault();
+              }}
             >
               <div className="print-blocked-notice">
                 BurnNote Zero-Knowledge Security: printing or saving decrypted secrets to PDF is disabled.
               </div>
-              <div
-                style={{
-                  filter: isScreenBlurred ? 'blur(9px)' : 'none',
-                  userSelect: isScreenBlurred ? 'none' : 'auto',
-                }}
-                className="transition-all duration-150 no-print-secret"
-              >
-                {isCodeMode ? (
-                  <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] overflow-hidden font-mono text-xs">
-                    <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)] text-[11px] text-[var(--color-text-secondary)]">
-                      <span className="flex items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
-                        <Code2 className="w-3.5 h-3.5" />
-                        {lang === 'uk' ? 'КОД / ТЕКСТ' : 'RAW / CODE'}
+
+              {isSecretHiddenFromDom ? (
+                /* ZERO-DOM-FOOTPRINT PRIVACY SHIELD: Plaintext is completely unmounted from the DOM!
+                   Deleting CSS blur in DevTools Elements reveals 0 characters. */
+                <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] p-6 sm:p-8 min-h-[168px] flex flex-col items-center justify-center text-center gap-4 select-none no-print-secret">
+                  <div className="w-full max-w-md space-y-2 opacity-25 pointer-events-none" aria-hidden="true">
+                    <div className="h-3 rounded bg-[var(--color-text-tertiary)] w-4/5 mx-auto" />
+                    <div className="h-3 rounded bg-[var(--color-text-tertiary)] w-full" />
+                    <div className="h-3 rounded bg-[var(--color-text-tertiary)] w-3/5 mx-auto" />
+                  </div>
+
+                  {holdToPeekMode && !isScreenBlurred ? (
+                    <button
+                      type="button"
+                      onPointerDown={() => setIsPeeking(true)}
+                      onPointerUp={() => setIsPeeking(false)}
+                      onPointerLeave={() => setIsPeeking(false)}
+                      onPointerCancel={() => setIsPeeking(false)}
+                      className="astryx-btn-primary h-10 px-5 text-xs select-none touch-none"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>
+                        {lang === 'uk'
+                          ? 'Утримуйте кнопку (або Пробіл), щоб переглянути секрет'
+                          : 'Hold button (or Spacebar) to peek at secret'}
                       </span>
-                      <span>{decryptedContent ? decryptedContent.split('\n').length : 0} lines</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsScreenBlurred(false);
+                        lastActivityRef.current = Date.now();
+                      }}
+                      className="astryx-btn-secondary h-10 px-4 text-xs shadow-sm"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>
+                        {lang === 'uk'
+                          ? 'Секрет вивантажено з DOM (Zero-Footprint) — натисніть, щоб показати'
+                          : 'Secret unmounted from DOM (Zero-Footprint) — click to reveal'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    userSelect: noCopyEnforced ? 'none' : 'auto',
+                  }}
+                  className="relative overflow-hidden transition-all duration-150 no-print-secret"
+                >
+                  {/* Dynamic Forensic Camera-Leak Watermark Overlay (pointer-events-none, select-none) */}
+                  {!isDecoyActive && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none select-none absolute inset-0 z-10 overflow-hidden opacity-[0.055] flex flex-wrap items-center justify-around gap-8 -rotate-12 scale-125 font-mono text-[10px] font-semibold tracking-widest text-[var(--color-text-primary)]"
+                    >
+                      {Array.from({ length: 12 }).map((_, idx) => (
+                        <span key={idx} className="whitespace-nowrap">
+                          BURNNOTE · {contentSeal || 'ZK'} · {revealUtcStamp || 'UTC'} · {viewerSessionTag}
+                        </span>
+                      ))}
                     </div>
-                    <div className="flex overflow-x-auto p-4 leading-relaxed">
-                      <div className="pr-4 select-none text-right text-[var(--color-text-tertiary)] border-r border-[var(--color-border)] min-w-[2.2rem]">
-                        {(decryptedContent || '').split('\n').map((_, i) => (
-                          <div key={i}>{i + 1}</div>
-                        ))}
+                  )}
+
+                  {isCodeMode ? (
+                    <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] overflow-hidden font-mono text-xs">
+                      <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-background-subtle)] text-[11px] text-[var(--color-text-secondary)]">
+                        <span className="flex items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
+                          <Code2 className="w-3.5 h-3.5" />
+                          {lang === 'uk' ? 'КОД / ТЕКСТ' : 'RAW / CODE'}
+                        </span>
+                        <span>{decryptedContent ? decryptedContent.split('\n').length : 0} lines</span>
                       </div>
-                      <pre className="pl-4 font-mono text-[var(--color-text-primary)] text-xs whitespace-pre select-text overflow-x-auto flex-1 font-normal">
+                      <div className="flex overflow-x-auto p-4 leading-relaxed">
+                        <div className="pr-4 select-none text-right text-[var(--color-text-tertiary)] border-r border-[var(--color-border)] min-w-[2.2rem]">
+                          {(decryptedContent || '').split('\n').map((_, i) => (
+                            <div key={i}>{i + 1}</div>
+                          ))}
+                        </div>
+                        <pre
+                          translate="no"
+                          className={`pl-4 font-mono text-[var(--color-text-primary)] text-xs whitespace-pre overflow-x-auto flex-1 font-normal ${
+                            noCopyEnforced ? 'select-none' : 'select-text'
+                          }`}
+                        >
+                          {decryptedContent || t.view.noTextContent}
+                        </pre>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] p-5">
+                      <pre
+                        translate="no"
+                        className={`font-mono text-sm text-[var(--color-text-primary)] whitespace-pre-wrap break-words leading-relaxed font-normal ${
+                          noCopyEnforced ? 'select-none' : 'select-text'
+                        }`}
+                      >
                         {decryptedContent || t.view.noTextContent}
                       </pre>
                     </div>
-                  </div>
-                ) : (
-                  <div className="rounded-[12px] border border-[var(--color-border-emphasized)] bg-[var(--color-background-code)] p-5">
-                    <pre className="font-mono text-sm text-[var(--color-text-primary)] whitespace-pre-wrap break-words leading-relaxed select-text font-normal">
-                      {decryptedContent || t.view.noTextContent}
-                    </pre>
-                  </div>
-                )}
-              </div>
-
-              {isScreenBlurred && (
-                <div
-                  onClick={() => setIsScreenBlurred(false)}
-                  className="absolute inset-0 flex items-center justify-center rounded-[12px] bg-[var(--color-background-surface)]/75 backdrop-blur-[2px] cursor-pointer"
-                >
-                  <div className="astryx-btn-secondary h-10 px-4 text-xs shadow-md">
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>
-                      {lang === 'uk'
-                        ? 'Екран автоматично приховано — натисніть, щоб показати'
-                        : 'Screen auto-masked on focus loss — click to reveal'}
-                    </span>
-                  </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1319,7 +1702,7 @@ export default function ViewNotePage() {
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>{cipherProtocol}</span>
                 </span>
-                {contentSeal && (
+                {contentSeal && !isDecoyActive && (
                   <>
                     <span>·</span>
                     <span title="Local SHA-256 plaintext integrity seal">
@@ -1327,9 +1710,13 @@ export default function ViewNotePage() {
                     </span>
                   </>
                 )}
+                <span>·</span>
+                <span title="Zero-DOM-Footprint idle lock">IDLE 30s</span>
               </div>
               <span className="hidden sm:inline">
-                {lang === 'uk' ? 'Shift+Esc — миттєве стирання (<10мс)' : 'Shift+Esc — instant panic wipe (<10ms)'}
+                {lang === 'uk'
+                  ? 'Shift+Esc — миттєве стирання · Ctrl+Shift+D — прикриття'
+                  : 'Shift+Esc — panic wipe · Ctrl+Shift+D — decoy swap'}
               </span>
             </div>
           </div>
@@ -1411,11 +1798,8 @@ export default function ViewNotePage() {
                 </div>
               )}
 
-              {previewObjectUrl && (
-                <div
-                  className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-surface)] p-3 space-y-2 no-print-secret"
-                  style={{ filter: isScreenBlurred ? 'blur(12px)' : 'none' }}
-                >
+              {previewObjectUrl && !isSecretHiddenFromDom && (
+                <div className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-surface)] p-3 space-y-2 no-print-secret">
                   <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">
                     <span>
                       {lang === 'uk'
@@ -1441,11 +1825,8 @@ export default function ViewNotePage() {
                 </div>
               )}
 
-              {previewTextContent !== null && (
-                <div
-                  className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-code)] p-3.5 space-y-2 no-print-secret"
-                  style={{ filter: isScreenBlurred ? 'blur(10px)' : 'none' }}
-                >
+              {previewTextContent !== null && !isSecretHiddenFromDom && (
+                <div className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-background-code)] p-3.5 space-y-2 no-print-secret">
                   <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">
                     <span>
                       {lang === 'uk'
@@ -1477,7 +1858,7 @@ export default function ViewNotePage() {
             <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={triggerInstantPanicWipe}
+                onClick={() => triggerInstantPanicWipe()}
                 title={
                   lang === 'uk'
                     ? 'Миттєво стерти текст із оперативної пам’яті, очистити буфер обміну та закрити сторінку без анімації (<10 мс)'

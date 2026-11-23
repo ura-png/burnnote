@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { ShieldCheck, KeyRound, Lock, Mail, Smartphone, ArrowRight, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
@@ -14,6 +14,31 @@ export default function AdminAuthGatePage() {
   const [totpCode, setTotpCode] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Auto-hide revealed secret key after 10s
+  useEffect(() => {
+    if (!showSecret) return;
+    const t = setTimeout(() => setShowSecret(false), 10_000);
+    return () => clearTimeout(t);
+  }, [showSecret]);
+
+  // Wipe sensitive admin credentials from RAM on tab hide or unmount
+  useEffect(() => {
+    const wipeSensitive = () => {
+      setPassword('');
+      setMasterKey('');
+      setTotpCode('');
+      setShowSecret(false);
+    };
+    const onVis = () => {
+      if (document.hidden) wipeSensitive();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      wipeSensitive();
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,6 +68,10 @@ export default function AdminAuthGatePage() {
         return;
       }
 
+      setPassword('');
+      setMasterKey('');
+      setTotpCode('');
+      setShowSecret(false);
       router.push('/security');
       router.refresh();
     } catch {
@@ -137,6 +166,11 @@ export default function AdminAuthGatePage() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-1p-ignore="true"
+                    data-lpignore="true"
+                    data-bwignore="true"
                     placeholder="••••••••••••"
                     className="astryx-input w-full pl-3.5 pr-10 py-2.5 text-sm"
                   />
@@ -166,6 +200,11 @@ export default function AdminAuthGatePage() {
                 required
                 value={masterKey}
                 onChange={(e) => setMasterKey(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                data-bwignore="true"
                 placeholder="Введіть ключ доступу..."
                 className="astryx-input w-full pl-3.5 pr-10 py-2.5 text-sm font-mono"
               />
@@ -198,6 +237,10 @@ export default function AdminAuthGatePage() {
               maxLength={6}
               value={totpCode}
               onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+              autoComplete="one-time-code"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
               placeholder="000000"
               className="astryx-input w-full px-3.5 py-2.5 text-sm font-mono tracking-[0.35em]"
             />

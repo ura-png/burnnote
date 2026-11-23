@@ -18,9 +18,15 @@ import {
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useModals, TERMS_STORAGE_KEY } from '@/context/ModalContext';
-import { encryptNote, generateMasterKey } from '@/lib/security-and-crypto';
+import {
+  encryptNote,
+  generateMasterKey,
+  detectSensitiveSecrets,
+  detectInvisibleTrojanChars,
+  stripInvisibleTrojanChars,
+} from '@/lib/security-and-crypto';
 import { fetchAndSolvePowChallenge } from '@/lib/pow-client';
-import { acceptTermsAction, createBurnNoteAction } from '@/app/actions';
+import { acceptTermsAction, createBurnNoteAction, revokeOwnNoteAction } from '@/app/actions';
 
 function RequestSecretContent() {
   const { lang } = useLanguage();
@@ -168,8 +174,40 @@ function RequestSecretContent() {
   const [isEncrypting, setIsEncrypting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generatedReplyUrl, setGeneratedReplyUrl] = useState<string | null>(null);
+  const [replyNoteId, setReplyNoteId] = useState<string | null>(null);
+  const [replyBurnToken, setReplyBurnToken] = useState<string | null>(null);
+  const [replyRevoked, setReplyRevoked] = useState(false);
+  const [isRevokingReply, setIsRevokingReply] = useState(false);
+  const [isReplyMasked, setIsReplyMasked] = useState(false);
   const [copiedReply, setCopiedReply] = useState(false);
   const clipboardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const detectedReplySecrets = React.useMemo(() => detectSensitiveSecrets(secretText), [secretText]);
+  const trojanReplyChars = React.useMemo(() => detectInvisibleTrojanChars(secretText), [secretText]);
+
+  // Auto-mask generated reply link on focus loss / PrintScreen
+  useEffect(() => {
+    if (!generatedReplyUrl) return;
+    const hideLink = () => setIsReplyMasked(true);
+    const onVis = () => {
+      if (document.hidden) setIsReplyMasked(true);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const lower = (e.key || '').toLowerCase();
+      if (e.key === 'PrintScreen' || ((e.ctrlKey || e.metaKey) && (lower === 'p' || lower === 's'))) {
+        if ((e.ctrlKey || e.metaKey) && (lower === 'p' || lower === 's')) e.preventDefault();
+        setIsReplyMasked(true);
+      }
+    };
+    window.addEventListener('blur', hideLink);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('blur', hideLink);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [generatedReplyUrl]);
 
   // Wipe secret draft, reply #key link, and copied clipboard on unmount
   useEffect(() => {
@@ -270,6 +308,10 @@ function RequestSecretContent() {
 
       const replyUrl = `${origin}/n/${res.noteId}#key=${encodeURIComponent(masterKey)}`;
       setGeneratedReplyUrl(replyUrl);
+      setReplyNoteId(res.noteId);
+      setReplyBurnToken((res as any).burnToken || null);
+      setReplyRevoked(false);
+      setIsReplyMasked(false);
       setSecretText('');
     } catch (err: any) {
       setError(err?.message || r.encryptErr);
@@ -355,9 +397,52 @@ function RequestSecretContent() {
                 value={secretText}
                 onChange={(e) => setSecretText(e.target.value)}
                 placeholder={r.secretPlaceholder}
+                spellCheck={false}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                translate="no"
+                data-gramm="false"
+                data-gramm_editor="false"
+                data-enable-grammarly="false"
+                data-1p-ignore="true"
+                data-lpignore="true"
+                data-bwignore="true"
                 className="astryx-input w-full p-4 text-sm font-mono resize-y"
                 required
               />
+
+              {detectedReplySecrets.length > 0 && (
+                <div className="p-2.5 rounded-[10px] astryx-badge-warning text-[11px] flex items-center gap-2">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {lang === 'uk' ? 'Локально виявлено: ' : 'Detected locally: '}
+                    <strong>
+                      {detectedReplySecrets
+                        .slice(0, 2)
+                        .map((s) => (lang === 'uk' ? s.labelUk : s.labelEn))
+                        .join(' · ')}
+                    </strong>
+                  </span>
+                </div>
+              )}
+
+              {trojanReplyChars.hasThreat && (
+                <div className="p-2.5 rounded-[10px] astryx-badge-danger text-[11px] flex items-center justify-between gap-2">
+                  <span>
+                    {lang === 'uk'
+                      ? `Виявлено приховані керуючі Unicode-символи (BiDi: ${trojanReplyChars.bidiCount}, ZW: ${trojanReplyChars.zeroWidthCount}).`
+                      : `Hidden Unicode control chars detected (BiDi: ${trojanReplyChars.bidiCount}, ZW: ${trojanReplyChars.zeroWidthCount}).`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSecretText((prev) => stripInvisibleTrojanChars(prev))}
+                    className="astryx-btn-secondary h-7 px-2 text-[10px] shrink-0"
+                  >
+                    {lang === 'uk' ? 'Очистити' : 'Strip'}
+                  </button>
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -384,31 +469,72 @@ function RequestSecretContent() {
                 <p className="opacity-90">{r.replyDoneDesc}</p>
               </div>
 
-              <div className="astryx-panel p-3.5 font-mono text-xs break-all select-all text-[var(--color-text-primary)]">
-                {generatedReplyUrl}
-              </div>
-
-              <button
-                type="button"
-                onClick={handleCopyReply}
-                className={`w-full h-11 px-5 text-sm ${
-                  copiedReply
-                    ? 'rounded-full bg-[var(--color-success)] text-white font-semibold inline-flex items-center justify-center gap-2'
-                    : 'astryx-btn-primary'
+              <div
+                onClick={() => isReplyMasked && setIsReplyMasked(false)}
+                className={`astryx-panel p-3.5 font-mono text-xs break-all text-[var(--color-text-primary)] no-print-secret ${
+                  isReplyMasked ? 'cursor-pointer select-none' : 'select-all'
                 }`}
               >
-                {copiedReply ? (
-                  <>
-                    <Check className="w-4 h-4" />
-                    <span>{r.linkCopied}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" />
-                    <span>{r.copyReply}</span>
-                  </>
-                )}
-              </button>
+                {replyRevoked
+                  ? lang === 'uk'
+                    ? 'Посилання відкликано та остаточно знищено.'
+                    : 'Link revoked and permanently destroyed.'
+                  : isReplyMasked
+                  ? lang === 'uk'
+                    ? '•••••••••••••••••••••••••••••• (натисніть, щоб показати)'
+                    : '•••••••••••••••••••••••••••••• (click to reveal)'
+                  : generatedReplyUrl}
+              </div>
+
+              {!replyRevoked && (
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyReply}
+                    className={`flex-1 h-11 px-5 text-sm ${
+                      copiedReply
+                        ? 'rounded-full bg-[var(--color-success)] text-white font-semibold inline-flex items-center justify-center gap-2'
+                        : 'astryx-btn-primary'
+                    }`}
+                  >
+                    {copiedReply ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>{r.linkCopied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" />
+                        <span>{r.copyReply}</span>
+                      </>
+                    )}
+                  </button>
+
+                  {replyNoteId && replyBurnToken && (
+                    <button
+                      type="button"
+                      disabled={isRevokingReply}
+                      onClick={async () => {
+                        setIsRevokingReply(true);
+                        try {
+                          const revokeRes = await revokeOwnNoteAction(replyNoteId, replyBurnToken);
+                          if (revokeRes.success) {
+                            setReplyRevoked(true);
+                            setGeneratedReplyUrl('');
+                            navigator.clipboard?.writeText('').catch(() => {});
+                          }
+                        } finally {
+                          setIsRevokingReply(false);
+                        }
+                      }}
+                      className="astryx-btn-secondary h-11 px-4 text-xs text-[var(--color-error-text)] border-[var(--color-error-border)] disabled:opacity-50"
+                    >
+                      <Flame className="w-3.5 h-3.5" />
+                      <span>{lang === 'uk' ? 'Спалити до прочитання' : 'Revoke & burn'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </motion.div>

@@ -24,14 +24,21 @@ export async function GET(req: NextRequest) {
   const appBase = getCanonicalAppOrigin(req);
   const ip = extractClientIpFromHeaders(req.headers);
 
+  const makeNoStoreRedirect = (path: string) => {
+    const res = NextResponse.redirect(new URL(path, appBase));
+    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.headers.set('Pragma', 'no-cache');
+    return res;
+  };
+
   if (await isIpBlockedDistributed(ip)) {
-    return NextResponse.redirect(new URL('/auth/login?error=access_restricted', appBase));
+    return makeNoStoreRedirect('/auth/login?error=access_restricted');
   }
 
   const allowed = await checkDistributedRateLimit('auth:callback', ip, 15, 60);
   if (!allowed) {
     await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
-    return NextResponse.redirect(new URL('/auth/login?error=rate_limited', appBase));
+    return makeNoStoreRedirect('/auth/login?error=rate_limited');
   }
 
   const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
@@ -46,7 +53,7 @@ export async function GET(req: NextRequest) {
     !supabaseUrl ||
     !supabaseAnonKey
   ) {
-    return NextResponse.redirect(new URL('/auth/login?error=invalid_callback', appBase));
+    return makeNoStoreRedirect('/auth/login?error=invalid_callback');
   }
 
   const redirectTarget = new URL(nextPath, appBase);
@@ -77,7 +84,7 @@ export async function GET(req: NextRequest) {
     if (!failAllowed) {
       await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     }
-    return NextResponse.redirect(new URL('/auth/login?error=auth_callback_failed', appBase));
+    return makeNoStoreRedirect('/auth/login?error=auth_callback_failed');
   }
 
   // Ensure profile row exists in `public.profiles` & record zero-PII OAuth login audit event

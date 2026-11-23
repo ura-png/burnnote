@@ -863,3 +863,70 @@
      - Додано лаконічну криптографічну стрічку верифікації під секретом: активний протокол (`v4 AES-256-GCM + AAD`), SHA-256 `SEAL XXXX-XXXX` та підказка `Shift+Esc — миттєве стирання (<10мс)`.
   5. **Per-Session ліміти на адміністративні мутації (`app/actions.ts`):** `checkAdminMutationRateLimit` захищає всі привілейовані дії адмін-панелі (`set_plan`, `block_ip`, `unblock_ip`, `grant_email`) від автоматизованого зловживання, а `CSP_VIOLATION` додано до телеметрії загроз SOC.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-23 18:38] — Task: Stage 6 Phase 21 — Deep Adversarial Bug Sweep & 20 Human-First Zero-Knowledge Security Defenses
+
+- **Змінені файли:** `middleware.ts`, `lib/crypto-server.ts`, `app/actions.ts`, `lib/security-and-crypto.ts`, `components/CreateNoteForm.tsx`, `app/n/[id]/page.tsx`, `components/CreatedNoteModal.tsx`, `app/created/page.tsx`, `app/request/page.tsx`, `docs/PROJECT_STATE.md`
+- **Виправлені баги та обходи:**
+  1. **Закрито DevTools CSS-Unblur обхід (`app/n/[id]/page.tsx`):** раніше при згортанні вкладки / втраті фокусу текст та прев’ю файлів лише розмивалися через `filter: blur(9px)`, залишаючи відкритий текст у DOM. Тепер секрет та прев’ю **фізично вивантажуються з DOM** (Zero-DOM-Footprint) — видалення CSS у DevTools Elements не показує жодного символу.
+  2. **Виправлено розрив `consumeTicket` на IPv6 `/64` (`app/actions.ts`):** усі виклики `signNoteConsumeTicket` / `verifyNoteConsumeTicket` переведено на нормалізований `getRateLimitIpKey(ip)`.
+  3. **Fail-Closed перевірка IP на файлових токенах (`lib/crypto-server.ts`):** `verifyFileUploadProof` та `verifyFileAccessToken` тепер строго вимагають наявність `parsed.ipHash` при передачі `clientIp`.
+  4. **Повна heap-зероізація (`lib/security-and-crypto.ts`):** додано `zeroizeBytes` у `decryptNote` (`v3`/`v2`/`v1`), `decryptFileFromArrayBuffer`, `computeNoteFingerprint` та `normalizeSplitDecryptionKey`; видалено невикористаний імпорт `decryptFile`.
+  5. **Закрито витік у хмарні розширення (Spellcheck / Grammarly / Google Translate / 1Password) та очищення таймерів (`CreateNoteForm.tsx`, `app/n/[id]/page.tsx`, `app/request/page.tsx`):** додано `spellCheck={false}`, `autoComplete="off"`, `translate="no"`, `data-gramm="false"`, `data-1p-ignore`, `data-lpignore`, `data-bwignore`, очищення `generatedPassTimerRef` при unmount і `no-print-secret` на `/request`.
+  6. **Додано `checkAdminMutationRateLimit` на всі 6 решти адмін-екшенів (`app/actions.ts`):** `adminUnblockAllIpsAction`, `adminRunSecuritySelfTestAction`, `adminClearSecurityLogsAction`, `adminSetDefenseShieldModeAction`, `adminApproveInvoiceAction`, `adminCleanupExpiredAction` + обмежений `pushInMemoryLog` у `createSecurityPingAction`.
+  7. **Закрито `HEAD` XS-Leaks і URL-encoded / `//` обхід honeypot (`middleware.ts`):** нормалізація шляхів та декодування для `HONEYPOT_PATH_REGEX`, перевірка заголовка `Forwarded` на control-chars, блокування `Sec-Fetch-Site: cross-site` також для `HEAD`.
+- **Додано 20 нових захисних механізмів («мислення як людина»):**
+  1. **Zero-DOM-Footprint Privacy Shield** (`app/n/[id]/page.tsx`) — повне вивантаження секрету й прев’ю файлів із DOM при маскуванні.
+  2. **Hold-to-Peek Spotlight Mode** (`app/n/[id]/page.tsx`) — перегляд лише поки утримується кнопка або `Space` (відпустив → миттєве видалення з DOM).
+  3. **Динамічний Forensic Camera-Leak Watermark** (`app/n/[id]/page.tsx`) — ледь помітний діагональний водяний знак (`BURNNOTE · SEAL · UTC · SESSION`) проти фотографування екрана на телефон.
+  4. **E2EE Sender-Enforced No-Copy / Read-Only Mode** (`CreateNoteForm.tsx`, `app/n/[id]/page.tsx`) — шифрується всередині v4 AAD, блокує кнопку Копіювати, `Ctrl/Cmd+C/X/A`, `copy`/`cut` та виділення тексту.
+  5. **E2EE Sender-Enforced Hold-to-Peek Policy** (`CreateNoteForm.tsx`, `app/n/[id]/page.tsx`) — примусовий режим утримання для особливо чутливих секретів.
+  6. **Duress / Decoy Mode (`Ctrl+Shift+D`)** (`CreateNoteForm.tsx`, `app/n/[id]/page.tsx`) — миттєва підміна секрету на нешкідливий текст-прикриття з тихим стиранням реальних даних із RAM і буфера.
+  7. **Browser `bfcache` Auto-Wipe Shield** (`app/n/[id]/page.tsx`, `app/created/page.tsx`) — блокує воскресіння нотатки чи `#key=...` кнопкою «Назад» (`pageshow` + `e.persisted`).
+  8. **Cross-Tab `BroadcastChannel` Panic-Wipe & Duplicate-Tab Guard** (`app/n/[id]/page.tsx`) — виявляє відкриття тієї самої нотатки в другій вкладці та синхронізує `Shift+Esc` Panic Wipe по всіх вкладках.
+  9. **Розширений `MutationObserver` (childList + attributes) + Anti-DevTools/ContextMenu Shield** (`app/n/[id]/page.tsx`) — блокує правий клік, `F12`, `Ctrl+Shift+I/J/C`, `Ctrl+U` і вивантажує секрет із DOM.
+  10. **Inactivity Dead-Man's Auto-Mask (30с)** (`app/n/[id]/page.tsx`) — автоматично приховує секрет, якщо користувач відійшов від комп’ютера.
+  11. **X11 Selection & Clipboard Poison-Clear** (`app/n/[id]/page.tsx`, `CreatedNoteModal.tsx`) — очищує `window.getSelection().removeAllRanges()` разом із буфером обміну.
+  12. **Авто-маскування `#key=...` на `/created` при втраті фокусу / PrintScreen / Ctrl+P/S** (`CreatedNoteModal.tsx`).
+  13. **BiDi Trojan-Source (CVE-2021-42574) & Zero-Width Unicode Detector + 1-Click Sanitizer** (`lib/security-and-crypto.ts`, `CreateNoteForm.tsx`, `app/n/[id]/page.tsx`, `app/request/page.tsx`).
+  14. **Розширений локальний сканер секретів (20+ типів)** (`lib/security-and-crypto.ts`): Google Cloud/Firebase (`AIza...`), SendGrid, npm/PyPI, Twilio, **IBAN із ISO 7064 MOD-97-10**, евристика **BIP-39 12/24-слівних Seed-фраз**.
+  15. **Поглиблений сканер файлів: MOTW-bypass розширення, потрійні розширення, OLE2-маскування, PDF `/SubmitForm` / `/XFA`** (`lib/security-and-crypto.ts`).
+  16. **Посилений `assertNativeCryptoSurfaceSync`** (`lib/security-and-crypto.ts`): перевірка нативності самого `Function.prototype.toString`, тегу `[object Crypto]` та `subtle.deriveKey`.
+  17. **Локальний інспектор ризиків середовища (`inspectViewerEnvironmentRisk`)** (`lib/security-and-crypto.ts`, `app/n/[id]/page.tsx`): попереджає про `navigator.webdriver` (автоматизацію) або відкриті DevTools до розшифрування.
+  18. **20+ нових human-recon honeypot-пасток у WAF (`middleware.ts`):** `/package.json`, `/next.config.mjs`, `/vercel.json`, `/supabase/config.toml`, `/firebase.json`, `/metrics`, `/_debug`, `/console`, `/api/debug`, `/api/users`, `/api/keys`, `/api/export` тощо.
+  19. **Серверне вирівнювання часу (`applyAuthTimingFloor`)** на невдалих `revokeOwnNoteAction` і перевірках пароля `consumeNoteAction` (`app/actions.ts`).
+  20. **Посилена сторінка зворотного запиту `/request` (`app/request/page.tsx`):** локальний сканер секретів + BiDi-детектор, авто-маскування відповідного посилання та кнопка **«Спалити до прочитання»** (`revokeOwnNoteAction`).
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 32/32 routes, 0 errors)
+
+---
+
+## [2026-11-23 18:43] — Task: Stage 6 Phase 22 — Auth Timing-Oracle Elimination, Homoglyph/Redirect/Password Hardening, Fail-Closed Crypto Webhook & Admin Gate RAM Wipe
+
+- **Змінені файли:** `lib/auth-server.ts`, `app/api/auth/signup/route.ts`, `app/api/auth/login/route.ts`, `app/api/auth/reset-password/route.ts`, `app/api/auth/resend-verification/route.ts`, `app/auth/callback/route.ts`, `app/api/auth/logout/route.ts`, `app/api/billing/webhook/nowpayments/route.ts`, `app/security/gate/page.tsx`, `docs/PROJECT_STATE.md`
+- **Знайдені та повністю закриті вразливості / баги:**
+  1. **Усунено timing side-channel оракул виявлення адмінських email (`signup`, `reset-password`, `resend-verification`, `login`):** додано `applyAuthTimingFloor` на всіх гілках придушення `ADMIN_EMAILS` та непідтвердженої пошти, щоб вимірюванням затримки (2мс vs 250мс) неможливо було перелічити адреси адміністраторів чи статус акаунта.
+  2. **Захист від IDN/Homoglyph email-спуфінгу, zero-width обходів, redirect-loop/logout-CSRF та слабких паролів (`lib/auth-server.ts`):**
+     - `canonicalizeEmail` тепер вирізає zero-width символи (`\u200B-\u200D\uFEFF`), а `validateRealEmailForSignup` відхиляє non-ASCII гомогліфи.
+     - `sanitizeNextRedirectPath` тепер також блокує `/api/*` та `/auth/*` (закриває цикли редиректів і logout-CSRF через `?next=/api/auth/logout`).
+     - `validatePasswordStrengthForSignup` розширено до 60+ злитих паролів і вимоги мінімум 2 класів символів (для паролів <14 символів).
+  3. **Fail-Closed перевірка `actually_paid` + транзакційний rollback при збої активації підписки (`app/api/billing/webhook/nowpayments/route.ts`):** при будь-якому `pay_amount > 0` тепер обов’язково вимагається `actually_paid >= pay_amount * 0.98` (навіть якщо `actually_paid` пропущено); при помилці запису в `subscriptions` статус інвойсу відкочується у `'confirming'`, щоб повторний IPN зміг активувати оплачену підписку.
+  4. **Посилення OAuth callback, виходу та адмін-воріт (`app/auth/callback/route.ts`, `app/api/auth/logout/route.ts`, `app/security/gate/page.tsx`):**
+     - Додано `Cache-Control: no-store` на ВСІ error-редиректи `/auth/callback`.
+     - Додано `Clear-Site-Data: "cache"` при виході з акаунта/адмінки.
+     - У `/security/gate` додано миттєве стирання `masterKey`/`password`/`totpCode` з RAM при успішному вході, згортанні вкладки (`visibilitychange`) або unmount, авто-приховування відкритого ключа через 10с та атрибути проти автозаповнення/менеджерів паролів.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 32/32 routes, 0 errors)
+
+---
+
+## [2026-11-23 18:47] — Task: Stage 6 Phase 23 — Browser-Menu `beforeprint` DOM Unmount, `window.name` Scrub, Register Strength/RAM Wipe, Billing Expiry Cap & `security.txt` Sync
+
+- **Змінені файли:** `app/n/[id]/page.tsx`, `components/CreatedNoteModal.tsx`, `app/created/page.tsx`, `app/auth/register/page.tsx`, `lib/billing-server.ts`, `app/layout.tsx`, `app/.well-known/security.txt/route.ts`, `docs/PROJECT_STATE.md`
+- **Що знайдено та впроваджено:**
+  1. **Обхід блокування `Ctrl+P` через меню браузера («Файл → Друк») закрито (`beforeprint`):** `app/n/[id]/page.tsx` та `CreatedNoteModal.tsx` підписані на нативну подію `window.beforeprint` — ще ДО відкриття діалогу друку/збереження в PDF секрет та `#key=...` миттєво вивантажуються з DOM.
+  2. **Очищення `window.name` на `/n/[id]` та `/created`:** обнуляє `window.name = ''` при mount/unmount, закриваючи крос-доменний канал персистентності `window.name`.
+  3. **Посилення `/auth/register` (`app/auth/register/page.tsx`):** додано живий локальний індикатор ентропії пароля (`evaluatePasswordStrength`) та миттєве стирання `password`/`confirmPassword` із RAM після сабміту й при unmount.
+  4. **Захист від переповнення терміну підписки (`lib/billing-server.ts`):** `computeUpgradedSubscriptionState` обмежує максимальне стекування підписки стелею 5 років (`MAX_STACKED_MS`).
+  5. **Синхронізація `/.well-known/security.txt` та `referrerPolicy="no-referrer"` на Google Fonts (`app/layout.tsx`):** оновлено контакт безпеки на офіційний `mailto:burnnote7@gmail.com`.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 32/32 routes, 0 errors)

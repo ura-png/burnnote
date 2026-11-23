@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import OAuthButtons from '@/components/OAuthButtons';
+import { evaluatePasswordStrength } from '@/lib/security-and-crypto';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -21,6 +22,21 @@ export default function RegisterPage() {
   const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const passwordStrength = useMemo(
+    () => (password ? evaluatePasswordStrength(password) : null),
+    [password]
+  );
+
+  // Wipe plaintext passwords from React state RAM on unmount
+  useEffect(() => {
+    return () => {
+      setPassword('');
+      setConfirmPassword('');
+      setShowPassword(false);
+      setShowConfirmPassword(false);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,8 +65,14 @@ export default function RegisterPage() {
       return;
     }
 
+    const submittedEmail = email.trim();
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+
     if (res.needsEmailVerification) {
-      router.push(`/auth/verify-email?email=${encodeURIComponent(email.trim())}`);
+      router.push(`/auth/verify-email?email=${encodeURIComponent(submittedEmail)}`);
     } else {
       router.push('/pricing');
       router.refresh();
@@ -140,6 +162,48 @@ export default function RegisterPage() {
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+            {passwordStrength && (
+              <div className="pt-1 space-y-1">
+                <div className="grid grid-cols-4 gap-1 h-1">
+                  {[1, 2, 3, 4].map((idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-full transition-colors"
+                      style={{
+                        backgroundColor:
+                          idx <= passwordStrength.score
+                            ? passwordStrength.level === 'weak'
+                              ? 'var(--color-error)'
+                              : passwordStrength.level === 'fair'
+                              ? 'var(--color-warning)'
+                              : 'var(--color-success)'
+                            : 'var(--color-background-muted)',
+                      }}
+                    />
+                  ))}
+                </div>
+                <p className="text-[10px] font-mono text-[var(--color-text-tertiary)] flex items-center justify-between">
+                  <span>
+                    {passwordStrength.level === 'weak'
+                      ? lang === 'uk'
+                        ? 'Слабкий пароль'
+                        : 'Weak password'
+                      : passwordStrength.level === 'fair'
+                      ? lang === 'uk'
+                        ? 'Середня надійність'
+                        : 'Fair strength'
+                      : passwordStrength.level === 'strong'
+                      ? lang === 'uk'
+                        ? 'Надійний пароль'
+                        : 'Strong password'
+                      : lang === 'uk'
+                      ? 'Максимальна криптостійкість'
+                      : 'Excellent entropy'}
+                  </span>
+                  <span>~{passwordStrength.entropyBits} bits</span>
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">

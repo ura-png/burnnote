@@ -17,6 +17,9 @@ export default function CreatedPage() {
 
   useEffect(() => {
     try {
+      window.name = '';
+    } catch {}
+    try {
       const raw = sessionStorage.getItem(CREATED_NOTE_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as CreatedNotePayload;
@@ -38,12 +41,20 @@ export default function CreatedPage() {
         handleClearStorage();
       }
     };
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        handleClearStorage();
+        setPayload(null);
+      }
+    };
     window.addEventListener('beforeunload', handleClearStorage);
     window.addEventListener('pagehide', handleClearStorage);
+    window.addEventListener('pageshow', handlePageShow);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('beforeunload', handleClearStorage);
       window.removeEventListener('pagehide', handleClearStorage);
+      window.removeEventListener('pageshow', handlePageShow);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       // Immediately wipe encryptionKey & burnToken from sessionStorage on SPA route unmount
       handleClearStorage();

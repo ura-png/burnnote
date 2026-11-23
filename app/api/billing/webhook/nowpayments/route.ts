@@ -254,24 +254,22 @@ export async function POST(req: NextRequest) {
       { status: 400, headers: noStoreHeaders }
     );
   }
-  // Verify actual on-chain crypto paid covers >= 98% of required pay_amount (blocks partial-payment abuse)
-  if (
-    payload.actually_paid !== undefined &&
-    payload.actually_paid !== null &&
-    payload.pay_amount !== undefined &&
-    payload.pay_amount !== null
-  ) {
-    const actuallyPaid = Number(payload.actually_paid);
+  // Fail-closed on-chain crypto paid verification: whenever pay_amount > 0, actually_paid MUST cover >= 98%
+  if (payload.pay_amount !== undefined && payload.pay_amount !== null) {
     const payAmount = Number(payload.pay_amount);
-    if (
-      Number.isFinite(payAmount) &&
-      payAmount > 0 &&
-      (!Number.isFinite(actuallyPaid) || actuallyPaid < payAmount * 0.98)
-    ) {
-      return NextResponse.json(
-        { success: false, error: 'Underpaid cryptocurrency transaction rejected.' },
-        { status: 400, headers: noStoreHeaders }
-      );
+    if (Number.isFinite(payAmount) && payAmount > 0) {
+      const actuallyPaid = Number(payload.actually_paid);
+      if (
+        payload.actually_paid === undefined ||
+        payload.actually_paid === null ||
+        !Number.isFinite(actuallyPaid) ||
+        actuallyPaid < payAmount * 0.98
+      ) {
+        return NextResponse.json(
+          { success: false, error: 'Missing or underpaid cryptocurrency transaction rejected.' },
+          { status: 400, headers: noStoreHeaders }
+        );
+      }
     }
   }
 
@@ -344,6 +342,13 @@ export async function POST(req: NextRequest) {
     );
 
   if (subErr) {
+    // Roll back invoice status to 'confirming' so NOWPayments automatic retry can complete activation
+    try {
+      await supabaseAdmin
+        .from('payment_invoices')
+        .update({ status: 'confirming', updated_at: new Date().toISOString() })
+        .eq('id', invoice.id);
+    } catch {}
     return NextResponse.json(
       { success: false, error: 'Failed to activate subscription.' },
       { status: 500, headers: noStoreHeaders }

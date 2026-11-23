@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
-import { checkAuthRateLimit, isConfiguredAdminEmail, NEUTRAL_SIGNUP_MESSAGE } from '@/lib/auth-server';
+import {
+  applyAuthTimingFloor,
+  checkAuthRateLimit,
+  isConfiguredAdminEmail,
+  NEUTRAL_SIGNUP_MESSAGE,
+} from '@/lib/auth-server';
 import { hasForbiddenPrototypeKeys } from '@/lib/validations';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
@@ -25,6 +30,7 @@ function getAppBaseUrl(req: NextRequest): string {
 }
 
 export async function POST(req: NextRequest) {
+  const startMs = Date.now();
   const noStoreHeaders: Record<string, string> = {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   };
@@ -120,6 +126,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (suppressForAdmin) {
+    await applyAuthTimingFloor(startMs, 260, 140);
     return NextResponse.json(
       { success: true, message: NEUTRAL_SIGNUP_MESSAGE },
       { status: 200, headers: noStoreHeaders }

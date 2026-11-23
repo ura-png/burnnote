@@ -297,6 +297,10 @@ export async function validateRealEmailForSignup(email: string): Promise<{
   valid: boolean;
   error?: string;
 }> {
+  // Reject non-ASCII homoglyphs, control chars, and invisible zero-width spoofing chars in email addresses
+  if (/[^\x20-\x7E]/.test(email) || /[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/.test(email)) {
+    return { valid: false, error: 'Електронна адреса містить недопустимі символи. Використовуйте латинські символи.' };
+  }
   const domain = extractEmailDomain(email);
   if (!domain) {
     return { valid: false, error: 'Введіть коректну електронну адресу.' };
@@ -340,7 +344,10 @@ const AUTH_LIMIT_CONFIG: Record<AuthRateLimitKind, { max: number; windowSeconds:
  * Defeats inbox-bombing and Gmail dot/plus alias bypasses on admin email protection.
  */
 export function canonicalizeEmail(email: string): string {
-  const clean = email.trim().toLowerCase();
+  const clean = email
+    .replace(/[\u200B-\u200D\uFEFF\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .toLowerCase();
   const atIdx = clean.lastIndexOf('@');
   if (atIdx <= 0) return clean;
   let local = clean.slice(0, atIdx);
@@ -428,22 +435,61 @@ const COMMON_BREACHED_PASSWORDS = new Set<string>([
   '12345678',
   '123456789',
   '1234567890',
+  '0987654321',
+  '87654321',
   'password',
   'password1',
+  'password12',
   'password123',
+  'password1234',
+  'qwerty12',
   'qwerty123',
+  'qwerty1234',
+  'qwertyui',
   'qwertyuiop',
+  'asdfghjk',
+  'asdfghjkl',
+  'zxcvbnm1',
   '11111111',
+  '22222222',
   '00000000',
   'admin123',
+  'admin1234',
+  'administrator',
   'letmein1',
+  'letmein123',
   'welcome1',
+  'welcome123',
   'iloveyou',
+  'iloveyou1',
   'abc12345',
+  'abcd1234',
   'zaq12wsx',
+  'qazwsxedc',
+  '1q2w3e4r',
+  '1q2w3e4r5t',
+  '1qaz2wsx',
   'passw0rd',
+  'p@ssw0rd',
+  'p@ssword',
+  'sunshine',
+  'princess',
+  'football',
+  'baseball',
+  'dragon12',
+  'monkey12',
+  'shadow12',
+  'master12',
+  'superman',
+  'trustno1',
+  'starwars',
+  'whatever',
   'burnnote',
+  'burnnote1',
   'burnnote123',
+  'burnnote2026',
+  'ukraine1',
+  'ukraine123',
 ]);
 
 export function validatePasswordStrengthForSignup(
@@ -467,6 +513,20 @@ export function validatePasswordStrengthForSignup(
       valid: false,
       error: 'Пароль занадто простий (однакові символи). Додайте різні літери, цифри або символи.',
     };
+  }
+  // Require at least 2 character classes for passwords shorter than 14 chars (long passphrases allowed)
+  if (trimmed.length < 14) {
+    let classes = 0;
+    if (/[a-z]/.test(trimmed)) classes++;
+    if (/[A-Z]/.test(trimmed)) classes++;
+    if (/[0-9]/.test(trimmed)) classes++;
+    if (/[^a-zA-Z0-9]/.test(trimmed)) classes++;
+    if (classes < 2) {
+      return {
+        valid: false,
+        error: 'Пароль має містити комбінацію з принаймні двох типів символів (літери, цифри або спецсимволи).',
+      };
+    }
   }
   // Reject password identical to email or email local-part
   if (email) {
@@ -496,11 +556,15 @@ export function sanitizeNextRedirectPath(rawNext: string | null | undefined): st
   }
   try {
     const parsed = new URL(trimmed, 'https://burnnote.invalid');
+    const lowerPathname = parsed.pathname.toLowerCase();
     if (
       parsed.origin !== 'https://burnnote.invalid' ||
       !parsed.pathname.startsWith('/') ||
       parsed.pathname.startsWith('//') ||
-      parsed.pathname.toLowerCase().startsWith('/auth/callback')
+      lowerPathname.startsWith('/auth/') ||
+      lowerPathname === '/auth' ||
+      lowerPathname.startsWith('/api/') ||
+      lowerPathname === '/api'
     ) {
       return '/';
     }

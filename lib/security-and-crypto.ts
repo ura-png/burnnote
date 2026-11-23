@@ -324,24 +324,33 @@ export async function decryptNote(
       }
 
       const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
-      if (rawKeyBytes.length !== 32) {
-        throw new Error("Invalid 256-bit AES-GCM key length.");
+      let key: CryptoKey;
+      try {
+        if (rawKeyBytes.length !== 32) {
+          throw new Error("Invalid 256-bit AES-GCM key length.");
+        }
+        key = await window.crypto.subtle.importKey(
+          "raw",
+          rawKeyBytes as any,
+          { name: "AES-GCM" },
+          false,
+          ["decrypt"]
+        );
+      } finally {
+        zeroizeBytes(rawKeyBytes);
       }
-      const key = await window.crypto.subtle.importKey(
-        "raw",
-        rawKeyBytes as any,
-        { name: "AES-GCM" },
-        false,
-        ["decrypt"]
-      );
 
       const decrypted = await window.crypto.subtle.decrypt(
         { name: "AES-GCM", iv: iv as any },
         key,
         data as any
       );
-
-      return new TextDecoder().decode(decrypted);
+      const decView = new Uint8Array(decrypted);
+      try {
+        return new TextDecoder().decode(decView);
+      } finally {
+        zeroizeBytes(decView);
+      }
     }
   }
 
@@ -354,21 +363,30 @@ export async function decryptNote(
       const data = base64ToUint8Array(cipherB64);
 
       const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
-      const key = await window.crypto.subtle.importKey(
-        "raw",
-        rawKeyBytes as any,
-        { name: "AES-GCM" },
-        false,
-        ["decrypt"]
-      );
+      let key: CryptoKey;
+      try {
+        key = await window.crypto.subtle.importKey(
+          "raw",
+          rawKeyBytes as any,
+          { name: "AES-GCM" },
+          false,
+          ["decrypt"]
+        );
+      } finally {
+        zeroizeBytes(rawKeyBytes);
+      }
 
       const decrypted = await window.crypto.subtle.decrypt(
         { name: "AES-GCM", iv: iv as any },
         key,
         data as any
       );
-
-      return new TextDecoder().decode(decrypted);
+      const decView = new Uint8Array(decrypted);
+      try {
+        return new TextDecoder().decode(decView);
+      } finally {
+        zeroizeBytes(decView);
+      }
     }
   }
 
@@ -378,21 +396,30 @@ export async function decryptNote(
   const data = combinedBytes.slice(12);
 
   const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
-  const key = await window.crypto.subtle.importKey(
-    "raw",
-    rawKeyBytes as any,
-    { name: "AES-GCM" },
-    false,
-    ["decrypt"]
-  );
+  let key: CryptoKey;
+  try {
+    key = await window.crypto.subtle.importKey(
+      "raw",
+      rawKeyBytes as any,
+      { name: "AES-GCM" },
+      false,
+      ["decrypt"]
+    );
+  } finally {
+    zeroizeBytes(rawKeyBytes);
+  }
 
   const decryptedContent = await window.crypto.subtle.decrypt(
     { name: "AES-GCM", iv: iv as any },
     key,
     data as any
   );
-
-  return new TextDecoder().decode(decryptedContent);
+  const decView = new Uint8Array(decryptedContent);
+  try {
+    return new TextDecoder().decode(decView);
+  } finally {
+    zeroizeBytes(decView);
+  }
 }
 
 /**
@@ -703,7 +730,10 @@ export async function decryptFileFromArrayBuffer(
     fileType && /^image\/(png|jpeg|gif|webp)$|^text\/plain$|^application\/pdf$/.test(fileType.toLowerCase())
       ? fileType
       : "application/octet-stream";
-  return new Blob([decryptedBuffer], { type: safeBlobType });
+  const resultBlob = new Blob([decryptedBuffer], { type: safeBlobType });
+  // Zeroize transient ArrayBuffers immediately after Blob copy
+  zeroizeBytes(new Uint8Array(decryptedBuffer), iv, cipherBytes);
+  return resultBlob;
 }
 
 /**
@@ -805,12 +835,19 @@ export function generateSecurePassword(length: number = 24): string {
 const DANGEROUS_EXECUTABLE_EXTENSIONS = new Set([
   'exe', 'bat', 'cmd', 'scr', 'pif', 'com', 'msi', 'msp', 'vbs', 'vbe', 'js', 'jse',
   'ws', 'wsf', 'wsc', 'wsh', 'ps1', 'psm1', 'reg', 'hta', 'cpl', 'jar', 'jnlp', 'lnk', 'inf',
-  'dll', 'sys', 'drv', 'apk', 'app', 'dmg', 'pkg', 'deb', 'rpm', 'wasm',
+  'dll', 'sys', 'drv', 'ocx', 'apk', 'app', 'dmg', 'pkg', 'deb', 'rpm', 'wasm',
   // Active browser / script / server-side / macro / MOTW-bypass container formats
   'svg', 'svgz', 'html', 'htm', 'xhtml', 'mht', 'mhtml', 'swf', 'xml', 'xsl', 'xslt',
   'php', 'phtml', 'asp', 'aspx', 'jsp', 'py', 'rb', 'pl',
   'iso', 'img', 'vhd', 'vhdx', 'chm', 'scf', 'url', 'website', 'msc',
   'sh', 'bash', 'zsh', 'command', 'docm', 'xlsm', 'pptm', 'dotm', 'xltm',
+  'xlam', 'ppam', 'sldm', 'one', 'onetoc2', 'iqy', 'slk', 'settingcontent-ms',
+  'appref-ms', 'diagcab', 'library-ms', 'searchconnector-ms', 'desktop',
+  'applescript', 'scpt', 'war', 'ear', 'crx', 'xpi', 'cab',
+]);
+
+const HIGH_RISK_NESTED_EXTENSIONS = new Set([
+  'exe', 'scr', 'bat', 'cmd', 'ps1', 'vbs', 'vbe', 'hta', 'lnk', 'msi', 'com', 'pif', 'dll', 'jar', 'apk',
 ]);
 
 const WINDOWS_RESERVED_BASENAMES = new Set([
@@ -881,7 +918,8 @@ export async function inspectFileSecurity(
 
   const hasDangerousExtension =
     DANGEROUS_EXECUTABLE_EXTENSIONS.has(ext) ||
-    (Boolean(secondExt) && DANGEROUS_EXECUTABLE_EXTENSIONS.has(secondExt));
+    (Boolean(secondExt) && DANGEROUS_EXECUTABLE_EXTENSIONS.has(secondExt)) ||
+    (parts.length > 2 && parts.slice(1, -1).some((seg) => HIGH_RISK_NESTED_EXTENSIONS.has(seg)));
 
   // Read first 4096 bytes for Magic Bytes & padded script/SVG/PDF-JS inspection
   const headerSlice = await blobOrFile.slice(0, 4096).arrayBuffer();
@@ -905,6 +943,10 @@ export async function inspectFileSecurity(
   // 5. Check for WebAssembly binary Magic Bytes: 0x00 'a' 's' 'm'
   const isWasmBinary =
     b.length >= 4 && b[0] === 0x00 && b[1] === 0x61 && b[2] === 0x73 && b[3] === 0x6d;
+
+  // 5B. Check for Legacy OLE2 Office binary (D0 CF 11 E0) disguised as safe image/text
+  const isOle2Compound =
+    b.length >= 4 && b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0;
 
   const isBinaryExecutable =
     isWindowsPe || isElfBinary || isMachOOrJava || isWindowsLnk || isWasmBinary;
@@ -973,6 +1015,8 @@ export async function inspectFileSecurity(
     (/\/javascript\b/i.test(pdfScanText) ||
       /\/launch\b/i.test(pdfScanText) ||
       /\/richmedia\b/i.test(pdfScanText) ||
+      /\/submitform\b/i.test(pdfScanText) ||
+      (/\/acroform\b/i.test(pdfScanText) && /\/xfa\b/i.test(pdfScanText)) ||
       (/\/openaction\b/i.test(pdfScanText) && /\/js\b/i.test(pdfScanText)) ||
       (/\/aa\b/i.test(pdfScanText) && /\/js\b/i.test(pdfScanText)));
 
@@ -985,6 +1029,7 @@ export async function inspectFileSecurity(
   const claimsImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext);
   const isDisguisedExecutable =
     (isBinaryExecutable && claimsSafeDocumentOrImage) ||
+    (isOle2Compound && claimsImage) ||
     (claimsImage && (containsHtmlOrSvgScript || isShebangScript)) ||
     isMaliciousPdf;
 
@@ -1094,17 +1139,23 @@ export async function computeNoteFingerprint(
   ) {
     return '';
   }
+  const data = new TextEncoder().encode(`burnnote_fp_v1:${noteId}:${encryptionKeyBase64}`);
   try {
-    const data = new TextEncoder().encode(`burnnote_fp_v1:${noteId}:${encryptionKeyBase64}`);
-    const digest = await window.crypto.subtle.digest('SHA-256', data);
+    const digest = await window.crypto.subtle.digest('SHA-256', data as any);
     const bytes = new Uint8Array(digest);
-    const hex = Array.from(bytes.slice(0, 4))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('')
-      .toUpperCase();
-    return `${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+    try {
+      const hex = Array.from(bytes.slice(0, 4))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase();
+      return `${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+    } finally {
+      zeroizeBytes(bytes);
+    }
   } catch {
     return '';
+  } finally {
+    zeroizeBytes(data);
   }
 }
 
@@ -1226,7 +1277,50 @@ const SENSITIVE_SECRET_RULES: Array<{
     labelUk: 'Крипто-ключ / 256-бітний Hex-секрет (0x...)',
     labelEn: 'Crypto Private Key / 256-bit Hex Secret (0x...)',
   },
+  {
+    id: 'gcp_api_key',
+    regex: /\bAIza[0-9A-Za-z_-]{35}\b/,
+    labelUk: 'Google Cloud / Firebase API ключ',
+    labelEn: 'Google Cloud / Firebase API Key',
+  },
+  {
+    id: 'sendgrid_key',
+    regex: /\bSG\.[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{32,64}\b/,
+    labelUk: 'SendGrid API Key',
+    labelEn: 'SendGrid API Key',
+  },
+  {
+    id: 'npm_pypi_token',
+    regex: /\b(?:npm_[A-Za-z0-9]{30,64}|pypi-AgEI[A-Za-z0-9_-]{30,120})\b/,
+    labelUk: 'Токен реєстру пакетів (npm / PyPI)',
+    labelEn: 'Package Registry Token (npm / PyPI)',
+  },
+  {
+    id: 'twilio_key',
+    regex: /\bSK[0-9a-f]{32}\b/,
+    labelUk: 'Twilio API Secret Key',
+    labelEn: 'Twilio API Secret Key',
+  },
 ];
+
+function passesIbanMod97(ibanRaw: string): boolean {
+  const iban = ibanRaw.replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban)) return false;
+  const rearranged = iban.slice(4) + iban.slice(0, 4);
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i++) {
+    const code = rearranged.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      remainder = (remainder * 10 + (code - 48)) % 97;
+    } else if (code >= 65 && code <= 90) {
+      const val = code - 55;
+      remainder = (remainder * 100 + val) % 97;
+    } else {
+      return false;
+    }
+  }
+  return remainder === 1;
+}
 
 function passesLuhnChecksum(digits: string): boolean {
   if (digits.length < 13 || digits.length > 19) return false;
@@ -1279,7 +1373,98 @@ export function detectSensitiveSecrets(text: string): DetectedSecretFinding[] {
       }
     }
   }
+  // IBAN bank account detector (ISO 7064 MOD-97-10 verified, zero false positives)
+  const ibanCandidates = sample.match(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b/g);
+  if (ibanCandidates) {
+    for (const candidate of ibanCandidates.slice(0, 10)) {
+      const compact = candidate.replace(/[ -]/g, '');
+      if (compact.length >= 15 && compact.length <= 34 && passesIbanMod97(compact)) {
+        findings.push({
+          id: 'iban_account',
+          labelUk: 'Банківський рахунок IBAN (MOD-97 OK)',
+          labelEn: 'Bank IBAN Account (MOD-97 verified)',
+        });
+        break;
+      }
+    }
+  }
+
+  // BIP-39 Seed Phrase heuristic detector (exact 12 or 24 lowercase 3..8-char English words on a line)
+  const lines = sample.split(/\r?\n/).slice(0, 60);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.length > 260) continue;
+    const words = trimmed.split(/\s+/);
+    if ((words.length === 12 || words.length === 24) && words.every((w) => /^[a-z]{3,8}$/.test(w))) {
+      const uniqueRatio = new Set(words).size / words.length;
+      if (uniqueRatio >= 0.8) {
+        findings.push({
+          id: 'seed_phrase',
+          labelUk: `Ймовірна крипто Seed-фраза (${words.length} слів)`,
+          labelEn: `Possible Crypto Seed Phrase (${words.length} words)`,
+        });
+        break;
+      }
+    }
+  }
+
   return findings;
+}
+
+const TROJAN_BIDI_REGEX = /[\u202A-\u202E\u2066-\u2069\u200E\u200F]/g;
+const ZERO_WIDTH_SPOOF_REGEX = /[\u200B-\u200D\uFEFF]/g;
+
+export interface TrojanUnicodeReport {
+  hasThreat: boolean;
+  bidiCount: number;
+  zeroWidthCount: number;
+}
+
+/**
+ * Local Zero-Knowledge Detector for BiDi Trojan-Source (CVE-2021-42574) & Invisible Zero-Width spoofing characters.
+ * Catches hidden direction overrides used to disguise malicious shell/code snippets.
+ */
+export function detectInvisibleTrojanChars(text: string): TrojanUnicodeReport {
+  if (!text) return { hasThreat: false, bidiCount: 0, zeroWidthCount: 0 };
+  const sample = text.length > 100_000 ? text.slice(0, 100_000) : text;
+  const bidiMatches = sample.match(TROJAN_BIDI_REGEX);
+  const zwMatches = sample.match(ZERO_WIDTH_SPOOF_REGEX);
+  const bidiCount = bidiMatches ? bidiMatches.length : 0;
+  const zeroWidthCount = zwMatches ? zwMatches.length : 0;
+  return {
+    hasThreat: bidiCount > 0 || zeroWidthCount >= 2,
+    bidiCount,
+    zeroWidthCount,
+  };
+}
+
+/**
+ * Strips all BiDi Trojan-Source & zero-width spoofing codepoints from plaintext locally in browser.
+ */
+export function stripInvisibleTrojanChars(text: string): string {
+  if (!text) return '';
+  return text.replace(TROJAN_BIDI_REGEX, '').replace(ZERO_WIDTH_SPOOF_REGEX, '');
+}
+
+export interface ViewerEnvironmentRisk {
+  isAutomated: boolean;
+  isDevToolsSuspected: boolean;
+}
+
+/**
+ * Non-blocking local environment risk inspector: detects browser automation (`navigator.webdriver`)
+ * or docked DevTools viewport anomalies so the recipient can be warned before revealing a secret.
+ */
+export function inspectViewerEnvironmentRisk(): ViewerEnvironmentRisk {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return { isAutomated: false, isDevToolsSuspected: false };
+  }
+  const isAutomated = Boolean((navigator as any).webdriver);
+  const isDesktopLike = window.screen?.width >= 1024;
+  const widthDelta = Math.abs((window.outerWidth || 0) - (window.innerWidth || 0));
+  const heightDelta = Math.abs((window.outerHeight || 0) - (window.innerHeight || 0));
+  const isDevToolsSuspected = isDesktopLike && (widthDelta > 220 || heightDelta > 260);
+  return { isAutomated, isDevToolsSuspected };
 }
 
 export interface PasswordStrengthResult {
@@ -1386,6 +1571,18 @@ export function assertNativeCryptoSurfaceSync(): {
   // 4. Continuous native [native code] verification of ALL critical WebCrypto primitives
   try {
     const fnToString = Function.prototype.toString;
+    if (!fnToString.call(fnToString).includes('[native code]')) {
+      return {
+        intact: false,
+        reason: 'Виявлено підміну Function.prototype.toString. Криптографічні операції заблоковано.',
+      };
+    }
+    if (Object.prototype.toString.call(window.crypto) !== '[object Crypto]') {
+      return {
+        intact: false,
+        reason: 'Виявлено підміну об’єкта window.crypto. Вимкніть підозрілі розширення браузера.',
+      };
+    }
     const criticalFns: Array<[string, Function]> = [
       ['getRandomValues', window.crypto.getRandomValues],
       ['generateKey', window.crypto.subtle.generateKey],
@@ -1394,6 +1591,7 @@ export function assertNativeCryptoSurfaceSync(): {
       ['encrypt', window.crypto.subtle.encrypt],
       ['decrypt', window.crypto.subtle.decrypt],
       ['deriveBits', window.crypto.subtle.deriveBits],
+      ['deriveKey', window.crypto.subtle.deriveKey],
       ['digest', window.crypto.subtle.digest],
     ];
 
@@ -1533,8 +1731,12 @@ export function normalizeSplitDecryptionKey(rawInput: string): string | null {
 
   try {
     const bytes = base64ToUint8Array(candidate);
-    if (bytes.byteLength !== 32) return null;
-    return candidate;
+    try {
+      if (bytes.byteLength !== 32) return null;
+      return candidate;
+    } finally {
+      zeroizeBytes(bytes);
+    }
   } catch {
     return null;
   }

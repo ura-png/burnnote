@@ -173,15 +173,47 @@ export default function CreatedNoteModal({
   const secretFragment = `#key=${encodeURIComponent(encryptionKey)}`;
   const fullNoteUrl = `${publicUrlPart}${secretFragment}`;
 
-  // Keyboard shortcut: Esc to reset / create new note
+  // Keyboard shortcut: Esc to reset / create new note + auto-mask #key link on blur/visibility/PrintScreen/Ctrl+P/S
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onReset();
+        return;
+      }
+      const lower = (e.key || '').toLowerCase();
+      if (
+        e.key === 'PrintScreen' ||
+        (e.metaKey && e.shiftKey) ||
+        ((e.ctrlKey || e.metaKey) && (lower === 'p' || lower === 's'))
+      ) {
+        if ((e.ctrlKey || e.metaKey) && (lower === 'p' || lower === 's')) {
+          e.preventDefault();
+        }
+        setIsKeyRevealed(false);
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {}
       }
     };
+    const handleBlurOrHide = () => {
+      setIsKeyRevealed(false);
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {}
+    };
+    const handleVis = () => {
+      if (document.hidden) handleBlurOrHide();
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', handleBlurOrHide);
+    window.addEventListener('beforeprint', handleBlurOrHide);
+    document.addEventListener('visibilitychange', handleVis);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', handleBlurOrHide);
+      window.removeEventListener('beforeprint', handleBlurOrHide);
+      document.removeEventListener('visibilitychange', handleVis);
+    };
   }, [onReset]);
 
   // Cleanup clipboard countdown on unmount & wipe clipboard if a secret link/key is still counting down
@@ -212,6 +244,9 @@ export default function CreatedNoteModal({
               countdownIntervalRef.current = null;
             }
             navigator.clipboard?.writeText('').catch(() => {});
+            try {
+              window.getSelection()?.removeAllRanges();
+            } catch {}
             setClipboardCleared(true);
             setTimeout(() => setClipboardCleared(false), 3500);
             return null;

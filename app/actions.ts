@@ -53,6 +53,7 @@ import {
   type BillingPlanSlug,
 } from '@/lib/billing-server';
 import { extractClientIpFromHeaders, getRateLimitIpKey, isIpAllowedForAdmin, isValidIp } from '@/lib/client-ip';
+import { applyAuthTimingFloor } from '@/lib/auth-server';
 import { verifyPowSolution } from '@/lib/pow-server';
 import {
   checkDistributedRateLimit,
@@ -723,6 +724,7 @@ export async function revokeOwnNoteAction(
   noteId: string,
   burnToken: string
 ): Promise<{ success: boolean; alreadyBurned?: boolean; error?: string }> {
+  const startMs = Date.now();
   const ip = getClientIp();
   if (await isIpBlockedDistributed(ip)) {
     return { success: false, error: 'Доступ із цієї IP-адреси обмежено системою безпеки (403).' };
@@ -742,6 +744,7 @@ export async function revokeOwnNoteAction(
   const verified = verifyNoteBurnToken(burnToken, noteId);
   if (!verified) {
     await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    await applyAuthTimingFloor(startMs, 180, 90);
     return { success: false, error: 'Недійсний або прострочений токен відкликання нотатки.' };
   }
 
@@ -835,7 +838,7 @@ export async function getNoteMetadataAction(noteId: string) {
       hasFile: !!inMem.filePath,
       expiresAt: inMem.expiresAt,
       viewsRemaining: inMem.maxViews - inMem.viewsCount,
-      consumeTicket: signNoteConsumeTicket(noteId, ip),
+      consumeTicket: signNoteConsumeTicket(noteId, getRateLimitIpKey(ip)),
     };
   }
 
@@ -895,7 +898,7 @@ export async function getNoteMetadataAction(noteId: string) {
       hasFile: !!note.file_path,
       expiresAt: note.expires_at,
       viewsRemaining: note.max_views - note.views_count,
-      consumeTicket: signNoteConsumeTicket(noteId, ip),
+      consumeTicket: signNoteConsumeTicket(noteId, getRateLimitIpKey(ip)),
     };
   } catch (err: any) {
     if (isNetworkOrDnsError(err)) {
@@ -956,9 +959,11 @@ export async function consumeNoteAction(
     };
   }
 
+  const startMs = Date.now();
+  const boundIp = getRateLimitIpKey(ip);
   // 1D. Strict IP-bound, Single-Use Cryptographic Consume Ticket Verification (Shield Gate)
   // Blocks blind direct POST scripts, link-preview burners, cross-IP request replays, and duplicate clicks
-  const ticketCheck = verifyNoteConsumeTicket(consumeTicket, noteId, ip);
+  const ticketCheck = verifyNoteConsumeTicket(consumeTicket, noteId, boundIp);
   if (!ticketCheck.valid || !ticketCheck.payload) {
     if (ticketCheck.expired) {
       return {
@@ -1050,12 +1055,13 @@ export async function consumeNoteAction(
           };
         }
 
+        await applyAuthTimingFloor(startMs, 200, 100);
         return {
           success: false,
           message: `Невірний пароль доступу. Залишилося спроб: ${reservation.remainingAttempts}.`,
           passwordFailed: true,
           remainingAttempts: reservation.remainingAttempts,
-          nextConsumeTicket: signNoteConsumeTicket(noteId, ip),
+          nextConsumeTicket: signNoteConsumeTicket(noteId, boundIp),
         };
       }
     }
@@ -1167,12 +1173,13 @@ export async function consumeNoteAction(
           };
         }
 
+        await applyAuthTimingFloor(startMs, 200, 100);
         return {
           success: false,
           message: `Невірний пароль доступу. Залишилося спроб: ${reservation.remainingAttempts}.`,
           passwordFailed: true,
           remainingAttempts: reservation.remainingAttempts,
-          nextConsumeTicket: signNoteConsumeTicket(noteId, ip),
+          nextConsumeTicket: signNoteConsumeTicket(noteId, boundIp),
         };
       }
     }
@@ -1622,6 +1629,9 @@ export async function adminUnblockAllIpsAction(): Promise<{
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'unblock_all', 5, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
+  }
   const clearedCount = await unblockAllIpsDistributed();
   await recordAdminAuditLog(adminSession, 'ADMIN_UNBLOCK_ALL_IPS', `cleared:${clearedCount}`);
   return { success: true, clearedCount };
@@ -1647,6 +1657,9 @@ export async function adminRunSecuritySelfTestAction(): Promise<{
   const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'selftest', 10, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
   }
 
   const items: SecuritySelfTestItem[] = [];
@@ -1814,13 +1827,11 @@ export async function createSecurityPingAction(actionType: string, details: stri
     } catch {}
   }
 
-  // Local fallback
-  globalInMemoryLogs.unshift({
-    id: Date.now(),
+  // Local fallback (bounded)
+  pushInMemoryLog({
     ip_address: ip,
     action: safeAction,
     details: safeDetails,
-    created_at: new Date().toISOString(),
   });
 
   return { success: true };
@@ -2973,6 +2984,9 @@ export async function adminClearSecurityLogsAction(): Promise<{
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'clear_logs', 5, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
+  }
 
   globalInMemoryLogs.length = 0;
 
@@ -2998,6 +3012,9 @@ export async function adminSetDefenseShieldModeAction(
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'shield_mode', 20, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
+  }
 
   if (!['AUTO', 'FORCE_ON', 'FORCE_OFF'].includes(mode)) {
     return { success: false, error: 'Невалідний режим захисного щита.' };
@@ -3017,6 +3034,9 @@ export async function adminApproveInvoiceAction(
   const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'approve_invoice', 20, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
   }
 
   if (!isSupabaseConfigured()) {
@@ -3128,6 +3148,9 @@ export async function adminCleanupExpiredAction(): Promise<{
   const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'cleanup', 10, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
   }
 
   const result = await cleanupExpiredNotesAndFiles();

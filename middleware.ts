@@ -37,7 +37,7 @@ const EXPLOIT_URL_PATTERN =
   /(\$\{jndi:|%24%7bjndi:|\.\.[/\\]|\.\.;[/\\]|\.\.%2f|\.\.%5c|%c0%af|%e0%80%af|%2525|%00|<script|%3cscript|javascript:|vbscript:|on(?:error|load)\s*=|union(?:\+|%20|%09|\/\*.*?\*\/)+select|etc\/passwd|proc\/self|win\.ini|__proto__|constructor\s*\[|prototype\s*\[|\{\{.*?\}|<\%)/i;
 
 const HONEYPOT_PATH_REGEX =
-  /^\/(\.env(\..+)?|api\/\.env(\..+)?|\.git(\/.*)?|\.aws(\/.*)?|\.ssh(\/.*)?|\.htaccess|\.htpasswd|docker-compose\.ya?ml|dockerfile|swagger\.json|graphql|api\/graphql|sftp-config\.json|id_rsa|credentials\.json|wp-login\.php|wp-admin(\/.*)?|wp-includes(\/.*)?|wp-content(\/.*)?|wp-config\.php|xmlrpc\.php|phpmyadmin(\/.*)?|pma(\/.*)?|adminer(\.php)?|phpinfo\.php|admin\.php|config\.php|backup\.(sql|zip|tar\.gz|tgz|bak)|dump\.sql|db\.sql|server-status|actuator(\/.*)?|debug\/pprof(\/.*)?|telescope(\/.*)?|solr(\/.*)?|cgi-bin(\/.*)?|\.DS_Store|vendor\/phpunit(\/.*)?)$/i;
+  /^\/(\.env(\..+)?|api\/\.env(\..+)?|\.git(\/.*)?|\.aws(\/.*)?|\.ssh(\/.*)?|\.htaccess|\.htpasswd|docker-compose\.ya?ml|dockerfile|swagger\.json|openapi\.json|graphql|api\/graphql|sftp-config\.json|id_rsa|id_ed25519|credentials\.json|package\.json|package-lock\.json|next\.config\.(m?js|ts)|tsconfig\.json|vercel\.json|firebase\.json|supabase\/config\.toml|web\.config|elmah\.axd|wp-login\.php|wp-admin(\/.*)?|wp-includes(\/.*)?|wp-content(\/.*)?|wp-config\.php|xmlrpc\.php|phpmyadmin(\/.*)?|pma(\/.*)?|adminer(\.php)?|phpinfo\.php|admin\.php|config\.php|backup\.(sql|zip|tar\.gz|tgz|bak)|dump\.sql|db\.sql|server-status|server-info|metrics|_debug(\/.*)?|console(\/.*)?|actuator(\/.*)?|debug\/pprof(\/.*)?|telescope(\/.*)?|solr(\/.*)?|cgi-bin(\/.*)?|\.DS_Store|vendor\/phpunit(\/.*)?|api\/(debug|config|users|keys|export|secrets|env)(\/.*)?)$/i;
 
 function isSameOriginUrl(urlValue: string | null, host: string | null): boolean {
   if (!urlValue || !host) return false;
@@ -63,7 +63,7 @@ export function middleware(request: NextRequest) {
   }
 
   // 0A3. Block ASCII control-char / null-byte injection in routing & origin headers
-  for (const hName of ['host', 'origin', 'referer', 'x-forwarded-host']) {
+  for (const hName of ['host', 'origin', 'referer', 'x-forwarded-host', 'forwarded']) {
     const hVal = request.headers.get(hName);
     if (hVal && CONTROL_CHAR_REGEX.test(hVal)) {
       return new NextResponse('Forbidden', { status: 403 });
@@ -114,10 +114,16 @@ export function middleware(request: NextRequest) {
     return new NextResponse('Forbidden', { status: 403 });
   }
 
-  // 0E. Active Honeypot Trap: rewrite classic exploit scanner probes to instant-ban trap handler
-  if (HONEYPOT_PATH_REGEX.test(pathname)) {
+  // 0E. Active Honeypot Trap: rewrite classic exploit scanner & human-recon probes to instant-ban trap handler
+  // Check both raw & decoded/normalized pathname so `/%2eenv` or `//.env` cannot slip past
+  const normalizedPath = pathname.replace(/\/+/g, '/');
+  let decodedPathOnly = normalizedPath;
+  try {
+    decodedPathOnly = decodeURIComponent(normalizedPath).replace(/\/+/g, '/');
+  } catch {}
+  if (HONEYPOT_PATH_REGEX.test(normalizedPath) || HONEYPOT_PATH_REGEX.test(decodedPathOnly)) {
     const trapUrl = new URL('/api/security/trap', request.url);
-    trapUrl.searchParams.set('path', pathname);
+    trapUrl.searchParams.set('path', decodedPathOnly);
     return NextResponse.rewrite(trapUrl);
   }
 
@@ -173,8 +179,9 @@ export function middleware(request: NextRequest) {
     const isCronRoute = lowerPath.startsWith('/api/cron/');
     const isCspReportRoute = lowerPath === '/api/security/csp-report';
 
-    // Cross-Site XS-Leaks / JSON Timing Probe Shield on private GET /api/* endpoints
-    if (request.method.toUpperCase() === 'GET' && !isCronRoute) {
+    // Cross-Site XS-Leaks / JSON Timing Probe Shield on private GET & HEAD /api/* endpoints
+    const reqMethod = request.method.toUpperCase();
+    if ((reqMethod === 'GET' || reqMethod === 'HEAD') && !isCronRoute) {
       const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase();
       const isPrivateGetApi =
         lowerPath.startsWith('/api/admin/') ||

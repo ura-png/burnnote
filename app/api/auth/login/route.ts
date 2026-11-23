@@ -127,6 +127,7 @@ export async function POST(req: NextRequest) {
   if (error || !data?.user) {
     const msg = (error?.message || '').toLowerCase();
     if (msg.includes('email not confirmed')) {
+      await applyAuthTimingFloor(startMs, 220, 130);
       return NextResponse.json(
         {
           success: false,
