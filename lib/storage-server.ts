@@ -81,10 +81,33 @@ export async function verifyUploadedStorageBlob(
     }
 
     const rawSize = Number((match.metadata as any)?.size ?? 0);
-    return {
-      exists: true,
-      actualSizeBytes: Number.isFinite(rawSize) && rawSize > 0 ? rawSize : 0,
-    };
+    if (Number.isFinite(rawSize) && rawSize > 0) {
+      return {
+        exists: true,
+        actualSizeBytes: rawSize,
+      };
+    }
+
+    // Fallback: if Storage list() omitted metadata.size, verify exact byte length via HEAD on a short-lived signed URL
+    try {
+      const { data: signed } = await supabaseAdmin.storage
+        .from(STORAGE_BUCKET)
+        .createSignedUrl(filePath, 30);
+      if (signed?.signedUrl) {
+        const headRes = await fetch(signed.signedUrl, {
+          method: 'HEAD',
+          signal: AbortSignal.timeout(4000),
+        });
+        if (headRes.ok) {
+          const contentLen = Number(headRes.headers.get('content-length') || '0');
+          if (Number.isFinite(contentLen) && contentLen > 0) {
+            return { exists: true, actualSizeBytes: contentLen };
+          }
+        }
+      }
+    } catch {}
+
+    return { exists: true, actualSizeBytes: 0 };
   } catch {
     return { exists: false, actualSizeBytes: 0 };
   }

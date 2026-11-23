@@ -46,7 +46,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     setLangState(newLang);
     try {
       localStorage.setItem('burnnote_lang', newLang);
-      document.cookie = `burnnote_lang=${newLang}; path=/; max-age=31536000; SameSite=Lax`;
+      const secureAttr =
+        typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = `burnnote_lang=${newLang}; path=/; max-age=31536000; SameSite=Lax${secureAttr}`;
     } catch {}
   };
 

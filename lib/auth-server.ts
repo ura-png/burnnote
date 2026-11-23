@@ -449,14 +449,25 @@ export function validatePasswordStrengthForSignup(
 }
 
 export function sanitizeNextRedirectPath(rawNext: string | null | undefined): string {
-  if (!rawNext) return '/';
+  if (!rawNext || rawNext.length > 512) return '/';
   const trimmed = rawNext.replace(/[\u0000-\u001F\u007F]/g, '').trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('\\') ||
+    /%5c|%2f%2f/i.test(trimmed) ||
+    trimmed.startsWith('/@')
+  ) {
     return '/';
   }
   try {
     const parsed = new URL(trimmed, 'https://burnnote.invalid');
-    if (parsed.origin !== 'https://burnnote.invalid') {
+    if (
+      parsed.origin !== 'https://burnnote.invalid' ||
+      !parsed.pathname.startsWith('/') ||
+      parsed.pathname.startsWith('//') ||
+      parsed.pathname.toLowerCase().startsWith('/auth/callback')
+    ) {
       return '/';
     }
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;

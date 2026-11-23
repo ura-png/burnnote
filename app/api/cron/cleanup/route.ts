@@ -23,8 +23,10 @@ async function isAuthorizedCronOrAdmin(req: NextRequest, clientIp: string): Prom
   const adminSecret = (process.env.ADMIN_SECRET_KEY || '').trim();
 
   if (bearer && bearer.length <= 256) {
+    // Vercel Cron uses dynamic infrastructure IPs -> authorize CRON_SECRET directly
     if (cronSecret && safeTimingCompare(bearer, cronSecret)) return true;
-    if (adminSecret && safeTimingCompare(bearer, adminSecret)) return true;
+    // Manual admin bearer calls using ADMIN_SECRET_KEY must still obey ADMIN_ALLOWED_IPS
+    if (adminSecret && isIpAllowedForAdmin(clientIp) && safeTimingCompare(bearer, adminSecret)) return true;
   }
 
   // 2. Check signed 2h HttpOnly Admin Session cookie (must pass IP allowlist & revocation check)

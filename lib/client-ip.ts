@@ -145,17 +145,17 @@ export function isIpAllowedForAdmin(ip: string): boolean {
   if (allowedEntries.length === 0) return true;
 
   const normClient = normalizeIp(ip);
-  const clientSubnet = normClient ? getRateLimitIpKey(normClient) : null;
+  if (!normClient) return false; // Never allow unparseable / 'unknown' IP when an allowlist is active
+  const clientSubnet = getRateLimitIpKey(normClient);
 
   for (const entry of allowedEntries) {
     const lowerEntry = entry.toLowerCase();
-    if (lowerEntry === ip.trim().toLowerCase()) return true;
-    if (normClient && lowerEntry === normClient) return true;
-    if (clientSubnet && lowerEntry === clientSubnet) return true;
+    if (lowerEntry === normClient) return true;
+    if (lowerEntry === clientSubnet) return true;
 
     // Allow canonical IPv6 comparison for allowlist entries
     const normEntry = normalizeIp(entry);
-    if (normEntry && normClient && normEntry === normClient) return true;
+    if (normEntry && normEntry === normClient) return true;
   }
 
   return false;
@@ -189,11 +189,13 @@ export function extractClientIpFromHeaders(headerList: HeaderGetter): string {
   const isVercel = process.env.VERCEL === '1';
   const trustCloudflare = (process.env.TRUST_CLOUDFLARE_HEADERS || '').trim().toLowerCase() === 'true';
 
-  // 1. Vercel Edge guaranteed header (cannot be forged by external clients on Vercel)
-  const vercelIp = headerList.get('x-vercel-forwarded-for');
-  if (vercelIp) {
-    const first = normalizeIp(vercelIp.split(',')[0]);
-    if (first) return first;
+  // 1. Vercel Edge guaranteed header (ONLY trusted when actually running on Vercel — prevents header spoofing elsewhere)
+  if (isVercel) {
+    const vercelIp = headerList.get('x-vercel-forwarded-for');
+    if (vercelIp) {
+      const first = normalizeIp(vercelIp.split(',')[0]);
+      if (first) return first;
+    }
   }
 
   // 2. Cloudflare guaranteed header (ONLY when explicitly running behind Cloudflare)

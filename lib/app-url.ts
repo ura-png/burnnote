@@ -56,7 +56,8 @@ export function getCanonicalAppOrigin(req: NextRequest): string {
       return `http://${candidateHost}`;
     }
     if (isTrustedProductionHostname(hostnameOnly)) {
-      return `https://${candidateHost}`;
+      // Never echo an arbitrary client-supplied port in production canonical origins (blocks port-injection poisoning)
+      return `https://${hostnameOnly}`;
     }
   }
 

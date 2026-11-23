@@ -550,6 +550,14 @@ export async function createBurnNoteAction(data: {
         };
       }
       const maxAllowedBlobBytes = planLimits.maxFileSizeBytes + 64;
+      if (blobCheck.actualSizeBytes <= 0) {
+        // Fail closed: never trust client-claimed fileSizeBytes when actual Storage object size cannot be verified
+        await deleteStorageFile(proof.filePath);
+        return {
+          success: false,
+          error: 'Не вдалося підтвердити розмір завантаженого файлу у сховищі. Спробуйте завантажити ще раз.',
+        };
+      }
       if (blobCheck.actualSizeBytes > maxAllowedBlobBytes) {
         // Attacker lied about fileSizeBytes to bypass PRO 50 MB limit -> delete blob immediately & auto-ban!
         await deleteStorageFile(proof.filePath);
@@ -560,7 +568,7 @@ export async function createBurnNoteAction(data: {
           error: 'Фактичний розмір завантаженого файлу перевищує ліміт тарифу. Файл видалено системою безпеки.',
         };
       }
-      resolvedFileSizeBytes = blobCheck.actualSizeBytes || proof.fileSizeBytes;
+      resolvedFileSizeBytes = blobCheck.actualSizeBytes;
     } else {
       resolvedFileSizeBytes = proof.fileSizeBytes;
     }
@@ -1007,7 +1015,6 @@ export async function consumeNoteAction(
     return {
       success: true,
       ciphertext: inMem.ciphertext,
-      filePath: inMem.filePath,
     };
   }
 
@@ -1462,7 +1469,10 @@ export async function adminUnblockIpAction(targetIp: string): Promise<{ success:
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
-  const cleanIp = (targetIp || '').trim();
+  const cleanIp = typeof targetIp === 'string' ? targetIp.trim().slice(0, 64) : '';
+  if (!cleanIp || !/^[0-9a-fA-F:./]+$/.test(cleanIp)) {
+    return { success: false, error: 'Невалідна IP-адреса або підмережа.' };
+  }
   await unblockIpDistributed(cleanIp);
   await recordAdminAuditLog(adminSession, 'ADMIN_UNBLOCK_IP', cleanIp);
   return { success: true };
@@ -2038,6 +2048,8 @@ export async function getAdminTelemetryAction(): Promise<{
             'HONEYPOT_TRAP_TRIGGERED',
             'HONEYPOT_BOT_FIELD',
             'BILLING_WEBHOOK_INVALID_SIG',
+            'PARAMETER_TAMPERING',
+            'AUTO_IP_BANNED',
           ])
           .order('created_at', { ascending: false })
           .limit(300),
@@ -2343,7 +2355,7 @@ export async function cancelSubscriptionAction(): Promise<{
     try {
       const nowIso = new Date().toISOString();
       const userTokenHash = hashUserIdForBilling(authUser.id);
-      await Promise.all([
+      const [subByUserRes, subByHashRes] = await Promise.all([
         supabaseAdmin
           .from('subscriptions')
           .update({
@@ -2360,7 +2372,7 @@ export async function cancelSubscriptionAction(): Promise<{
           .eq('user_token_hash', userTokenHash),
       ]);
 
-      await supabaseAdmin
+      const { error: profErr } = await supabaseAdmin
         .from('profiles')
         .update({
           plan: 'free',
@@ -2369,12 +2381,26 @@ export async function cancelSubscriptionAction(): Promise<{
         })
         .eq('id', authUser.id);
 
-      await supabaseAdmin.from('security_logs').insert({
-        ip_address: ip,
-        action: 'SUBSCRIPTION_CANCELLED',
-        details: `Підписку [${user.plan}] скасовано користувачем (без збереження PII).`,
-      });
-    } catch {}
+      if (subByUserRes.error || subByHashRes.error || profErr) {
+        return {
+          success: false,
+          error: 'Не вдалося оновити статус підписки в базі даних. Спробуйте пізніше.',
+        };
+      }
+
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
+          ip_address: ip,
+          action: 'SUBSCRIPTION_CANCELLED',
+          details: `Підписку [${user.plan}] скасовано користувачем (без збереження PII).`,
+        }),
+      ]);
+    } catch {
+      return {
+        success: false,
+        error: 'Помилка скасування підписки. Спробуйте пізніше.',
+      };
+    }
   }
 
   return { success: true, user: { ...updatedSession, plan: 'FREE', planExpiresAt: null } };

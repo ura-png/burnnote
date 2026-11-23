@@ -322,7 +322,13 @@ export async function resolveEffectiveSubscriptionFromDb(params: {
     return bestActive;
   }
 
-  // Authoritative `public.profiles` check for authenticated Supabase Auth users
+  // If an authoritative row exists in `public.subscriptions` (e.g. explicitly cancelled or expired),
+  // NEVER fall through to stale `public.profiles` / legacy `public.users` rows that could resurrect a cancelled plan!
+  if (latestRecord) {
+    return latestRecord;
+  }
+
+  // Authoritative `public.profiles` check ONLY when no row exists in `public.subscriptions` yet
   if (params.userId) {
     try {
       const { data: profile } = await supabaseAdmin

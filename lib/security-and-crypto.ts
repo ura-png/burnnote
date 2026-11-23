@@ -951,19 +951,19 @@ const SENSITIVE_SECRET_RULES: Array<{
   },
   {
     id: 'db_uri',
-    regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss):\/\/[^:\s]+:[^@\s]+@[^\s]+/i,
+    regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss):\/\/[^:\s]{1,128}:[^@\s]{1,128}@[^\s]{1,256}/i,
     labelUk: 'Рядок підключення до БД із паролем',
     labelEn: 'Database URL with embedded password',
   },
   {
     id: 'jwt_token',
-    regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+    regex: /\beyJ[A-Za-z0-9_-]{10,512}\.eyJ[A-Za-z0-9_-]{10,1024}\.[A-Za-z0-9_-]{10,512}\b/,
     labelUk: 'JWT-токен авторизації',
     labelEn: 'JWT Auth Token',
   },
   {
     id: 'env_secret',
-    regex: /^\s*[A-Z][A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|API_KEY|TOKEN|PRIVATE_KEY)\s*=\s*\S{6,}/m,
+    regex: /^[ \t]*[A-Z][A-Z0-9_]{0,64}(?:SECRET|PASSWORD|PASSWD|API_KEY|TOKEN|PRIVATE_KEY)[ \t]*=[ \t]*\S{6,256}/m,
     labelUk: 'Змінні оточення (.env секрети)',
     labelEn: 'Environment secrets (.env)',
   },
