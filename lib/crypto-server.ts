@@ -361,3 +361,68 @@ export function verifyNoteBurnToken(
     return null;
   }
 }
+
+export interface NoteConsumeTicketPayload {
+  noteId: string;
+  ipHash: string;
+  jti: string;
+  exp: number;
+}
+
+function hashIpForBinding(ip: string): string {
+  return crypto
+    .createHmac('sha256', `ip_bind:${getSigningSecret()}`)
+    .update((ip || 'unknown').trim().toLowerCase())
+    .digest('hex')
+    .slice(0, 32);
+}
+
+/**
+ * Sign a short-lived (30 min), IP-bound, single-use Cryptographic Consume Ticket.
+ * Issued ONLY by `getNoteMetadataAction` (Shield Gate) and strictly verified + burned once
+ * inside `consumeNoteAction`, blocking direct link-preview bots, stolen-request replays,
+ * and blind race-condition consume floods.
+ */
+export function signNoteConsumeTicket(noteId: string, clientIp: string): string {
+  const payload: NoteConsumeTicketPayload = {
+    noteId,
+    ipHash: hashIpForBinding(clientIp),
+    jti: crypto.randomBytes(12).toString('hex'),
+    exp: Date.now() + 30 * 60 * 1000,
+  };
+  const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', `note_consume:${getSigningSecret()}`)
+    .update(b64)
+    .digest('hex');
+  return `${b64}.${sig}`;
+}
+
+/**
+ * Verify an IP-bound Note Consume Ticket (constant-time HMAC + expiry + noteId + IP binding).
+ */
+export function verifyNoteConsumeTicket(
+  token: string | null | undefined,
+  expectedNoteId: string,
+  clientIp: string
+): { valid: boolean; expired?: boolean; payload?: NoteConsumeTicketPayload } {
+  if (!token || token.length > 512) return { valid: false };
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return { valid: false };
+    const [b64, sig] = parts;
+    const expected = crypto
+      .createHmac('sha256', `note_consume:${getSigningSecret()}`)
+      .update(b64)
+      .digest('hex');
+    if (!safeTimingCompare(expected, sig)) return { valid: false };
+    const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as NoteConsumeTicketPayload;
+    if (!parsed.noteId || !parsed.jti || !parsed.ipHash || !parsed.exp) return { valid: false };
+    if (!safeTimingCompare(parsed.noteId, expectedNoteId)) return { valid: false };
+    if (!safeTimingCompare(parsed.ipHash, hashIpForBinding(clientIp))) return { valid: false };
+    if (Date.now() > parsed.exp) return { valid: false, expired: true };
+    return { valid: true, payload: parsed };
+  } catch {
+    return { valid: false };
+  }
+}

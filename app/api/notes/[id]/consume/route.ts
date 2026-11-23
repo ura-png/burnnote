@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { consumeNoteAction } from '@/app/actions';
-import { consumeNoteSchema } from '@/lib/validations';
+import { consumeNoteSchema, hasForbiddenPrototypeKeys } from '@/lib/validations';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
@@ -9,6 +9,8 @@ import {
 } from '@/lib/rate-limit-server';
 
 const MAX_CONSUME_BODY_BYTES = 4096;
+const LINK_PREVIEW_BOT_UA_REGEX =
+  /\b(TelegramBot|WhatsApp|Discordbot|Slackbot|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|SkypeUriPreview|Proofpoint|Mimecast|Google-InspectionTool|bingpreview)\b/i;
 
 export async function POST(
   req: NextRequest,
@@ -21,7 +23,16 @@ export async function POST(
   };
 
   try {
-    // 0. Check IP Blocklist FIRST before reading request body
+    // 0A. Block messenger link-previewers & email security crawlers from ever burning a secret
+    const ua = req.headers.get('user-agent') || '';
+    if (LINK_PREVIEW_BOT_UA_REGEX.test(ua)) {
+      return NextResponse.json(
+        { success: false, error: 'Automated link-preview crawlers are blocked from reading secrets (403).' },
+        { status: 403, headers: baseHeaders }
+      );
+    }
+
+    // 0B. Check IP Blocklist FIRST before reading request body
     const clientIp = extractClientIpFromHeaders(req.headers);
     if (await isIpBlockedDistributed(clientIp)) {
       return NextResponse.json(
@@ -40,6 +51,7 @@ export async function POST(
 
     const noteId = params?.id;
     let passwordHashAttempt: string | undefined = undefined;
+    let consumeTicket: string | undefined = undefined;
 
     try {
       const rawText = await req.text();
@@ -66,7 +78,15 @@ export async function POST(
             { status: 400, headers: baseHeaders }
           );
         }
+        if (hasForbiddenPrototypeKeys(body)) {
+          await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+          return NextResponse.json(
+            { success: false, error: 'Forbidden JSON structure (Prototype Pollution Shield).' },
+            { status: 400, headers: baseHeaders }
+          );
+        }
         passwordHashAttempt = body?.passwordHashAttempt ?? body?.passwordHash;
+        consumeTicket = typeof body?.consumeTicket === 'string' ? body.consumeTicket : undefined;
       }
     } catch {
       return NextResponse.json(
@@ -76,7 +96,7 @@ export async function POST(
     }
 
     // 1. Zod Validation (rate-limit malformed probe floods)
-    const validation = consumeNoteSchema.safeParse({ noteId, passwordHashAttempt });
+    const validation = consumeNoteSchema.safeParse({ noteId, passwordHashAttempt, consumeTicket });
     if (!validation.success) {
       const fuzzAllowed = await checkDistributedRateLimit('invalid:consume', clientIp, 20, 60);
       if (!fuzzAllowed) {
@@ -96,8 +116,8 @@ export async function POST(
       );
     }
 
-    // 2. Consume Note with Distributed Anti-Bruteforce Defense
-    const result = await consumeNoteAction(noteId, passwordHashAttempt);
+    // 2. Consume Note with Distributed Anti-Bruteforce Defense & Shield Gate Ticket
+    const result = await consumeNoteAction(noteId, passwordHashAttempt, consumeTicket);
 
     if (!result.success) {
       const status = result.locked ? 429 : result.passwordFailed ? 401 : 404;

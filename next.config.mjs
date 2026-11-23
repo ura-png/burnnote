@@ -93,7 +93,7 @@ const nextConfig = {
         },
         {
           key: "Permissions-Policy",
-          value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), browsing-topics=()",
+          value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), serial=(), hid=(), midi=(), display-capture=(), screen-wake-lock=(), magnetometer=(), gyroscope=(), accelerometer=(), autoplay=(), picture-in-picture=(), browsing-topics=(), interest-cohort=()",
         },
         {
           key: "Cross-Origin-Opener-Policy",
@@ -209,6 +209,23 @@ const nextConfig = {
         {
           key: "Cache-Control",
           value: "no-store, no-cache, must-revalidate, max-age=0",
+        },
+        {
+          key: "X-Robots-Tag",
+          value: "noindex, nofollow, noarchive",
+        },
+      ],
+    },
+    {
+      source: "/request",
+      headers: [
+        {
+          key: "Cache-Control",
+          value: "no-store, no-cache, must-revalidate, max-age=0",
+        },
+        {
+          key: "Pragma",
+          value: "no-cache",
         },
         {
           key: "X-Robots-Tag",

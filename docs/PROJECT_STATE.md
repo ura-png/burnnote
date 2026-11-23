@@ -786,3 +786,27 @@
   4. **Типографіка та Motion Astryx:** `Figtree` + кириличний `Inter` fallback + `JetBrains Mono`, таймінги `--duration-fast: 125ms` / `--duration-medium: 300ms` / `--duration-slow: 700ms`, крива `cubic-bezier(0.2, 0, 0, 1)`, атрибут `data-astryx-theme="neutral"` синхронізовано в `app/layout.tsx` та `context/ThemeContext.tsx`.
   5. Збережено всі анти-нейрослопні композиційні спрощення (чистий редактор, без пілюль у шапці, Forensic Destruction Certificate у `BurnAnimation`) та 100% захисту Phases 9–16.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+
+---
+
+## [2026-11-23 18:00] — Task: Stage 6 Phase 17 — Fortress Anti-Tamper & Cryptographic Hardening (`v4:` AAD + Length-Hiding Padding, `BNF4`, Continuous WebCrypto Guard, IP-Bound Single-Use Shield Gate Ticket, Monotonic Burn Timer & Edge WAF Expansion)
+
+- **Змінені файли:** `lib/security-and-crypto.ts`, `lib/crypto-server.ts`, `lib/validations.ts`, `app/actions.ts`, `app/n/[id]/page.tsx`, `app/api/notes/create/route.ts`, `app/api/notes/[id]/consume/route.ts`, `middleware.ts`, `next.config.mjs`, `components/SecurityArchitectureModal.tsx`, `docs/PROJECT_STATE.md`
+- **Нові багаторівневі криптографічні та анти-тамперні механізми:**
+  1. **`v4:` Zero-Knowledge Envelope (AES-256-GCM + AAD + Length-Hiding CSPRNG Bucket Padding):**
+     - `encryptNote` / `decryptNote` переведено на формат `v4:<iv>:<cipher>` із доменно-відокремленим **AAD** (`burnnote:v4:note:zk-envelope`, унеможливлює підміну шифротексту між контекстами навіть на 1 біт) та **вирівнюванням довжини CSPRNG-бакетами** (`512B / 2048B / 4096B / 6144B / 4KB-крок`), що приховує точну довжину паролів/PIN/seed-фраз від аналізу трафіку та БД. Повна зворотна сумісність із `v3/v2/v1`.
+     - `encryptFileToBlob` / `decryptFileFromArrayBuffer` оновлено до **`BNF4`** (`[4B BNF4][12B IV][AES-256-GCM + AAD "burnnote:v4:file:zk-blob"]`) зі зворотною сумісністю з `BNF3`.
+  2. **Безперервний Zero-Trust Runtime Anti-Tamper Guard (`assertNativeCryptoSurfaceSync`):**
+     - Запускається на **КОЖНІЙ** операції шифрування, дешифрування, хешування пароля та деривації ключа (ніколи не кешується назавжди): перевіряє `[native code]` усіх 8 примітивів WebCrypto (ловить пізній monkey-patching розширеннями/скриптами), HTTPS `isSecureContext`, рантайм frame-busting (`window.top === window.self`) та канаркові ключі `Object.prototype` (Prototype Pollution).
+     - `verifyWebCryptoIntegrity(true)` додатково перевіряє відхилення 1-бітної підміни шифротексту та підміни AAD; результат виводиться в реальному часі в `SecurityArchitectureModal.tsx`.
+  3. **IP-прив’язаний одноразовий криптографічний квиток `consumeTicket` (`Shield Gate`):**
+     - `getNoteMetadataAction` видає HMAC-SHA256 квиток (30 хв, прив’язка до `noteId` + `ipHash` + унікальний `jti`).
+     - `consumeNoteAction` суворо перевіряє підпис, IP і одноразово погашає `jti` через `claimOnceDistributed` (блокує прямий обхід Shield Gate, replay вкрадених запитів із чужого IP, дублікати кліків і ботів). При невірному паролі видається свіжий `nextConsumeTicket` для наступної спроби.
+  4. **Анти-тамперний таймер авто-спалення екрана (Dual Wall-Clock + Monotonic `performance.now()`):**
+     - В `app/n/[id]/page.tsx` зворотний відлік прив’язаний одночасно до `Date.now()` і монотонного `performance.now()` із перерахунком на `focus`/`visibilitychange`, тому ні заморожування вкладки/сну ноутбука, ні переведення системного годинника назад не зможуть відтермінувати знищення секрету з екрана.
+  5. **Розширений Edge WAF, Prototype-Pollution Shield та OS Screen-Capture Block:**
+     - `middleware.ts`: блокування WAF-bypass заголовків (`X-Original-URL`, `X-Rewrite-URL`, `X-HTTP-Method-Override`, `X-Method-Override`, `X-HTTP-Method`), блокування ботів-прев’ю месенджерів (`TelegramBot`, `WhatsApp`, `Discordbot`, `Slackbot`, `Proofpoint`, `Mimecast`) на мутаціях `/api/notes/*`, розширені патерни SSTI / overlong UTF-8 / `__proto__` та нові honeypot-пастки (`/.htaccess`, `/docker-compose.yml`, `/swagger.json`, `/graphql`, `/id_rsa`).
+     - `lib/validations.ts` + `/api/notes/*` + `createBurnNoteAction`: рекурсивний захист `hasForbiddenPrototypeKeys` від JSON Prototype Pollution.
+     - `next.config.mjs`: у `Permissions-Policy` заблоковано `display-capture=()` (блокує браузерний API запису екрана `getDisplayMedia()`), `serial=()`, `hid=()`, `midi=()`, `screen-wake-lock=()` та додано `no-store`/`noindex` на `/request`.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)

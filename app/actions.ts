@@ -11,6 +11,7 @@ import {
   getNoteMetadataSchema,
   consumeNoteSchema,
   fileUploadUrlSchema,
+  hasForbiddenPrototypeKeys,
 } from '@/lib/validations';
 import {
   safeTimingCompare,
@@ -28,6 +29,8 @@ import {
   verifyFileAccessToken,
   signNoteBurnToken,
   verifyNoteBurnToken,
+  signNoteConsumeTicket,
+  verifyNoteConsumeTicket,
   type AdminSessionPayload,
 } from '@/lib/crypto-server';
 import {
@@ -222,6 +225,15 @@ export async function createBurnNoteAction(data: {
 
   // Trigger throttled opportunistic cleanup (every 10 min globally) so expired notes & orphan blobs never accumulate
   maybeTriggerBackgroundCleanup().catch(() => {});
+
+  // 0B. Reject prototype-pollution payloads immediately
+  if (hasForbiddenPrototypeKeys(data)) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    return {
+      success: false,
+      error: 'Заборонена структура вхідних даних (Prototype Pollution Shield).',
+    };
+  }
 
   // 1. Strict Zod Validation Check (detects & logs client-side DevTools parameter tampering like expiresInHours=10000 or maxViews=999)
   const validation = createNoteSchema.safeParse(data);
@@ -823,6 +835,7 @@ export async function getNoteMetadataAction(noteId: string) {
       hasFile: !!inMem.filePath,
       expiresAt: inMem.expiresAt,
       viewsRemaining: inMem.maxViews - inMem.viewsCount,
+      consumeTicket: signNoteConsumeTicket(noteId, ip),
     };
   }
 
@@ -867,6 +880,7 @@ export async function getNoteMetadataAction(noteId: string) {
       hasFile: !!note.file_path,
       expiresAt: note.expires_at,
       viewsRemaining: note.max_views - note.views_count,
+      consumeTicket: signNoteConsumeTicket(noteId, ip),
     };
   } catch (err: any) {
     if (isNetworkOrDnsError(err)) {
@@ -881,10 +895,11 @@ export async function getNoteMetadataAction(noteId: string) {
  */
 export async function consumeNoteAction(
   noteId: string,
-  passwordHashAttempt?: string | null
+  passwordHashAttempt?: string | null,
+  consumeTicket?: string | null
 ) {
   // 1. Zod Validation Check
-  const validation = consumeNoteSchema.safeParse({ noteId, passwordHashAttempt });
+  const validation = consumeNoteSchema.safeParse({ noteId, passwordHashAttempt, consumeTicket });
   if (!validation.success) {
     return { success: false, message: 'Невалідні параметри запиту.' };
   }
@@ -923,6 +938,42 @@ export async function consumeNoteAction(
       success: false,
       locked: true,
       message: 'Забагато запитів на читання. Зачекайте 1 хвилину (429 Too Many Requests).',
+    };
+  }
+
+  // 1D. Strict IP-bound, Single-Use Cryptographic Consume Ticket Verification (Shield Gate)
+  // Blocks blind direct POST scripts, link-preview burners, cross-IP request replays, and duplicate clicks
+  const ticketCheck = verifyNoteConsumeTicket(consumeTicket, noteId, ip);
+  if (!ticketCheck.valid || !ticketCheck.payload) {
+    if (ticketCheck.expired) {
+      return {
+        success: false,
+        ticketExpired: true,
+        message: 'Термін дії сесії перегляду вичерпано. Натисніть ще раз для підтвердження.',
+      };
+    }
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    if (isSupabaseConfigured() && shouldLogSecurityEvent(`tamper:ticket:${ip}`, 60_000)) {
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
+          ip_address: ip,
+          action: 'PARAMETER_TAMPERING',
+          details: `Заблоковано спробу обходу Shield Gate (відсутній або підроблений consumeTicket) з IP ${ip}.`,
+        }),
+      ]);
+    }
+    return {
+      success: false,
+      message: 'Відсутній або недійсний криптографічний квиток доступу (Shield Gate Violation). Оновіть сторінку.',
+    };
+  }
+
+  const ticketClaimed = await claimOnceDistributed(`consume_ticket:${ticketCheck.payload.jti}`, 30 * 60);
+  if (!ticketClaimed) {
+    return {
+      success: false,
+      ticketExpired: true,
+      message: 'Цей квиток доступу вже використано (Anti-Replay Shield).',
     };
   }
 
@@ -989,6 +1040,7 @@ export async function consumeNoteAction(
           message: `Невірний пароль доступу. Залишилося спроб: ${reservation.remainingAttempts}.`,
           passwordFailed: true,
           remainingAttempts: reservation.remainingAttempts,
+          nextConsumeTicket: signNoteConsumeTicket(noteId, ip),
         };
       }
     }
@@ -1105,6 +1157,7 @@ export async function consumeNoteAction(
           message: `Невірний пароль доступу. Залишилося спроб: ${reservation.remainingAttempts}.`,
           passwordFailed: true,
           remainingAttempts: reservation.remainingAttempts,
+          nextConsumeTicket: signNoteConsumeTicket(noteId, ip),
         };
       }
     }

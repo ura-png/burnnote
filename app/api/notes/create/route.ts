@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createBurnNoteAction } from '@/app/actions';
-import { createNoteSchema } from '@/lib/validations';
+import { createNoteSchema, hasForbiddenPrototypeKeys } from '@/lib/validations';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
@@ -71,6 +71,14 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json(
         { success: false, error: 'Invalid JSON body' },
+        { status: 400, headers: baseHeaders }
+      );
+    }
+
+    if (hasForbiddenPrototypeKeys(body)) {
+      await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+      return NextResponse.json(
+        { success: false, error: 'Forbidden JSON structure (Prototype Pollution Shield).' },
         { status: 400, headers: baseHeaders }
       );
     }

@@ -16,7 +16,27 @@ const CONSUME_PASSWORD_HASH_REGEX =
   /^(|([a-fA-F0-9]{64})|(pbkdf2_sha256\$([1-9]\d{5}|1000000)\$[A-Za-z0-9+/=]{16,44}\$[A-Za-z0-9+/=]{32,64}))$/;
 
 const STORAGE_PATH_REGEX = /^notes\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{8,64}\.bin$/;
-const CIPHERTEXT_FORMAT_REGEX = /^(v[23]:)?[A-Za-z0-9+/=:_-]+$/;
+const CIPHERTEXT_FORMAT_REGEX = /^(v[234]:)?[A-Za-z0-9+/=:_-]+$/;
+
+const FORBIDDEN_PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Recursively detects prototype-pollution keys (`__proto__`, `constructor`, `prototype`)
+ * in parsed JSON objects BEFORE any schema or business logic processes them.
+ */
+export function hasForbiddenPrototypeKeys(value: unknown, depth: number = 0): boolean {
+  if (depth > 8 || value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) {
+    return value.some((item) => hasForbiddenPrototypeKeys(item, depth + 1));
+  }
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (FORBIDDEN_PROTOTYPE_KEYS.has(key)) return true;
+    if (hasForbiddenPrototypeKeys((value as Record<string, unknown>)[key], depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // Maximum ciphertext ceiling: Enterprise 500k UTF-8 chars (~1.0 MB for 2-byte Cyrillic) + AES-GCM/Base64/JSON overhead <= 1.6 MB.
 // Encrypted file binaries are uploaded directly to Supabase Storage (`burnnote-files`), NEVER stored inside ciphertext.
@@ -118,6 +138,7 @@ export const consumeNoteSchema = z
       .regex(CONSUME_PASSWORD_HASH_REGEX, 'Password hash attempt format is invalid.')
       .optional()
       .nullable(),
+    consumeTicket: z.string().max(512).optional().nullable(),
   })
   .strict();
 

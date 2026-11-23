@@ -99,6 +99,9 @@ export default function ViewNotePage() {
   const hasCheckedRef = useRef(false);
   const isConsumingRef = useRef(false);
   const activeKeyRef = useRef<string | null>(null);
+  const consumeTicketRef = useRef<string | null>(null);
+  const burnWallDeadlineRef = useRef<number | null>(null);
+  const burnMonoDeadlineRef = useRef<number | null>(null);
   const fileAccessRef = useRef<{ token: string; isFinalView: boolean; burned: boolean } | null>(null);
   const clipboardWipeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hasCopiedSecretRef = useRef(false);
@@ -243,6 +246,9 @@ export default function ViewNotePage() {
             setStage('ERROR');
             setErrorMessage(res.error || null);
           } else {
+            if ((res as any).consumeTicket) {
+              consumeTicketRef.current = (res as any).consumeTicket;
+            }
             setMetadata(res);
             setStage('PREVIEW_PROTECTION');
           }
@@ -317,20 +323,29 @@ export default function ViewNotePage() {
     }, 700);
   }, [isBurningAnimation, router, wipeEphemeralStorage, burnStorageFileIfFinal, previewObjectUrl, clearClipboardNow]);
 
-  // Screen burn countdown timer after reading (stable 1s interval; never recreated per tick)
+  // Anti-Tamper Screen Burn Countdown: Dual Wall-Clock + Monotonic performance.now() enforcement
+  // Defeats DevTools timer throttling, laptop sleep pause, and OS system-clock rollback tampering.
   const hasActiveCountdown = stage === 'REVEALED' && postReadSeconds !== null;
   useEffect(() => {
     if (!hasActiveCountdown) return;
-    const timer = setInterval(() => {
-      setPostReadSeconds((prev) => {
-        if (prev === null || prev <= 1) {
-          clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
+    const syncRemaining = () => {
+      const wallDeadline = burnWallDeadlineRef.current;
+      const monoDeadline = burnMonoDeadlineRef.current;
+      if (wallDeadline === null && monoDeadline === null) return;
+      const wallRemMs = wallDeadline !== null ? wallDeadline - Date.now() : Infinity;
+      const monoRemMs = monoDeadline !== null ? monoDeadline - performance.now() : Infinity;
+      const effectiveRemSec = Math.max(0, Math.ceil(Math.min(wallRemMs, monoRemMs) / 1000));
+      setPostReadSeconds(effectiveRemSec);
+    };
+    syncRemaining();
+    const timer = setInterval(syncRemaining, 500);
+    window.addEventListener('focus', syncRemaining);
+    document.addEventListener('visibilitychange', syncRemaining);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', syncRemaining);
+      document.removeEventListener('visibilitychange', syncRemaining);
+    };
   }, [hasActiveCountdown]);
 
   useEffect(() => {
@@ -393,10 +408,22 @@ export default function ViewNotePage() {
     try {
       setStage('DECRYPTING');
 
-      const result = await consumeNoteAction(noteId, passwordHashAttempt);
+      let result = await consumeNoteAction(noteId, passwordHashAttempt, consumeTicketRef.current);
+
+      // If the page sat idle >30 min and the IP-bound ticket expired, perform one seamless refresh
+      if (!result.success && (result as any).ticketExpired) {
+        const refreshed = await getNoteMetadataAction(noteId);
+        if (refreshed.exists && (refreshed as any).consumeTicket) {
+          consumeTicketRef.current = (refreshed as any).consumeTicket;
+          result = await consumeNoteAction(noteId, passwordHashAttempt, consumeTicketRef.current);
+        }
+      }
 
       if (!result.success) {
         if (result.passwordFailed) {
+          if ((result as any).nextConsumeTicket) {
+            consumeTicketRef.current = (result as any).nextConsumeTicket;
+          }
           setStage('PREVIEW_PROTECTION');
           setPasswordError(result.message || 'Incorrect password.');
           return;
@@ -475,16 +502,22 @@ export default function ViewNotePage() {
               : 300;
           const safeTimer = ALLOWED_SCREEN_TIMERS.has(rawTimer) ? rawTimer : 300;
           if (safeTimer > 0) {
+            burnWallDeadlineRef.current = Date.now() + safeTimer * 1000;
+            burnMonoDeadlineRef.current = performance.now() + safeTimer * 1000;
             setPostReadSeconds(safeTimer);
             setInitialPostReadSeconds(safeTimer);
           }
         } else {
           setDecryptedContent(rawDecrypted);
+          burnWallDeadlineRef.current = Date.now() + 300 * 1000;
+          burnMonoDeadlineRef.current = performance.now() + 300 * 1000;
           setPostReadSeconds(300);
           setInitialPostReadSeconds(300);
         }
       } catch {
         setDecryptedContent(rawDecrypted);
+        burnWallDeadlineRef.current = Date.now() + 300 * 1000;
+        burnMonoDeadlineRef.current = performance.now() + 300 * 1000;
         setPostReadSeconds(300);
         setInitialPostReadSeconds(300);
       }

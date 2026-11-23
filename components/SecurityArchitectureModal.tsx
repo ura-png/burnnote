@@ -1,22 +1,40 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ShieldCheck, Key, Lock, Database, Flame, ServerOff } from 'lucide-react';
+import { X, ShieldCheck, ShieldAlert, Key, Lock, Database, Flame, ServerOff, Cpu } from 'lucide-react';
 import { useModals } from '@/context/ModalContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { verifyWebCryptoIntegrity } from '@/lib/security-and-crypto';
 
 export default function SecurityArchitectureModal() {
   const { isSecurityArchOpen, closeSecurityArch } = useModals();
   const { t, lang } = useLanguage();
+  const [selfTestState, setSelfTestState] = useState<'checking' | 'verified' | 'failed'>('checking');
+  const [selfTestReason, setSelfTestReason] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isSecurityArchOpen) return;
+    let active = true;
+    setSelfTestState('checking');
+    setSelfTestReason(null);
+    verifyWebCryptoIntegrity(true).then((res) => {
+      if (!active) return;
+      if (res.intact) {
+        setSelfTestState('verified');
+      } else {
+        setSelfTestState('failed');
+        setSelfTestReason(res.reason || null);
+      }
+    });
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeSecurityArch();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      active = false;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isSecurityArchOpen, closeSecurityArch]);
 
   if (!isSecurityArchOpen) return null;
@@ -54,6 +72,48 @@ export default function SecurityArchitectureModal() {
               {t.securityArch.title}
             </h2>
             <p className="text-sm text-[var(--color-text-secondary)]">{t.securityArch.subtitle}</p>
+          </div>
+
+          {/* Live Browser Anti-Tamper & v4 Cryptographic Self-Test */}
+          <div
+            className={`p-3.5 rounded-[var(--radius-element)] border text-xs flex items-start gap-3 ${
+              selfTestState === 'failed'
+                ? 'astryx-badge-danger'
+                : selfTestState === 'verified'
+                ? 'astryx-badge-success'
+                : 'astryx-panel'
+            }`}
+          >
+            {selfTestState === 'failed' ? (
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <Cpu className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-1 flex-1 min-w-0">
+              <div className="font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {selfTestState === 'checking'
+                    ? lang === 'uk'
+                      ? 'Виконується криптографічна самоперевірка браузера...'
+                      : 'Running live WebCrypto anti-tamper self-test...'
+                    : selfTestState === 'verified'
+                    ? lang === 'uk'
+                      ? 'Жива перевірка середовища пройдена (v4 Anti-Tamper Verified)'
+                      : 'Live Runtime Integrity Verified (v4 Anti-Tamper)'
+                    : lang === 'uk'
+                    ? 'Увага! Виявлено втручання в середовище браузера'
+                    : 'Warning: Browser runtime tampering detected'}
+                </span>
+                <span className="font-mono text-[10px] uppercase opacity-80">
+                  {selfTestState === 'verified' ? 'PASS · [native code]' : selfTestState.toUpperCase()}
+                </span>
+              </div>
+              <p className="opacity-90 leading-relaxed font-mono text-[11px]">
+                {selfTestState === 'failed' && selfTestReason
+                  ? selfTestReason
+                  : 'AES-256-GCM v4 + AAD · Length-Hiding Padding (512B+) · PBKDF2-600k · IP-Bound Shield Gate Ticket · Prototype & Frame Guard'}
+              </p>
+            </div>
           </div>
 
           {/* Pipeline Overview */}

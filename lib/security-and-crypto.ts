@@ -89,17 +89,79 @@ export async function generateMasterKey(): Promise<string> {
   return uint8ArrayToBase64(new Uint8Array(exportedRawKey));
 }
 
+const NOTE_V4_AAD_BYTES = new TextEncoder().encode("burnnote:v4:note:zk-envelope");
+const FILE_V4_AAD_BYTES = new TextEncoder().encode("burnnote:v4:file:zk-blob");
+
 /**
- * Encrypt note text using AES-256-GCM with a 16-byte random PBKDF2 salt and 12-byte IV.
- * Accepts an optional existing masterKeyBase64 to reuse a unified master key across note assets.
- * Returns the ciphertext (containing version:salt:iv:encryptedBytes) and the base64 URL fragment key.
+ * Compute deterministic length-hiding bucket size for v4 Zero-Knowledge padding.
+ * Hides exact plaintext length (e.g., 6-char PIN vs 24-word seed phrase) from network observers & DB,
+ * while strictly staying inside FREE (<= 8,500 chars) and ENTERPRISE (<= 1,600,000 chars) ciphertext caps.
+ */
+function computeV4PaddedFrameSize(plainByteLength: number): number {
+  const minFrame = 4 + plainByteLength; // 4-byte uint32 length header + plaintext bytes
+  if (minFrame <= 512) return 512;
+  if (minFrame <= 2048) return 2048;
+  if (minFrame <= 4096) return 4096;
+  if (minFrame <= 6144) return 6144;
+  if (minFrame <= 1_150_000) return Math.ceil(minFrame / 4096) * 4096;
+  return Math.ceil(minFrame / 256) * 256;
+}
+
+/**
+ * Fill a Uint8Array with CSPRNG bytes in <= 65,536-byte chunks (WebCrypto getRandomValues limit).
+ */
+function fillRandomBytes(target: Uint8Array): void {
+  const MAX_CHUNK = 65_536;
+  for (let offset = 0; offset < target.byteLength; offset += MAX_CHUNK) {
+    const end = Math.min(offset + MAX_CHUNK, target.byteLength);
+    window.crypto.getRandomValues(target.subarray(offset, end));
+  }
+}
+
+/**
+ * Pack plaintext UTF-8 bytes into a length-prefixed, CSPRNG-padded binary frame.
+ */
+function packLengthHiddenFrame(plainBytes: Uint8Array): Uint8Array {
+  const targetSize = computeV4PaddedFrameSize(plainBytes.byteLength);
+  const frame = new Uint8Array(targetSize);
+  const view = new DataView(frame.buffer);
+  view.setUint32(0, plainBytes.byteLength, false); // big-endian exact byte length
+  frame.set(plainBytes, 4);
+  if (targetSize > 4 + plainBytes.byteLength) {
+    fillRandomBytes(frame.subarray(4 + plainBytes.byteLength));
+  }
+  return frame;
+}
+
+/**
+ * Unpack a v4 length-hidden binary frame back to exact UTF-8 plaintext bytes.
+ */
+function unpackLengthHiddenFrame(frameBytes: Uint8Array): Uint8Array {
+  if (frameBytes.byteLength < 4) {
+    throw new Error("Corrupted v4 padded frame (too short).");
+  }
+  const view = new DataView(frameBytes.buffer, frameBytes.byteOffset, frameBytes.byteLength);
+  const plainLen = view.getUint32(0, false);
+  if (plainLen > frameBytes.byteLength - 4) {
+    throw new Error("Corrupted v4 padded frame (invalid length header).");
+  }
+  return frameBytes.subarray(4, 4 + plainLen);
+}
+
+/**
+ * Encrypt note text using AES-256-GCM (v4 Zero-Knowledge Envelope):
+ * - Length-hiding CSPRNG bucket padding (defeats traffic/DB length-oracle analysis)
+ * - Domain-separated Authenticated Associated Data (AAD) binding (defeats cross-context ciphertext substitution)
+ * - Continuous native WebCrypto anti-tamper guard
+ * Returns ciphertext in format `v4:<iv_base64>:<ciphertext_base64>` and the 256-bit Base64 key.
  */
 export async function encryptNote(
   text: string,
   existingMasterKeyBase64?: string
 ): Promise<{ ciphertext: string; encryptionKey: string }> {
-  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
-    throw new Error("Web Crypto API is only available in browser environments.");
+  const surface = assertNativeCryptoSurfaceSync();
+  if (!surface.intact) {
+    throw new Error(surface.reason || "Web Crypto API integrity check failed.");
   }
 
   let randomKey: CryptoKey;
@@ -108,6 +170,9 @@ export async function encryptNote(
   if (existingMasterKeyBase64) {
     encryptionKey = existingMasterKeyBase64;
     const rawKeyBytes = base64ToUint8Array(existingMasterKeyBase64);
+    if (rawKeyBytes.length !== 32) {
+      throw new Error("Invalid 256-bit AES-GCM key length.");
+    }
     randomKey = await window.crypto.subtle.importKey(
       "raw",
       rawKeyBytes as any,
@@ -129,26 +194,31 @@ export async function encryptNote(
   // 2. Generate 12-byte random IV
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
 
-  // 3. Encrypt payload with AES-256-GCM
-  const encodedData = new TextEncoder().encode(text);
+  // 3. Pack plaintext into length-hiding CSPRNG bucket frame & encrypt with AES-256-GCM + AAD
+  const plainBytes = new TextEncoder().encode(text);
+  const paddedFrame = packLengthHiddenFrame(plainBytes);
   const encryptedBuffer = await window.crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv as any },
+    {
+      name: "AES-GCM",
+      iv: iv as any,
+      additionalData: NOTE_V4_AAD_BYTES as any,
+    },
     randomKey,
-    encodedData as any
+    paddedFrame as any
   );
 
-  // 4. Pack into spec format: v3:<iv_base64>:<ciphertext_base64>
+  // 4. Pack into v4 format: v4:<iv_base64>:<ciphertext_base64>
   const ivB64 = uint8ArrayToBase64(iv);
   const cipherB64 = uint8ArrayToBase64(new Uint8Array(encryptedBuffer));
 
-  const ciphertext = `v3:${ivB64}:${cipherB64}`;
+  const ciphertext = `v4:${ivB64}:${cipherB64}`;
 
   return { ciphertext, encryptionKey };
 }
 
 /**
  * Decrypt note ciphertext using AES-256-GCM and the URL fragment key.
- * Supports v3 format (v3:<iv>:<cipher>), v2 format (v2:<salt>:<iv>:<cipher>), and legacy v1 format.
+ * Supports v4 (length-hidden + AAD), v3 (`v3:<iv>:<cipher>`), v2 (`v2:<salt>:<iv>:<cipher>`), and legacy v1.
  */
 export async function decryptNote(
   ciphertext: string,
@@ -160,6 +230,45 @@ export async function decryptNote(
   const integrity = await verifyWebCryptoIntegrity();
   if (!integrity.intact) {
     throw new Error(integrity.reason || "Web Crypto API integrity check failed.");
+  }
+
+  // 0. Parse v4 format: v4:<iv_base64>:<ciphertext_base64> (AAD + length-hiding padded frame)
+  if (ciphertext.startsWith("v4:")) {
+    const parts = ciphertext.split(":");
+    if (parts.length !== 3) {
+      throw new Error("Malformed v4 ciphertext envelope.");
+    }
+    const [, ivB64, cipherB64] = parts;
+    const iv = base64ToUint8Array(ivB64);
+    const data = base64ToUint8Array(cipherB64);
+    if (iv.length !== 12 || data.length < 20) {
+      throw new Error("Invalid v4 ciphertext IV or authentication tag length.");
+    }
+
+    const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
+    if (rawKeyBytes.length !== 32) {
+      throw new Error("Invalid 256-bit AES-GCM key length.");
+    }
+    const key = await window.crypto.subtle.importKey(
+      "raw",
+      rawKeyBytes as any,
+      { name: "AES-GCM" },
+      false,
+      ["decrypt"]
+    );
+
+    const decryptedBuffer = await window.crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: iv as any,
+        additionalData: NOTE_V4_AAD_BYTES as any,
+      },
+      key,
+      data as any
+    );
+
+    const unpacked = unpackLengthHiddenFrame(new Uint8Array(decryptedBuffer));
+    return new TextDecoder().decode(unpacked);
   }
 
   // 1. Parse v3 format: v3:<iv_base64>:<ciphertext_base64>
@@ -257,8 +366,9 @@ export async function derivePasswordCombinedMasterKey(
   saltBase64: string,
   iterations: number = PBKDF2_ITERATIONS
 ): Promise<string> {
-  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
-    throw new Error("Web Crypto API is only available in browser environments.");
+  const surface = assertNativeCryptoSurfaceSync();
+  if (!surface.intact) {
+    throw new Error(surface.reason || "Web Crypto API integrity check failed.");
   }
 
   const safeIterations = Math.min(1_000_000, Math.max(100_000, Math.floor(Number(iterations) || PBKDF2_ITERATIONS)));
@@ -324,8 +434,9 @@ export async function hashPassword(
   existingSaltB64?: string,
   iterations: number = PBKDF2_ITERATIONS
 ): Promise<string> {
-  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
-    throw new Error("Web Crypto API is only available in browser environments.");
+  const surface = assertNativeCryptoSurfaceSync();
+  if (!surface.intact) {
+    throw new Error(surface.reason || "Web Crypto API integrity check failed.");
   }
 
   // Clamp PBKDF2 iteration count to [100_000, 1_000_000] to prevent client-side CPU DoS
@@ -395,14 +506,16 @@ export async function hashPasswordLegacy(password: string): Promise<string> {
 }
 
 /**
- * Binary magic header for v3 Supabase Storage encrypted file blobs: "BNF3" (4 bytes)
- * Binary format: [4B "BNF3"][12B random IV][AES-256-GCM ciphertext + 16B auth tag]
+ * Binary magic headers for Supabase Storage encrypted file blobs:
+ * - "BNF4" (current): [4B "BNF4"][12B random IV][AES-256-GCM ciphertext + 16B tag with AAD "burnnote:v4:file:zk-blob"]
+ * - "BNF3" (legacy):  [4B "BNF3"][12B random IV][AES-256-GCM ciphertext + 16B tag]
  * Zero Base64 overhead — supports files up to 250 MB directly via Signed Upload URLs.
  */
+const BNF4_MAGIC = new Uint8Array([0x42, 0x4e, 0x46, 0x34]); // "BNF4"
 const BNF3_MAGIC = new Uint8Array([0x42, 0x4e, 0x46, 0x33]); // "BNF3"
 
 /**
- * Encrypt a file (up to 250 MB) client-side with AES-256-GCM into a raw binary Blob.
+ * Encrypt a file (up to 250 MB) client-side with AES-256-GCM + AAD (BNF4) into a raw binary Blob.
  * The key stays strictly inside #key=... in the browser and never touches the server.
  */
 export async function encryptFileToBlob(
@@ -415,12 +528,16 @@ export async function encryptFileToBlob(
   fileType: string;
   fileSize: number;
 }> {
-  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
-    throw new Error("Web Crypto API is only available in browser environments.");
+  const surface = assertNativeCryptoSurfaceSync();
+  if (!surface.intact) {
+    throw new Error(surface.reason || "Web Crypto API integrity check failed.");
   }
 
   const fileBuffer = await file.arrayBuffer();
   const rawKeyBytes = base64ToUint8Array(encryptionKeyBase64);
+  if (rawKeyBytes.length !== 32) {
+    throw new Error("Invalid 256-bit AES-GCM key length.");
+  }
 
   const key = await window.crypto.subtle.importKey(
     "raw",
@@ -432,12 +549,16 @@ export async function encryptFileToBlob(
 
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
   const encryptedBuffer = await window.crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv as any },
+    {
+      name: "AES-GCM",
+      iv: iv as any,
+      additionalData: FILE_V4_AAD_BYTES as any,
+    },
     key,
     fileBuffer as any
   );
 
-  const encryptedBlob = new Blob([BNF3_MAGIC, iv, new Uint8Array(encryptedBuffer)], {
+  const encryptedBlob = new Blob([BNF4_MAGIC, iv, new Uint8Array(encryptedBuffer)], {
     type: "application/octet-stream",
   });
 
@@ -452,26 +573,35 @@ export async function encryptFileToBlob(
 
 /**
  * Decrypt a binary encrypted ArrayBuffer downloaded from Supabase Storage Signed URL.
- * Supports both BNF3 header ([4B "BNF3"][12B IV][cipher]) and raw ([12B IV][cipher]).
+ * Supports BNF4 (with AAD), BNF3 (legacy), and raw ([12B IV][cipher]).
  */
 export async function decryptFileFromArrayBuffer(
   buffer: ArrayBuffer,
   encryptionKeyBase64: string,
   fileType: string
 ): Promise<Blob> {
-  if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
-    throw new Error("Web Crypto API is only available in browser environments.");
+  const surface = assertNativeCryptoSurfaceSync();
+  if (!surface.intact) {
+    throw new Error(surface.reason || "Web Crypto API integrity check failed.");
   }
 
   const bytes = new Uint8Array(buffer);
+  const hasBnf4Magic =
+    bytes.length >= 32 &&
+    bytes[0] === BNF4_MAGIC[0] &&
+    bytes[1] === BNF4_MAGIC[1] &&
+    bytes[2] === BNF4_MAGIC[2] &&
+    bytes[3] === BNF4_MAGIC[3];
+
   const hasBnf3Magic =
+    !hasBnf4Magic &&
     bytes.length >= 32 &&
     bytes[0] === BNF3_MAGIC[0] &&
     bytes[1] === BNF3_MAGIC[1] &&
     bytes[2] === BNF3_MAGIC[2] &&
     bytes[3] === BNF3_MAGIC[3];
 
-  const offset = hasBnf3Magic ? 4 : 0;
+  const offset = hasBnf4Magic || hasBnf3Magic ? 4 : 0;
   if (bytes.length < offset + 28) {
     throw new Error("Encrypted file buffer is truncated or corrupted.");
   }
@@ -491,7 +621,9 @@ export async function decryptFileFromArrayBuffer(
   );
 
   const decryptedBuffer = await window.crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: iv as any },
+    hasBnf4Magic
+      ? { name: "AES-GCM", iv: iv as any, additionalData: FILE_V4_AAD_BYTES as any }
+      : { name: "AES-GCM", iv: iv as any },
     key,
     cipherBytes as any
   );
@@ -1027,33 +1159,82 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthResu
 
 let webCryptoSelfTestPassed = false;
 
+const POLLUTION_CANARY_KEYS = [
+  'isAdmin',
+  'admin',
+  'role',
+  'plan',
+  'ciphertext',
+  'passwordHash',
+  'encryptionKey',
+  'burnToken',
+  'consumeTicket',
+];
+
 /**
- * Runtime WebCrypto Anti-Tamper & Cryptographic Self-Test Guard:
- * 1. Verifies that `crypto.getRandomValues` and `crypto.subtle.{generateKey,encrypt,decrypt,importKey}`
- *    are native browser implementations (`[native code]`) and have not been hooked/monkey-patched
- *    by malicious browser extensions or injected DOM scripts.
- * 2. Executes an ephemeral AES-256-GCM encrypt/decrypt round-trip + 1-bit tamper rejection test
- *    to ensure the browser's CSPRNG and AES-GCM authentication tag verification are intact.
+ * Continuous Synchronous Zero-Trust Runtime Anti-Tamper Guard (<0.05ms):
+ * Runs on EVERY encrypt / decrypt / key-derivation / password-hashing call (never cached!) to catch:
+ * 1. Late monkey-patching of WebCrypto APIs by malicious browser extensions or injected scripts
+ * 2. SSL-stripping / insecure HTTP downgrade contexts
+ * 3. Clickjacking / iframe UI redressing if a proxy stripped frame headers
+ * 4. Object.prototype pollution targeting auth/plan/crypto fields
  */
-export async function verifyWebCryptoIntegrity(): Promise<{
+export function assertNativeCryptoSurfaceSync(): {
   intact: boolean;
   reason?: string;
-}> {
-  if (webCryptoSelfTestPassed) {
-    return { intact: true };
-  }
+} {
   if (typeof window === 'undefined' || !window.crypto || !window.crypto.subtle) {
     return { intact: false, reason: 'Web Crypto API недоступний у цьому середовищі.' };
   }
 
+  // 1. Secure context enforcement (HTTPS or localhost)
+  const hostname = window.location?.hostname || '';
+  const isLocalDev = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+  if (!window.isSecureContext && !isLocalDev) {
+    return {
+      intact: false,
+      reason: 'Незахищене з’єднання (HTTP downgrade). Криптографічні операції дозволені лише через HTTPS.',
+    };
+  }
+
+  // 2. Runtime frame-busting guard (defense-in-depth beyond X-Frame-Options: DENY)
+  try {
+    if (window.top !== window.self) {
+      return {
+        intact: false,
+        reason: 'Виявлено вбудовування в iframe (Clickjacking Shield). Відкрийте BurnNote у власній вкладці.',
+      };
+    }
+  } catch {
+    return {
+      intact: false,
+      reason: 'Виявлено крос-доменне вбудовування в iframe (Clickjacking Shield).',
+    };
+  }
+
+  // 3. Object.prototype pollution canary
+  const proto = Object.prototype as Record<string, unknown>;
+  for (const key of POLLUTION_CANARY_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(proto, key)) {
+      return {
+        intact: false,
+        reason: `Виявлено пошкодження середовища виконання (Prototype Pollution: ${key}). Операцію заблоковано.`,
+      };
+    }
+  }
+
+  // 4. Continuous native [native code] verification of ALL critical WebCrypto primitives
   try {
     const fnToString = Function.prototype.toString;
     const criticalFns: Array<[string, Function]> = [
       ['getRandomValues', window.crypto.getRandomValues],
       ['generateKey', window.crypto.subtle.generateKey],
+      ['importKey', window.crypto.subtle.importKey],
+      ['exportKey', window.crypto.subtle.exportKey],
       ['encrypt', window.crypto.subtle.encrypt],
       ['decrypt', window.crypto.subtle.decrypt],
-      ['importKey', window.crypto.subtle.importKey],
+      ['deriveBits', window.crypto.subtle.deriveBits],
+      ['digest', window.crypto.subtle.digest],
     ];
 
     for (const [name, fn] of criticalFns) {
@@ -1068,7 +1249,33 @@ export async function verifyWebCryptoIntegrity(): Promise<{
         };
       }
     }
+  } catch {
+    return { intact: false, reason: 'Не вдалося перевірити автентичність нативних API браузера.' };
+  }
 
+  return { intact: true };
+}
+
+/**
+ * Runtime WebCrypto Anti-Tamper & Cryptographic Self-Test Guard:
+ * 1. ALWAYS re-verifies native WebCrypto surface, HTTPS context, frame isolation & prototype integrity.
+ * 2. Executes an ephemeral AES-256-GCM + AAD encrypt/decrypt round-trip + 1-bit tamper rejection test
+ *    + AAD mismatch rejection test to confirm browser CSPRNG and GCM tag verification are intact.
+ */
+export async function verifyWebCryptoIntegrity(forceFullSelfTest: boolean = false): Promise<{
+  intact: boolean;
+  reason?: string;
+}> {
+  const surface = assertNativeCryptoSurfaceSync();
+  if (!surface.intact) {
+    return surface;
+  }
+
+  if (webCryptoSelfTestPassed && !forceFullSelfTest) {
+    return { intact: true };
+  }
+
+  try {
     // CSPRNG non-zero entropy sanity check
     const probe = new Uint8Array(16);
     window.crypto.getRandomValues(probe);
@@ -1076,18 +1283,26 @@ export async function verifyWebCryptoIntegrity(): Promise<{
       return { intact: false, reason: 'Помилка генератора випадкових чисел (CSPRNG низької ентропії).' };
     }
 
-    // Ephemeral AES-256-GCM known round-trip + authentication tag tamper rejection check
+    // Ephemeral AES-256-GCM + AAD round-trip + 1-bit ciphertext & AAD tamper rejection check
     const testKey = await window.crypto.subtle.generateKey(
       { name: 'AES-GCM', length: 256 },
       false,
       ['encrypt', 'decrypt']
     );
     const iv = window.crypto.getRandomValues(new Uint8Array(12));
-    const sentinel = new TextEncoder().encode('burnnote_zk_selftest_v1');
-    const ctBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, testKey, sentinel);
-    const ptBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, testKey, ctBuf);
+    const sentinel = new TextEncoder().encode('burnnote_zk_selftest_v4');
+    const ctBuf = await window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: NOTE_V4_AAD_BYTES },
+      testKey,
+      sentinel
+    );
+    const ptBuf = await window.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: NOTE_V4_AAD_BYTES },
+      testKey,
+      ctBuf
+    );
     const decoded = new TextDecoder().decode(ptBuf);
-    if (decoded !== 'burnnote_zk_selftest_v1') {
+    if (decoded !== 'burnnote_zk_selftest_v4') {
       return { intact: false, reason: 'Помилка самодіагностики AES-256-GCM.' };
     }
 
@@ -1096,12 +1311,31 @@ export async function verifyWebCryptoIntegrity(): Promise<{
     tampered[0] ^= 0xff;
     let tamperRejected = false;
     try {
-      await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, testKey, tampered);
+      await window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv, additionalData: NOTE_V4_AAD_BYTES },
+        testKey,
+        tampered
+      );
     } catch {
       tamperRejected = true;
     }
     if (!tamperRejected) {
       return { intact: false, reason: 'Критична помилка перевірки тегу автентичності AES-GCM.' };
+    }
+
+    // Wrong AAD must also be rejected cryptographically
+    let aadMismatchRejected = false;
+    try {
+      await window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv, additionalData: FILE_V4_AAD_BYTES },
+        testKey,
+        ctBuf
+      );
+    } catch {
+      aadMismatchRejected = true;
+    }
+    if (!aadMismatchRejected) {
+      return { intact: false, reason: 'Критична помилка перевірки AAD автентичності AES-GCM.' };
     }
 
     webCryptoSelfTestPassed = true;

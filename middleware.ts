@@ -8,11 +8,23 @@ const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const SCANNER_UA_REGEX =
   /\b(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|hydra|acunetix|nessus|openvas|burpcollaborator|havij|commix|wpscan|skipfish|paros|jaeles|feroxbuster|dalfox)\b/i;
 
+const LINK_PREVIEW_BOT_UA_REGEX =
+  /\b(TelegramBot|WhatsApp|Discordbot|Slackbot|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|SkypeUriPreview|Proofpoint|Mimecast|Google-InspectionTool|bingpreview)\b/i;
+
+const FORBIDDEN_OVERRIDE_HEADERS = [
+  'x-middleware-subrequest',
+  'x-original-url',
+  'x-rewrite-url',
+  'x-http-method-override',
+  'x-method-override',
+  'x-http-method',
+];
+
 const EXPLOIT_URL_PATTERN =
-  /(\$\{jndi:|%24%7bjndi:|\.\.[/\\]|\.\.;[/\\]|\.\.%2f|\.\.%5c|%2525|%00|<script|%3cscript|javascript:|vbscript:|on(?:error|load)\s*=|union(?:\+|%20|%09|\/\*.*?\*\/)+select|etc\/passwd|proc\/self|win\.ini)/i;
+  /(\$\{jndi:|%24%7bjndi:|\.\.[/\\]|\.\.;[/\\]|\.\.%2f|\.\.%5c|%c0%af|%e0%80%af|%2525|%00|<script|%3cscript|javascript:|vbscript:|on(?:error|load)\s*=|union(?:\+|%20|%09|\/\*.*?\*\/)+select|etc\/passwd|proc\/self|win\.ini|__proto__|constructor\s*\[|prototype\s*\[|\{\{.*?\}|<\%)/i;
 
 const HONEYPOT_PATH_REGEX =
-  /^\/(\.env(\..+)?|api\/\.env(\..+)?|\.git(\/.*)?|\.aws(\/.*)?|\.ssh(\/.*)?|wp-login\.php|wp-admin(\/.*)?|wp-includes(\/.*)?|wp-config\.php|xmlrpc\.php|phpmyadmin(\/.*)?|pma(\/.*)?|adminer(\.php)?|phpinfo\.php|admin\.php|config\.php|backup\.(sql|zip|tar\.gz|tgz|bak)|dump\.sql|db\.sql|server-status|actuator(\/.*)?|debug\/pprof(\/.*)?|telescope(\/.*)?|solr(\/.*)?|cgi-bin(\/.*)?|\.DS_Store|vendor\/phpunit(\/.*)?)$/i;
+  /^\/(\.env(\..+)?|api\/\.env(\..+)?|\.git(\/.*)?|\.aws(\/.*)?|\.ssh(\/.*)?|\.htaccess|\.htpasswd|docker-compose\.ya?ml|dockerfile|swagger\.json|graphql|api\/graphql|sftp-config\.json|id_rsa|credentials\.json|wp-login\.php|wp-admin(\/.*)?|wp-includes(\/.*)?|wp-content(\/.*)?|wp-config\.php|xmlrpc\.php|phpmyadmin(\/.*)?|pma(\/.*)?|adminer(\.php)?|phpinfo\.php|admin\.php|config\.php|backup\.(sql|zip|tar\.gz|tgz|bak)|dump\.sql|db\.sql|server-status|actuator(\/.*)?|debug\/pprof(\/.*)?|telescope(\/.*)?|solr(\/.*)?|cgi-bin(\/.*)?|\.DS_Store|vendor\/phpunit(\/.*)?)$/i;
 
 function isSameOriginUrl(urlValue: string | null, host: string | null): boolean {
   if (!urlValue || !host) return false;
@@ -37,18 +49,30 @@ export function middleware(request: NextRequest) {
     return new NextResponse('URI Too Long', { status: 414 });
   }
 
-  // 0C. Defense-in-depth against CVE-2025-29927 middleware subrequest spoofing
-  if (request.headers.get('x-middleware-subrequest')) {
-    return NextResponse.json(
-      { success: false, error: 'Forbidden request header.' },
-      { status: 403 }
-    );
+  // 0C. Defense-in-depth against CVE-2025-29927 middleware subrequest spoofing & URL/method override WAF bypass headers
+  for (const forbiddenHeader of FORBIDDEN_OVERRIDE_HEADERS) {
+    if (request.headers.get(forbiddenHeader)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden request override header.' },
+        { status: 403 }
+      );
+    }
   }
 
-  // 0D. Block known automated vulnerability scanners & exploit payloads at Edge (0 DB cost)
+  // 0D. Block known automated vulnerability scanners, link-preview burners on mutations, & exploit payloads at Edge (0 DB cost)
   const userAgent = request.headers.get('user-agent') || '';
   if (userAgent.length > 1024 || SCANNER_UA_REGEX.test(userAgent)) {
     return new NextResponse('Forbidden', { status: 403 });
+  }
+  if (
+    STATE_CHANGING_METHODS.has(request.method.toUpperCase()) &&
+    pathname.toLowerCase().startsWith('/api/notes') &&
+    LINK_PREVIEW_BOT_UA_REGEX.test(userAgent)
+  ) {
+    return NextResponse.json(
+      { success: false, error: 'Link-preview bots are not permitted to access secrets.' },
+      { status: 403 }
+    );
   }
 
   const fullTarget = `${pathname}${search}`;
