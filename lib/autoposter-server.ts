@@ -684,23 +684,27 @@ async function maybeAiRewrite(
     }
 
     if (geminiKey) {
-      const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.85, maxOutputTokens: 240 },
-          }),
-          signal: AbortSignal.timeout(8000),
+      const models = process.env.GEMINI_MODEL
+        ? [process.env.GEMINI_MODEL.trim()]
+        : ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemma-4-26b-a4b-it'];
+      for (const model of models) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.85, maxOutputTokens: 350 },
+            }),
+            signal: AbortSignal.timeout(9000),
+          }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+          if (text.length >= 40) return text;
         }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-        if (text.length >= 40) return text;
       }
     }
   } catch {
