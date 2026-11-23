@@ -1,0 +1,119 @@
+{
+  "name": "BurnNote Autoposter (Telegram Control + Scheduler)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Hourly Scheduler (with per-channel cooldown)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 260]
+    },
+    {
+      "parameters": {
+        "command": "node /workspace/autoposter/src/index.mjs --once"
+      },
+      "id": "run-cycle-cmd",
+      "name": "Run BurnNote Autoposter Cycle",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [520, 260]
+    },
+    {
+      "parameters": {
+        "updates": ["message"]
+      },
+      "id": "telegram-trigger",
+      "name": "Telegram Admin Command Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 500],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "BurnNote BotFather Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ String($json.message.chat.id) }}",
+              "operation": "equals",
+              "value2": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}"
+            }
+          ]
+        }
+      },
+      "id": "admin-guard",
+      "name": "Admin Chat ID Guard",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [520, 500]
+    },
+    {
+      "parameters": {
+        "command": "node /workspace/autoposter/src/index.mjs --once"
+      },
+      "id": "manual-run-cmd",
+      "name": "Execute Manual Run",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [800, 480]
+    }
+  ],
+  "connections": {
+    "Hourly Scheduler (with per-channel cooldown)": {
+      "main": [
+        [
+          {
+            "node": "Run BurnNote Autoposter Cycle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Admin Command Trigger": {
+      "main": [
+        [
+          {
+            "node": "Admin Chat ID Guard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Admin Chat ID Guard": {
+      "main": [
+        [
+          {
+            "node": "Execute Manual Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "notes": "Import this workflow into n8n if you prefer visual scheduling. Note: the standalone Node.js service (npm run autoposter:start) already includes full Telegram polling (/status, /pause, /resume, /run_now, /queue, /add_post, inline approvals) and built-in scheduler with jitter."
+  }
+}

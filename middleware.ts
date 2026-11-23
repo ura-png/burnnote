@@ -175,7 +175,9 @@ export function middleware(request: NextRequest) {
     }
 
     // Exempt server-to-server webhook & cron endpoints authenticated via cryptographic HMAC / Bearer secret
-    const isWebhookRoute = lowerPath.startsWith('/api/billing/webhook/');
+    const isWebhookRoute =
+      lowerPath.startsWith('/api/billing/webhook/') ||
+      lowerPath === '/api/autoposter/webhook';
     const isCronRoute = lowerPath.startsWith('/api/cron/');
     const isCspReportRoute = lowerPath === '/api/security/csp-report';
 

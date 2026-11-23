@@ -1,0 +1,21 @@
+name: BurnNote 24/7 Autoposter Cron
+
+on:
+  schedule:
+    # Runs every hour (per-channel cooldowns inside Supabase prevent spamming)
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-autoposter:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger BurnNote Autoposter Cron Endpoint
+        run: |
+          APP_URL="${{ vars.AUTOPOSTER_APP_URL }}"
+          if [ -z "$APP_URL" ]; then
+            APP_URL="https://burnnote-vault.vercel.app"
+          fi
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${APP_URL}/api/cron/autoposter"

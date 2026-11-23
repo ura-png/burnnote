@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "autoposter:start": "node autoposter/src/index.mjs",
+    "autoposter:once": "node autoposter/src/index.mjs --once",
+    "autoposter:test": "node --test autoposter/test/autoposter.test.mjs",
+    "autoposter:cloud:webhook": "node autoposter/scripts/setup-cloud.mjs --register-webhook"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
