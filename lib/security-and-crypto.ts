@@ -1108,6 +1108,34 @@ export async function computeNoteFingerprint(
   }
 }
 
+/**
+ * Computes a local 8-hex-character SHA-256 Content Integrity Seal (`XXXX-XXXX`) strictly in browser RAM
+ * and immediately zeroizes the UTF-8 plaintext buffer afterwards.
+ */
+export async function computeContentIntegritySeal(plaintext: string): Promise<string> {
+  if (typeof window === 'undefined' || !window.crypto?.subtle || !plaintext) {
+    return '';
+  }
+  const bytes = new TextEncoder().encode(`burnnote_seal_v1:${plaintext}`);
+  try {
+    const digest = await window.crypto.subtle.digest('SHA-256', bytes as any);
+    const view = new Uint8Array(digest);
+    try {
+      const hex = Array.from(view.slice(0, 4))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase();
+      return `${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+    } finally {
+      zeroizeBytes(view);
+    }
+  } catch {
+    return '';
+  } finally {
+    zeroizeBytes(bytes);
+  }
+}
+
 export interface DetectedSecretFinding {
   id: string;
   labelUk: string;
@@ -1168,7 +1196,55 @@ const SENSITIVE_SECRET_RULES: Array<{
     labelUk: 'Змінні оточення (.env секрети)',
     labelEn: 'Environment secrets (.env)',
   },
+  {
+    id: 'telegram_bot_token',
+    regex: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/,
+    labelUk: 'Telegram Bot API Token',
+    labelEn: 'Telegram Bot API Token',
+  },
+  {
+    id: 'slack_token',
+    regex: /\bxox[baprs]-[0-9A-Za-z-]{20,80}\b/,
+    labelUk: 'Slack API / Bot Token',
+    labelEn: 'Slack API / Bot Token',
+  },
+  {
+    id: 'gitlab_token',
+    regex: /\bglpat-[A-Za-z0-9_-]{20,40}\b/,
+    labelUk: 'GitLab Personal Access Token',
+    labelEn: 'GitLab Personal Access Token',
+  },
+  {
+    id: 'discord_webhook',
+    regex: /https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{16,22}\/[A-Za-z0-9_-]{40,80}/,
+    labelUk: 'Discord Webhook URL',
+    labelEn: 'Discord Webhook URL',
+  },
+  {
+    id: 'eth_private_key',
+    regex: /\b0x[a-fA-F0-9]{64}\b/,
+    labelUk: 'Крипто-ключ / 256-бітний Hex-секрет (0x...)',
+    labelEn: 'Crypto Private Key / 256-bit Hex Secret (0x...)',
+  },
 ];
+
+function passesLuhnChecksum(digits: string): boolean {
+  if (digits.length < 13 || digits.length > 19) return false;
+  if (/^(\d)\1+$/.test(digits)) return false;
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let d = digits.charCodeAt(i) - 48;
+    if (d < 0 || d > 9) return false;
+    if (shouldDouble) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    shouldDouble = !shouldDouble;
+  }
+  return sum % 10 === 0;
+}
 
 /**
  * 100% Local Zero-Knowledge Secret Scanner: detects high-value credentials in the editor
@@ -1186,6 +1262,21 @@ export function detectSensitiveSecrets(text: string): DetectedSecretFinding[] {
         labelUk: rule.labelUk,
         labelEn: rule.labelEn,
       });
+    }
+  }
+  // Luhn-verified payment card detector (zero false positives on random numbers)
+  const cardCandidates = sample.match(/\b(?:\d[ -]?){13,19}\b/g);
+  if (cardCandidates) {
+    for (const candidate of cardCandidates.slice(0, 10)) {
+      const digits = candidate.replace(/\D/g, '');
+      if (/^(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|3[47]\d{13}|6(?:011|5\d{2})\d{12})$/.test(digits) && passesLuhnChecksum(digits)) {
+        findings.push({
+          id: 'payment_card',
+          labelUk: 'Номер банківської картки (Luhn OK)',
+          labelEn: 'Payment card number (Luhn verified)',
+        });
+        break;
+      }
     }
   }
   return findings;

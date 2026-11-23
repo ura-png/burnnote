@@ -33,6 +33,7 @@ import {
   inspectFileSecurity,
   sanitizeAttachmentFilename,
   computeNoteFingerprint,
+  computeContentIntegritySeal,
   normalizeSplitDecryptionKey,
 } from '@/lib/security-and-crypto';
 import { getNoteMetadataAction, consumeNoteAction } from '@/app/actions';
@@ -96,6 +97,8 @@ export default function ViewNotePage() {
   const [isScreenBlurred, setIsScreenBlurred] = useState(false);
   const [domTamperAlert, setDomTamperAlert] = useState<string | null>(null);
   const [linkFingerprint, setLinkFingerprint] = useState<string>('');
+  const [contentSeal, setContentSeal] = useState<string>('');
+  const [cipherProtocol, setCipherProtocol] = useState<string>('v4');
 
   const hasCheckedRef = useRef(false);
   const isConsumingRef = useRef(false);
@@ -439,6 +442,14 @@ export default function ViewNotePage() {
         throw new Error('Ciphertext payload missing.');
       }
 
+      setCipherProtocol(
+        result.ciphertext.startsWith('v4:')
+          ? 'v4 AES-256-GCM + AAD'
+          : result.ciphertext.startsWith('v3:')
+          ? 'v3 AES-256-GCM'
+          : 'AES-256-GCM'
+      );
+
       if ((result as any).fileDownloadToken) {
         fileAccessRef.current = {
           token: (result as any).fileDownloadToken,
@@ -475,7 +486,13 @@ export default function ViewNotePage() {
       try {
         const parsed = JSON.parse(rawDecrypted);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          setDecryptedContent(typeof parsed.text === 'string' ? parsed.text : '');
+          const textVal = typeof parsed.text === 'string' ? parsed.text : '';
+          setDecryptedContent(textVal);
+          if (textVal) {
+            computeContentIntegritySeal(textVal).then((seal) => {
+              if (seal) setContentSeal(seal);
+            });
+          }
           if (parsed.isCodeSnippet === true) {
             setIsCodeMode(true);
           }
@@ -555,8 +572,18 @@ export default function ViewNotePage() {
           }
         }
       }
-      if (stage === 'REVEALED' && (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey))) {
-        setIsScreenBlurred(true);
+      if (stage === 'REVEALED') {
+        const lowerKey = (e.key || '').toLowerCase();
+        // Intercept Print (Ctrl/Cmd+P) & Save Page (Ctrl/Cmd+S) so decrypted secrets are never dumped to PDF/HTML
+        if ((e.ctrlKey || e.metaKey) && (lowerKey === 'p' || lowerKey === 's')) {
+          e.preventDefault();
+          setIsScreenBlurred(true);
+          return;
+        }
+        // Anti-Screenshot: PrintScreen or macOS Cmd+Shift+3/4/5
+        if (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey)) {
+          setIsScreenBlurred(true);
+        }
       }
     };
 
@@ -1224,7 +1251,11 @@ export default function ViewNotePage() {
               </div>
             )}
 
-            <div className="relative" ref={secretViewportRef}>
+            <div
+              className="relative"
+              ref={secretViewportRef}
+              onDragStart={(e) => e.preventDefault()}
+            >
               <div className="print-blocked-notice">
                 BurnNote Zero-Knowledge Security: printing or saving decrypted secrets to PDF is disabled.
               </div>
@@ -1279,6 +1310,27 @@ export default function ViewNotePage() {
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Cryptographic Verification Strip (Zero-Knowledge Integrity Seal) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono text-[var(--color-text-tertiary)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-[var(--color-success-text)]">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{cipherProtocol}</span>
+                </span>
+                {contentSeal && (
+                  <>
+                    <span>·</span>
+                    <span title="Local SHA-256 plaintext integrity seal">
+                      SEAL {contentSeal}
+                    </span>
+                  </>
+                )}
+              </div>
+              <span className="hidden sm:inline">
+                {lang === 'uk' ? 'Shift+Esc — миттєве стирання (<10мс)' : 'Shift+Esc — instant panic wipe (<10ms)'}
+              </span>
             </div>
           </div>
 

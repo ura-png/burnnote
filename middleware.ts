@@ -2,8 +2,21 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
 
-const BLOCKED_HTTP_METHODS = new Set(['TRACE', 'TRACK', 'CONNECT', 'DEBUG']);
+const BLOCKED_HTTP_METHODS = new Set([
+  'TRACE',
+  'TRACK',
+  'CONNECT',
+  'DEBUG',
+  'PROPFIND',
+  'PROPPATCH',
+  'MKCOL',
+  'COPY',
+  'MOVE',
+  'LOCK',
+  'UNLOCK',
+]);
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/;
 
 const SCANNER_UA_REGEX =
   /\b(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|hydra|acunetix|nessus|openvas|burpcollaborator|havij|commix|wpscan|skipfish|paros|jaeles|feroxbuster|dalfox)\b/i;
@@ -39,9 +52,22 @@ export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const isServerAction = Boolean(request.headers.get('next-action'));
 
-  // 0A. Block dangerous / legacy HTTP methods
+  // 0A. Block dangerous / legacy / WebDAV HTTP methods
   if (BLOCKED_HTTP_METHODS.has(request.method.toUpperCase())) {
     return new NextResponse(null, { status: 405 });
+  }
+
+  // 0A2. Block CL.TE / TE.CL HTTP Request Smuggling (dual Content-Length + Transfer-Encoding headers)
+  if (request.headers.get('transfer-encoding') && request.headers.get('content-length')) {
+    return new NextResponse('Bad Request', { status: 400 });
+  }
+
+  // 0A3. Block ASCII control-char / null-byte injection in routing & origin headers
+  for (const hName of ['host', 'origin', 'referer', 'x-forwarded-host']) {
+    const hVal = request.headers.get(hName);
+    if (hVal && CONTROL_CHAR_REGEX.test(hVal)) {
+      return new NextResponse('Forbidden', { status: 403 });
+    }
   }
 
   // 0B. Reject absurdly long URLs (prevents URL buffer / cache-key DoS)
@@ -145,8 +171,25 @@ export function middleware(request: NextRequest) {
     // Exempt server-to-server webhook & cron endpoints authenticated via cryptographic HMAC / Bearer secret
     const isWebhookRoute = lowerPath.startsWith('/api/billing/webhook/');
     const isCronRoute = lowerPath.startsWith('/api/cron/');
+    const isCspReportRoute = lowerPath === '/api/security/csp-report';
 
-    if (STATE_CHANGING_METHODS.has(request.method.toUpperCase()) && !isWebhookRoute && !isCronRoute) {
+    // Cross-Site XS-Leaks / JSON Timing Probe Shield on private GET /api/* endpoints
+    if (request.method.toUpperCase() === 'GET' && !isCronRoute) {
+      const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+      const isPrivateGetApi =
+        lowerPath.startsWith('/api/admin/') ||
+        lowerPath === '/api/auth/session' ||
+        lowerPath === '/api/billing/status' ||
+        lowerPath === '/api/security/challenge';
+      if (isPrivateGetApi && secFetchSite === 'cross-site') {
+        return NextResponse.json(
+          { success: false, error: 'Cross-site access to private API endpoint is forbidden (403).' },
+          { status: 403 }
+        );
+      }
+    }
+
+    if (STATE_CHANGING_METHODS.has(request.method.toUpperCase()) && !isWebhookRoute && !isCronRoute && !isCspReportRoute) {
       const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase();
       if (secFetchSite === 'cross-site') {
         return NextResponse.json(

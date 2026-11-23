@@ -1357,6 +1357,18 @@ async function isUserAdmin(): Promise<boolean> {
 }
 
 /**
+ * Per-session distributed rate limit for privileged admin mutations (prevents automated runaway bulk actions).
+ */
+async function checkAdminMutationRateLimit(
+  adminSession: AdminSessionPayload,
+  bucket: string = 'mutate',
+  maxRequests: number = 40,
+  windowSeconds: number = 60
+): Promise<boolean> {
+  return checkDistributedRateLimit(`admin:${bucket}`, adminSession.jti || adminSession.ip, maxRequests, windowSeconds);
+}
+
+/**
  * Record every administrative action into public.admin_audit_logs (Spec 5.2)
  */
 async function recordAdminAuditLog(
@@ -1460,6 +1472,9 @@ export async function adminUpdateUserPlanAction(input: {
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'set_plan', 30, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
+  }
 
   const cleanUserId = (input.userId || '').trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanUserId)) {
@@ -1530,6 +1545,9 @@ export async function adminBlockIpAction(targetIp: string): Promise<{ success: b
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
   }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'block_ip', 40, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
+  }
   const cleanIp = (targetIp || '').trim();
   if (!isValidIp(cleanIp)) {
     return { success: false, error: 'Невалідна IP-адреса.' };
@@ -1547,6 +1565,9 @@ export async function adminUnblockIpAction(targetIp: string): Promise<{ success:
   const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'unblock_ip', 40, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
   }
   const cleanIp = typeof targetIp === 'string' ? targetIp.trim().slice(0, 64) : '';
   if (!cleanIp || !/^[0-9a-fA-F:./]+$/.test(cleanIp)) {
@@ -1568,6 +1589,9 @@ export async function adminBlockIpWithDurationAction(input: {
   const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'block_ip_dur', 40, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
   }
   const cleanIp = (input.ip || '').trim();
   if (!isValidIp(cleanIp)) {
@@ -2189,6 +2213,7 @@ export async function getAdminTelemetryAction(): Promise<{
           'BILLING_WEBHOOK_INVALID_SIG',
           'PARAMETER_TAMPERING',
           'NOTE_ENUMERATION_BLOCKED',
+          'CSP_VIOLATION',
         ]);
         for (const ev of last24hEvents as Array<{ action: string; created_at: string }>) {
           const ts = new Date(ev.created_at).getTime();
@@ -2875,6 +2900,9 @@ export async function adminGrantPlanByEmailAction(input: {
   const adminSession = await getAdminSession();
   if (!adminSession) {
     return { success: false, error: 'Доступ заборонено (403 Forbidden).' };
+  }
+  if (!(await checkAdminMutationRateLimit(adminSession, 'grant_email', 20, 60))) {
+    return { success: false, error: 'Перевищено ліміт адміністративних операцій. Зачекайте 1 хвилину.' };
   }
 
   const cleanEmail = (input.email || '').trim().toLowerCase();

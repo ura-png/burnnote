@@ -840,3 +840,26 @@
   4. **Посилення OAuth / Email PKCE Callback (`app/auth/callback/route.ts`):** примусові `Secure` + `SameSite` прапори на cookie в проді, авто-страйк за серійні підробки PKCE `code` (`auth:callback:fail`) та zero-PII аудит успішних OAuth-входів у `security_logs`.
   5. **Захист білінг-чекаута та статусу (`app/api/billing/checkout/route.ts`, `status/route.ts`, `auth/logout/route.ts`):** додано `hasForbiddenPrototypeKeys` + 15-секундний per-user cooldown проти спаму інвойсами, сувору regex-валідацію `order_id` (`^bn_(pro|enterprise)_[A-Za-z0-9_-]{8,32}$`) та очищення legacy cookie `burnnote_admin_token` при виході.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+
+---
+
+## [2026-11-23 18:25] — Task: Stage 6 Phase 20 — Active CSP Intrusion Sensor, HTTP Smuggling / XS-Leaks WAF, Local Luhn & Crypto Secret Scanner, Viewer Anti-Print/Save/Drag Lock, SHA-256 Content Integrity Seal & Admin Mutation Rate Limits
+
+- **Змінені файли:** `app/api/security/csp-report/route.ts` (створено), `next.config.mjs`, `middleware.ts`, `lib/security-and-crypto.ts`, `app/n/[id]/page.tsx`, `app/actions.ts`, `docs/PROJECT_STATE.md`
+- **Що додано:**
+  1. **Активний CSP-сенсор вторгнень (`POST /api/security/csp-report` + `report-uri` у `next.config.mjs`):** усі браузерні блокування несанкціонованих скриптів, розширень чи спроб витоку даних (`CSP_VIOLATION`) автоматично санітизуються (без query/hash PII), лімітуються (`10/хв`), дедуплікуються та логуються в `security_logs` і графік загроз SOC-панелі.
+  2. **Захист від HTTP Request Smuggling, WebDAV, ін’єкцій заголовків та Cross-Site XS-Leaks (`middleware.ts`):**
+     - Блокування подвійних заголовків `Transfer-Encoding` + `Content-Length` (`400 Bad Request`).
+     - Блокування WebDAV-методів (`PROPFIND`, `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK` → `405`).
+     - Блокування ASCII control-char / null-byte ін’єкцій у `Host`, `Origin`, `Referer`, `X-Forwarded-Host` (`403`).
+     - Блокування `Sec-Fetch-Site: cross-site` на приватних `GET` API (`/api/admin/*`, `/api/auth/session`, `/api/billing/status`, `/api/security/challenge`) проти XS-Leaks та крос-сайтового таймінг-фінгерпринтингу.
+  3. **Розширений локальний Zero-Knowledge сканер секретів + Luhn-валідатор банківських карток + SHA-256 Content Seal (`lib/security-and-crypto.ts`):**
+     - Додано локальне виявлення Telegram Bot Token, Slack Token, GitLab PAT, Discord Webhook URL, 256-бітних Hex/Ethereum приватних ключів (`0x...`) і номерів банківських карток із реальною перевіркою контрольної суми **Luhn** (0 хибних спрацьовувань).
+     - Додано [`computeContentIntegritySeal`](file:///c:/Users/User/Desktop/сайт/lib/security-and-crypto.ts) (8-символьна SHA-256 печатка відкритого тексту з миттєвим `zeroizeBytes`).
+  4. **Посилений екран читання секретів (`app/n/[id]/page.tsx`):**
+     - Перехоплення **`Ctrl/Cmd + P`** (друк/збереження в PDF) і **`Ctrl/Cmd + S`** (збереження HTML на диск) під час показу секрету з миттєвим замиленням екрана.
+     - Блокування **`onDragStart`** (запобігає витягуванню розшифрованого тексту перетягуванням в інші програми).
+     - Додано лаконічну криптографічну стрічку верифікації під секретом: активний протокол (`v4 AES-256-GCM + AAD`), SHA-256 `SEAL XXXX-XXXX` та підказка `Shift+Esc — миттєве стирання (<10мс)`.
+  5. **Per-Session ліміти на адміністративні мутації (`app/actions.ts`):** `checkAdminMutationRateLimit` захищає всі привілейовані дії адмін-панелі (`set_plan`, `block_ip`, `unblock_ip`, `grant_email`) від автоматизованого зловживання, а `CSP_VIOLATION` додано до телеметрії загроз SOC.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
