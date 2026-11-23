@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { isSupabaseConfigured, supabaseAdmin } from '@/lib/supabase-admin';
 
-export type PlatformType = 'telegram' | 'x' | 'bluesky' | 'mastodon' | 'discord' | 'sandbox';
+export type PlatformType = 'telegram' | 'x' | 'bluesky' | 'mastodon' | 'devto' | 'discord' | 'sandbox';
 
 export interface AutopostItem {
   id: string;
@@ -77,6 +77,10 @@ interface CloudConfig {
     accessToken: string;
     cooldownHours: number;
   };
+  devto: {
+    apiKey: string;
+    cooldownHours: number;
+  };
   discord: {
     webhookUrl: string;
     cooldownHours: number;
@@ -137,6 +141,10 @@ export function getCloudAutoposterConfig(): CloudConfig {
       ),
       accessToken: (process.env.MASTODON_ACCESS_TOKEN || '').trim(),
       cooldownHours: toNum(process.env.MASTODON_COOLDOWN_HOURS, 4),
+    },
+    devto: {
+      apiKey: (process.env.DEVTO_API_KEY || '').trim(),
+      cooldownHours: toNum(process.env.DEVTO_COOLDOWN_HOURS, 72),
     },
     discord: {
       webhookUrl: (process.env.DISCORD_WEBHOOK_URL || '').trim(),
@@ -452,6 +460,21 @@ function buildConfiguredChannels(cfg: CloudConfig): ChannelState[] {
     });
   }
 
+  if (cfg.devto.apiKey) {
+    list.push({
+      id: 'devto:main',
+      platform: 'devto',
+      label: 'Dev.to (Articles)',
+      target: 'devto',
+      enabled: true,
+      cooldownHours: cfg.devto.cooldownHours,
+      lastPostedAt: null,
+      lastPostId: null,
+      consecutiveErrors: 0,
+      pausedReason: null,
+    });
+  }
+
   if (cfg.discord.webhookUrl) {
     list.push({
       id: 'discord:webhook',
@@ -726,6 +749,20 @@ async function preparePostForPlatform(
     return `${body}${suffix}`.trim();
   }
 
+  if (platform === 'devto') {
+    const md = [
+      rawBody.trim(),
+      '',
+      '## How Zero-Knowledge Ephemeral Sharing Works',
+      '- **Client-Side AES-256-GCM:** The 256-bit key is generated inside your browser via Web Crypto API and placed in the URL `#fragment` (never transmitted to the server).',
+      '- **Preview & Bot Shield:** Link-preview bots (Slack, Telegram, Discord) cannot accidentally consume the secret before your recipient clicks.',
+      '- **Atomic Deletion:** Upon first read or file download (up to 50MB), the encrypted record is permanently erased from PostgreSQL.',
+      '',
+      `Try it free with no signup required: [${url}](${url})`,
+    ].join('\n');
+    return md;
+  }
+
   const header = title ? `🔥 ${title}\n\n` : '';
   const ukCta = UK_CTAS[(post.usedCount || 0) % UK_CTAS.length];
   const footer = url ? `\n\n🔐 ${ukCta}\n${url}` : '';
@@ -812,7 +849,8 @@ class ApiError extends Error {
 async function publishToPlatform(
   cfg: CloudConfig,
   channel: ChannelState,
-  text: string
+  text: string,
+  post?: AutopostItem
 ): Promise<{ externalUrl: string; preview: string }> {
   if (channel.platform === 'telegram') {
     const res = await fetch(`https://api.telegram.org/bot${cfg.telegram.botToken}/sendMessage`, {
@@ -916,6 +954,40 @@ async function publishToPlatform(
     return {
       externalUrl: data.url || `${cfg.mastodon.instanceUrl}/statuses/${data.id}`,
       preview: text.slice(0, 140),
+    };
+  }
+
+  if (channel.platform === 'devto') {
+    const cleanTags = (post?.tags || ['security', 'privacy', 'webdev'])
+      .map((t) => String(t).toLowerCase().replace(/[^a-z0-9]/g, ''))
+      .filter(Boolean)
+      .slice(0, 4);
+    const articleTitle = (post?.title || 'Zero-Knowledge Self-Destructing Notes with BurnNote').slice(0, 120);
+    const res = await fetch('https://dev.to/api/articles', {
+      method: 'POST',
+      headers: {
+        'api-key': cfg.devto.apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        article: {
+          title: articleTitle,
+          published: true,
+          body_markdown: text,
+          tags: cleanTags.length ? cleanTags : ['security', 'privacy'],
+        },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new ApiError(
+        `Dev.to (${res.status}): ${data.error || res.statusText}`,
+        res.status
+      );
+    }
+    return {
+      externalUrl: data.url || 'https://dev.to',
+      preview: articleTitle,
     };
   }
 
@@ -1036,7 +1108,7 @@ export async function runAutoposterCycle(options: {
     try {
       const pub = isDryRun
         ? { externalUrl: `dry-run://${ch.platform}/${ch.target}`, preview: formatted.slice(0, 140) }
-        : await publishToPlatform(cfg, ch, formatted);
+        : await publishToPlatform(cfg, ch, formatted, post);
 
       const status = isDryRun ? 'dry_run' : 'sent';
       ch.lastPostedAt = nowIso;
@@ -1066,7 +1138,11 @@ export async function runAutoposterCycle(options: {
       });
     } catch (err) {
       const e = err as Error & { statusCode?: number };
-      const hardLimit = e.statusCode === 401 || e.statusCode === 403 || e.statusCode === 429;
+      const hardLimit =
+        e.statusCode === 401 ||
+        e.statusCode === 402 ||
+        e.statusCode === 403 ||
+        e.statusCode === 429;
       ch.consecutiveErrors = (ch.consecutiveErrors || 0) + 1;
       let autoPaused = false;
       if (hardLimit || ch.consecutiveErrors >= cfg.maxConsecutiveErrors) {
@@ -1166,10 +1242,16 @@ export async function handleTelegramWebhookUpdate(update: Record<string, unknown
     const stats = await getStats24h();
     const channels = Object.values(state.channels);
     const activeCount = channels.filter((c) => c.enabled).length;
+    const aiProvider = (process.env.GROQ_API_KEY || '').trim()
+      ? '🟢 Groq AI (авто-рерайт)'
+      : (process.env.GEMINI_API_KEY || '').trim()
+        ? '🟢 Gemini AI (авто-рерайт)'
+        : '⚪ Вбудований варіатор';
     const lines = [
       '☁️ Стан BurnNote Autoposter (24/7 Cloud)',
       `• Автопостинг: ${state.enabled ? '🟢 АКТИВНИЙ' : '⏸ НА ПАУЗІ'}`,
       `• Режим: ${state.dryRun ? '🧪 DRY-RUN' : '🚀 LIVE'}`,
+      `• AI-рерайт: ${aiProvider}`,
       `• Активних каналів: ${activeCount} / ${channels.length}`,
       `• Постів у черзі: ${state.posts.length}`,
       `• Останній цикл: ${state.lastCycleAt ? new Date(state.lastCycleAt).toLocaleString('uk-UA') : 'ще не було'}`,
