@@ -6,7 +6,7 @@ import {
   verifyAdminSession,
 } from '@/lib/crypto-server';
 import { cleanupExpiredNotesAndFiles } from '@/lib/storage-server';
-import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
+import { extractClientIpFromHeaders, getRateLimitIpKey, isIpAllowedForAdmin } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
   isAdminSessionRevokedDistributed,
@@ -35,7 +35,8 @@ async function isAuthorizedCronOrAdmin(req: NextRequest, clientIp: string): Prom
     const cookieStore = cookies();
     const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
     const session = verifyAdminSession(token);
-    if (session && session.role === 'admin') {
+    const currentBoundIp = getRateLimitIpKey(clientIp);
+    if (session && session.role === 'admin' && session.ip === currentBoundIp) {
       const revoked = await isAdminSessionRevokedDistributed(session.jti, session.iat);
       if (!revoked) return true;
     }

@@ -1175,7 +1175,6 @@ export async function consumeNoteAction(
       return {
         success: true,
         ciphertext: note.ciphertext,
-        filePath: note.file_path,
         status: willBurn ? 'BURNED' : 'READ',
         isFinalView: willBurn,
         fileDownloadToken,
@@ -1207,22 +1206,20 @@ export async function consumeNoteAction(
         ? signFileAccessToken({ noteId, filePath: result.out_file_path, isFinalView })
         : undefined;
 
-      // Non-blocking audit log for Admin Dashboard `burnedNotes` telemetry
-      supabaseAdmin
-        .from('security_logs')
-        .insert({
+      // Reliable audit log for Admin Dashboard `burnedNotes` telemetry (awaited so Vercel Serverless doesn't drop it)
+      await Promise.allSettled([
+        supabaseAdmin.from('security_logs').insert({
           ip_address: ip,
           action: 'NOTE_CONSUMED',
           details: isFinalView
             ? 'Зашифровану нотатку прочитано та остаточно знищено (BURNED).'
             : `Зашифровану нотатку прочитано (залишилось переглядів: ${Math.max(0, (result.out_max_views ?? 1) - (result.out_views_count ?? 1))}).`,
-        })
-        .then(() => {}, () => {});
+        }),
+      ]);
 
       return {
         success: true,
         ciphertext: result.out_ciphertext,
-        filePath: result.out_file_path,
         status: result.out_status as 'BURNED' | 'READ',
         isFinalView,
         fileDownloadToken,
@@ -2106,6 +2103,7 @@ export async function getAdminTelemetryAction(): Promise<{
           'AUTO_IP_BANNED',
           'NOTE_AUTOBURNED_BRUTEFORCE',
           'BILLING_WEBHOOK_INVALID_SIG',
+          'PARAMETER_TAMPERING',
         ]);
         for (const ev of last24hEvents as Array<{ action: string; created_at: string }>) {
           const ts = new Date(ev.created_at).getTime();
@@ -2295,6 +2293,13 @@ export async function logoutUserAction(): Promise<{ success: boolean }> {
     }
 
     const cookieStore = cookies();
+    // Cryptographically revoke active admin cookie JTI server-side on user logout too
+    const rawAdminToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
+    const verifiedAdmin = verifyAdminSession(rawAdminToken);
+    if (verifiedAdmin?.jti) {
+      await revokeAdminSessionDistributed(verifiedAdmin.jti);
+    }
+
     const hasSbCookie = cookieStore
       .getAll()
       .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
@@ -2374,7 +2379,7 @@ export async function cancelSubscriptionAction(): Promise<{
       await supabaseAdmin.from('security_logs').insert({
         ip_address: ip,
         action: 'SUBSCRIPTION_CANCELLED',
-        details: `Підписку ${user.plan} скасовано для ${user.email}.`,
+        details: `Підписку [${user.plan}] скасовано користувачем (без збереження PII).`,
       });
     } catch {}
   }
@@ -2561,9 +2566,18 @@ export async function createSignedFileUploadUrlAction(input: {
   }
 
   // 5A. Anti-Orphan-Storage-Bomb Guard:
-  // If this user previously requested a Signed Upload URL, uploaded a blob, and NEVER created a note,
-  // inspect its real byte size and immediately purge that uncommitted orphan blob before issuing a new URL.
+  // Serialize Signed Upload URL issuance per user (max 1 active allocation every 8 seconds) to prevent
+  // parallel burst attacks from grabbing 10x 250 MB signed URLs before quota updates.
   if (effectiveUserId) {
+    const slotAllowed = await checkDistributedRateLimit('upload:slot', effectiveUserId, 1, 8);
+    if (!slotAllowed) {
+      return {
+        success: false,
+        status: 429,
+        rateLimited: true,
+        error: 'Зачекайте кілька секунд перед завантаженням наступного файлу.',
+      };
+    }
     const prevCheck = await inspectAndPurgePreviousPendingUpload(
       effectiveUserId,
       planLimits.maxFileSizeBytes + 64

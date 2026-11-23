@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import {
+  BILLING_PLAN_PRICES_USD,
   SUBSCRIPTION_DURATION_DAYS,
   computeUpgradedSubscriptionState,
   mapNowPaymentsStatus,
@@ -215,6 +216,22 @@ export async function POST(req: NextRequest) {
   }
 
   // 8. Final Activation (`finished` or configured `confirmed`):
+  // Reject stale webhook replay for invoices older than 14 days
+  if (invoice.created_at) {
+    const invoiceAgeMs = Date.now() - new Date(invoice.created_at).getTime();
+    if (Number.isFinite(invoiceAgeMs) && invoiceAgeMs > 14 * 24 * 60 * 60 * 1000) {
+      return NextResponse.json(
+        { success: false, error: 'Invoice is too old for automated activation.' },
+        { status: 400, headers: noStoreHeaders }
+      );
+    }
+  }
+
+  const invoicePlanKey: BillingPlanSlug =
+    String(invoice.plan).toLowerCase() === 'enterprise' ? 'enterprise' : 'pro';
+  const minCatalogPriceUsd = BILLING_PLAN_PRICES_USD[invoicePlanKey];
+  const expectedUsd = Math.max(Number(invoice.amount_usd || 0), minCatalogPriceUsd);
+
   if (payload.price_currency && String(payload.price_currency).toLowerCase() !== 'usd') {
     return NextResponse.json(
       { success: false, error: 'Unexpected price_currency in webhook payload.' },
@@ -223,10 +240,29 @@ export async function POST(req: NextRequest) {
   }
   if (payload.price_amount !== undefined && payload.price_amount !== null) {
     const reportedUsd = Number(payload.price_amount);
-    const expectedUsd = Number(invoice.amount_usd);
     if (!Number.isFinite(reportedUsd) || reportedUsd + 0.01 < expectedUsd) {
       return NextResponse.json(
         { success: false, error: 'Reported payment amount is lower than invoice amount.' },
+        { status: 400, headers: noStoreHeaders }
+      );
+    }
+  }
+  // Verify actual on-chain crypto paid covers >= 98% of required pay_amount (blocks partial-payment abuse)
+  if (
+    payload.actually_paid !== undefined &&
+    payload.actually_paid !== null &&
+    payload.pay_amount !== undefined &&
+    payload.pay_amount !== null
+  ) {
+    const actuallyPaid = Number(payload.actually_paid);
+    const payAmount = Number(payload.pay_amount);
+    if (
+      Number.isFinite(payAmount) &&
+      payAmount > 0 &&
+      (!Number.isFinite(actuallyPaid) || actuallyPaid < payAmount * 0.98)
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Underpaid cryptocurrency transaction rejected.' },
         { status: 400, headers: noStoreHeaders }
       );
     }

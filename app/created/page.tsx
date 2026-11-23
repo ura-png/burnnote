@@ -38,6 +38,8 @@ export default function CreatedPage() {
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('pagehide', handleBeforeUnload);
+      // Immediately wipe encryptionKey & burnToken from sessionStorage on SPA route unmount
+      handleBeforeUnload();
     };
   }, []);
 

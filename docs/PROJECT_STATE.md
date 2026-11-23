@@ -674,3 +674,15 @@
   5. **Активний захист від підміни `expiresInHours: 10000` / `maxViews: 999` (`app/actions.ts`, `components/TerminalLogViewer.tsx`):** спроби підміни параметрів тепер фіксуються подією `PARAMETER_TAMPERING` (бейдж `TAMPERING` у SOC-терміналі) та нараховують штрафні бали IPS (авто-бан IP після серії спроб).
   6. **1-Click генератор TOTP 2FA QR-коду в адмінці (`components/SecurityTerminalClient.tsx`):** у вкладці `System Health` додано локальний генератор 160-бітного Base32 секрету + QR-код для Google Authenticator (`ADMIN_TOTP_SECRET`).
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-23 16:46] — Task: Stage 6 Phase 11 — Deep Audit Sweep (Crypto Billing Underpayment, Parallel Storage Burst Lock, Admin Cookie IP Binding on Cron, Logout JTI Revocation, SPA Key Wipe & Zero PII Logs)
+
+- **Змінені файли:** `app/actions.ts`, `app/api/billing/webhook/nowpayments/route.ts`, `app/api/cron/cleanup/route.ts`, `app/created/page.tsx`, `docs/PROJECT_STATE.md`
+- **Знайдені та закриті вразливості:**
+  1. **Неповна оплата крипти та replay старих вебхуків (`app/api/billing/webhook/nowpayments/route.ts`):** додано перевірку `actually_paid >= pay_amount * 0.98`, звірку мінімальної каталожної ціни (`BILLING_PLAN_PRICES_USD`) та відхилення вебхуків для інвойсів старших 14 днів.
+  2. **Паралельна Storage-бомба (`createSignedFileUploadUrlAction` у `app/actions.ts`):** додано 8-секундний атомарний слот на користувача (`upload:slot`), щоб 10 паралельних запитів не могли одночасно отримати 10 × 250 МБ Signed Upload URL до оновлення квоти.
+  3. **Неанульований JTI адмін-cookie при `logoutUserAction()` + IP-прив’язка в `/api/cron/cleanup`:** `logoutUserAction()` тепер серверно відкликає `burnnote_admin_session` JTI (`revokeAdminSessionDistributed`), а `/api/cron/cleanup` перевіряє `session.ip === getRateLimitIpKey(clientIp)`.
+  4. **Витік внутрішнього шляху бакета та PII в логах (`app/actions.ts`, `app/created/page.tsx`):** прибрано `filePath` з відповідей `consumeNoteAction`, додано `await Promise.allSettled` для `NOTE_CONSUMED` та `PARAMETER_TAMPERING` у 24h-графік SOC, прибрано відкритий email із `SUBSCRIPTION_CANCELLED` у `security_logs` та додано миттєве очищення `burnnote_created_payload` (`encryptionKey` + `burnToken`) із `sessionStorage` при SPA-переході з `/created`.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
