@@ -714,3 +714,16 @@
   5. **[MEDIUM] Усунення ReDoS, посилення `sanitizeNextRedirectPath`, SOC-лідери атак та `Secure` cookie (`lib/security-and-crypto.ts`, `lib/auth-server.ts`, `app/actions.ts`, `context/LanguageContext.tsx`):** обмежено квантифікатори в `SENSITIVE_SECRET_RULES` (лінійний час $O(n)$), заборонено `%5c`/`%2f%2f`/`/@`/`/auth/callback` у `sanitizeNextRedirectPath`, додано валідацію `targetIp` в `adminUnblockIpAction`, додано `PARAMETER_TAMPERING` і `AUTO_IP_BANNED` у `topAbuseIps`, прибрано dev-залишок `filePath` у `consumeNoteAction`, додано прапорець `Secure` для `burnnote_lang` на HTTPS.
   6. **Додаткова перевірка RPC `purge_security_tables` на бойовій БД:** підтверджено `42501 permission denied` для `anon` та `OK` для `service_role`.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-23 17:15] — Task: Stage 6 Phase 14 — Pre-Auth TOTP Oracle/Exhaustion Fix, Fail-Closed Admin Key & File Scanner, Split-Key Clipboard Auto-Wipe & Session Cleanup
+
+- **Змінені файли:** `app/api/admin/auth/route.ts`, `components/CreatedNoteModal.tsx`, `components/CreateNoteForm.tsx`, `app/created/page.tsx`, `context/AuthContext.tsx`, `docs/PROJECT_STATE.md`
+- **Знайдені та повністю закриті вразливості / баги:**
+  1. **[HIGH] Pre-Auth TOTP Oracle та вичерпання одноразового вікна TOTP (`app/api/admin/auth/route.ts`):** раніше `totpCode` перевірявся і «спалювався» через `claimOnceDistributed` ДО перевірки `ADMIN_SECRET_KEY`. Тепер спочатку перевіряється `ADMIN_SECRET_KEY` (та email/пароль), і лише після успіху першого фактора перевіряється/погашається TOTP-код.
+  2. **[HIGH] Fail-Closed при порожньому `ADMIN_SECRET_KEY` у проді (`app/api/admin/auth/route.ts`):** якщо у проді `ADMIN_SECRET_KEY` відсутній або коротший за 16 символів, адмін-авторизація миттєво повертає `503` замість відкоту на вхід лише за email+паролем.
+  3. **[MEDIUM-HIGH] Авто-очищення буфера обміну для окремого 256-бітного ключа (`components/CreatedNoteModal.tsx`):** копіювання окремого ключа в режимі Split-Key 2FA тепер запускає той самий 30-секундний таймер очищення буфера обміну ОС і стирає буфер при закритті/переході зі сторінки.
+  4. **[MEDIUM-HIGH] Fail-Closed перевірка файлів + HTTPS перевірка Signed Upload URL + фікс латентного React Hook-крашу (`components/CreateNoteForm.tsx`):** `validateAndSetFile` більше не пропускає файл при винятку в `inspectFileSecurity`, XHR-завантаження перевіряє `https://` і має таймаут 120с, а `useMemo` піднято вище `if (createdResult)` для стабільності в Safari Private Mode.
+  5. **[MEDIUM] Стираня ключів при згортанні вкладки `/created` та при виході з акаунта (`app/created/page.tsx`, `context/AuthContext.tsx`):** `burnnote_created_payload` тепер очищується також при `visibilitychange` (`document.hidden`), `burnnote_oauth_next` санітизується перед форвардом на `/auth/callback`, а `logout()` стирає всі ефемерні `burnnote_key_*`, `burnnote_created_payload` та `burnnote_oauth_next` із `sessionStorage`.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)

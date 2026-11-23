@@ -184,14 +184,43 @@ export default function CreatedNoteModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onReset]);
 
-  // Cleanup clipboard countdown on unmount
+  // Cleanup clipboard countdown on unmount & wipe clipboard if a secret link/key is still counting down
   useEffect(() => {
     return () => {
       if (countdownIntervalRef.current) {
         clearInterval(countdownIntervalRef.current);
+        countdownIntervalRef.current = null;
+        try {
+          navigator.clipboard?.writeText('').catch(() => {});
+        } catch {}
       }
     };
   }, []);
+
+  const startClipboardAutoClear = () => {
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+    if (autoClearEnabled) {
+      setClipboardCountdown(30);
+      countdownIntervalRef.current = setInterval(() => {
+        setClipboardCountdown((prev) => {
+          if (prev === null || prev <= 1) {
+            if (countdownIntervalRef.current) {
+              clearInterval(countdownIntervalRef.current);
+              countdownIntervalRef.current = null;
+            }
+            navigator.clipboard?.writeText('').catch(() => {});
+            setClipboardCleared(true);
+            setTimeout(() => setClipboardCleared(false), 3500);
+            return null;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+  };
 
   const clearClipboardNow = async () => {
     if (countdownIntervalRef.current) {
@@ -223,28 +252,7 @@ export default function CreatedNoteModal({
     setTimeout(() => setCopied(false), 2000);
 
     // Trigger 30s auto-clear clipboard countdown if enabled
-    if (countdownIntervalRef.current) {
-      clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
-    }
-    if (autoClearEnabled) {
-      setClipboardCountdown(30);
-      countdownIntervalRef.current = setInterval(() => {
-        setClipboardCountdown((prev) => {
-          if (prev === null || prev <= 1) {
-            if (countdownIntervalRef.current) {
-              clearInterval(countdownIntervalRef.current);
-              countdownIntervalRef.current = null;
-            }
-            navigator.clipboard?.writeText('').catch(() => {});
-            setClipboardCleared(true);
-            setTimeout(() => setClipboardCleared(false), 3500);
-            return null;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
+    startClipboardAutoClear();
   };
 
   const handleDownloadQR = () => {
@@ -483,8 +491,10 @@ export default function CreatedNoteModal({
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(encryptionKey);
+                      setClipboardCleared(false);
                       setCopiedSplitKey(true);
                       setTimeout(() => setCopiedSplitKey(false), 2000);
+                      startClipboardAutoClear();
                     } catch {}
                   }}
                   className={`h-9 px-3 rounded-full text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${

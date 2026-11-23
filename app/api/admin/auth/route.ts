@@ -134,46 +134,24 @@ export async function POST(req: NextRequest) {
   const adminSecret = (process.env.ADMIN_SECRET_KEY || '').trim();
   const totpSecret = (process.env.ADMIN_TOTP_SECRET || '').trim();
 
-  // 2. Verify MFA TOTP if ADMIN_TOTP_SECRET is configured (with RFC 6238 §5.2 single-use anti-replay)
-  let mfaVerified = false;
-  if (totpSecret) {
-    const totpCheck = totpCode ? verifyTotpCodeWithStep(totpSecret, totpCode) : { valid: false };
-    const normalizedCode = (totpCode || '').replace(/\s+/g, '');
-    const totpFresh =
-      totpCheck.valid && typeof totpCheck.step === 'number'
-        ? await claimOnceDistributed(`admin_totp:${totpCheck.step}:${normalizedCode}`, 120)
-        : false;
-    if (!totpCheck.valid || !totpFresh) {
-      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT', false);
-      if (shouldLogSecurityEvent(`admin_mfa_fail:${ip}`, 15_000)) {
-        await writeAdminAudit(
-          email || 'unknown',
-          'ADMIN_MFA_FAILED',
-          ip,
-          !totpCheck.valid
-            ? `Invalid TOTP MFA code attempt from IP ${ip}`
-            : `Replayed TOTP MFA code rejected from IP ${ip}`
-        );
-      }
-      return NextResponse.json(
-        { success: false, mfaRequired: true, error: 'Невірний або вже використаний 6-значний код MFA (TOTP).' },
-        { status: 401, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-    mfaVerified = true;
+  // Fail closed in production if ADMIN_SECRET_KEY is misconfigured/unset (never silently fall back to email-only login)
+  if (process.env.NODE_ENV === 'production' && adminSecret.length < 16) {
+    return NextResponse.json(
+      { success: false, error: 'Сервер адміністрування не налаштовано (503).' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 
   let authenticatedAdminId: string | null = null;
   let authenticatedEmail: string | null = null;
 
-  // Hard Security Requirement: When ADMIN_SECRET_KEY is configured on server, it MUST ALWAYS be verified
-  // via constant-time comparison — even if an attacker compromises an admin email/Google inbox, they CANNOT
-  // unlock `/security` without the out-of-band server secret key (+ TOTP MFA if configured).
+  // Hard Security Requirement: Verify primary credentials (ADMIN_SECRET_KEY + optional Admin Supabase Account)
+  // STRICTLY BEFORE verifying/consuming single-use TOTP codes (closes TOTP validity oracle & pre-auth TOTP burn DoS).
   const hasValidMasterKey = Boolean(
     masterKey && adminSecret && safeTimingCompare(masterKey.trim(), adminSecret)
   );
 
-  // 3A. Dual-Factor Path: Admin Supabase Account (email + password + server-side role === 'admin') AND ADMIN_SECRET_KEY
+  // 2A. Dual-Factor Path: Admin Supabase Account (email + password + server-side role === 'admin') AND ADMIN_SECRET_KEY
   // Uses an isolated ephemeral Supabase client (`persistSession: false`) so signing in never mutates `supabaseAdmin`.
   const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
@@ -183,7 +161,7 @@ export async function POST(req: NextRequest) {
     supabaseUrl &&
     supabaseAnonKey &&
     isSupabaseConfigured() &&
-    (!adminSecret || hasValidMasterKey)
+    hasValidMasterKey
   ) {
     try {
       const ephemeralAuthClient = createClient(supabaseUrl, supabaseAnonKey, {
@@ -205,7 +183,7 @@ export async function POST(req: NextRequest) {
     } catch {}
   }
 
-  // 3B. Direct Master Key Path: Constant-time ADMIN_SECRET_KEY verification (only when email/password not supplied)
+  // 2B. Direct Master Key Path: Constant-time ADMIN_SECRET_KEY verification (only when email/password not supplied)
   if (!authenticatedAdminId && !email && !password && hasValidMasterKey) {
     authenticatedAdminId = 'root_admin';
     authenticatedEmail = 'root@burnnote.security';
@@ -228,6 +206,35 @@ export async function POST(req: NextRequest) {
       },
       { status: 401, headers: { 'Cache-Control': 'no-store' } }
     );
+  }
+
+  // 3. Verify MFA TOTP ONLY AFTER primary credentials succeeded (RFC 6238 §5.2 single-use anti-replay)
+  let mfaVerified = false;
+  if (totpSecret) {
+    const totpCheck = totpCode ? verifyTotpCodeWithStep(totpSecret, totpCode) : { valid: false };
+    const normalizedCode = (totpCode || '').replace(/\s+/g, '');
+    const totpFresh =
+      totpCheck.valid && typeof totpCheck.step === 'number'
+        ? await claimOnceDistributed(`admin_totp:${totpCheck.step}:${normalizedCode}`, 120)
+        : false;
+    if (!totpCheck.valid || !totpFresh) {
+      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT', false);
+      if (shouldLogSecurityEvent(`admin_mfa_fail:${ip}`, 15_000)) {
+        await writeAdminAudit(
+          authenticatedEmail,
+          'ADMIN_MFA_FAILED',
+          ip,
+          !totpCheck.valid
+            ? `Invalid TOTP MFA code attempt from IP ${ip}`
+            : `Replayed TOTP MFA code rejected from IP ${ip}`
+        );
+      }
+      return NextResponse.json(
+        { success: false, mfaRequired: true, error: 'Невірний або вже використаний 6-значний код MFA (TOTP).' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+    mfaVerified = true;
   }
 
   // 4. Issue short-lived (2h) HttpOnly + Secure + SameSite=Strict signed session cookie bound to normalized client IP

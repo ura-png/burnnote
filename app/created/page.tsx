@@ -27,19 +27,26 @@ export default function CreatedPage() {
     } catch {}
     setChecked(true);
 
-    // Auto-clear sessionStorage when tab closes
-    const handleBeforeUnload = () => {
+    // Auto-clear sessionStorage when tab closes, hides, or unmounts
+    const handleClearStorage = () => {
       try {
         sessionStorage.removeItem(CREATED_NOTE_STORAGE_KEY);
       } catch {}
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    window.addEventListener('pagehide', handleBeforeUnload);
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        handleClearStorage();
+      }
+    };
+    window.addEventListener('beforeunload', handleClearStorage);
+    window.addEventListener('pagehide', handleClearStorage);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      window.removeEventListener('pagehide', handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleClearStorage);
+      window.removeEventListener('pagehide', handleClearStorage);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       // Immediately wipe encryptionKey & burnToken from sessionStorage on SPA route unmount
-      handleBeforeUnload();
+      handleClearStorage();
     };
   }, []);
 

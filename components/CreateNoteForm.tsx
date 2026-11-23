@@ -130,7 +130,7 @@ export default function CreateNoteForm() {
       return;
     }
 
-    // Security inspection: Magic Bytes + dangerous executable / extension spoofing shield
+    // Security inspection: Magic Bytes + dangerous executable / extension spoofing shield (fail-closed)
     try {
       const inspection = await inspectFileSecurity(file, file.name);
       if (!inspection.safeToUpload) {
@@ -141,7 +141,15 @@ export default function CreateNoteForm() {
         if (fileInputRef.current) fileInputRef.current.value = '';
         return;
       }
-    } catch {}
+    } catch {
+      setErrorMessage(
+        lang === 'uk'
+          ? 'Не вдалося перевірити безпеку файлу. Завантаження заблоковано.'
+          : 'Unable to verify file security. Upload blocked.'
+      );
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
 
     setSelectedFile(file);
     setErrorMessage(null);
@@ -303,8 +311,13 @@ export default function CreateNoteForm() {
     onProgress: (pct: number) => void
   ): Promise<void> => {
     return new Promise((resolve, reject) => {
+      if (typeof signedUrl !== 'string' || !signedUrl.startsWith('https://')) {
+        reject(new Error('Invalid encrypted storage upload URL.'));
+        return;
+      }
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', signedUrl, true);
+      xhr.timeout = 120_000;
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.setRequestHeader('x-upsert', 'false');
       xhr.upload.onprogress = (ev) => {
@@ -320,6 +333,7 @@ export default function CreateNoteForm() {
           reject(new Error(`Storage upload failed (HTTP ${xhr.status}).`));
         }
       };
+      xhr.ontimeout = () => reject(new Error('Timed out uploading encrypted blob to Storage.'));
       xhr.onerror = () => reject(new Error('Network error uploading encrypted blob to Storage.'));
       xhr.send(blob);
     });
@@ -596,6 +610,12 @@ export default function CreateNoteForm() {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const detectedSecrets = React.useMemo(() => detectSensitiveSecrets(content), [content]);
+  const passwordStrength = React.useMemo(
+    () => (enablePassword && password ? evaluatePasswordStrength(password) : null),
+    [enablePassword, password]
+  );
+
   if (createdResult) {
     return <CreatedNoteModal {...createdResult} onReset={handleReset} />;
   }
@@ -603,11 +623,6 @@ export default function CreateNoteForm() {
   const lineCount = content ? content.split('\n').length : 1;
   const charRatio = Math.min(100, (content.length / Math.max(1, planLimits.maxChars)) * 100);
   const isOverLimit = content.length > planLimits.maxChars;
-  const detectedSecrets = React.useMemo(() => detectSensitiveSecrets(content), [content]);
-  const passwordStrength = React.useMemo(
-    () => (enablePassword && password ? evaluatePasswordStrength(password) : null),
-    [enablePassword, password]
-  );
 
   const handleApplyMaxProtection = () => {
     setMaxViews(1);

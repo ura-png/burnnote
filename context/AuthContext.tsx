@@ -109,7 +109,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           savedNext = sessionStorage.getItem('burnnote_oauth_next') || '';
           sessionStorage.removeItem('burnnote_oauth_next');
         } catch {}
-        if (savedNext && !params.get('next')) {
+        if (
+          savedNext &&
+          savedNext.startsWith('/') &&
+          !savedNext.startsWith('//') &&
+          !savedNext.includes('\\') &&
+          !savedNext.toLowerCase().startsWith('/auth/') &&
+          !params.get('next')
+        ) {
           params.set('next', savedNext);
         }
         window.location.replace(`/auth/callback?${params.toString()}`);
@@ -314,6 +321,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isSupabaseClientConfigured()) {
         await supabaseBrowser.auth.signOut();
       }
+    } catch {}
+    // Wipe any ephemeral note keys / OAuth state from browser sessionStorage on sign-out
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (
+          k &&
+          (k.startsWith('burnnote_key_') ||
+            k === 'burnnote_created_payload' ||
+            k === 'burnnote_oauth_next')
+        ) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => sessionStorage.removeItem(k));
     } catch {}
     setUser(null);
     setIsAccountModalOpen(false);
