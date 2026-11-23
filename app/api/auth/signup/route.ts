@@ -149,86 +149,25 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 3. Create confirmed user via Admin API (avoids Supabase free 2-emails/hour SMTP blackhole after DNS MX verification)
-  //    and immediately establish an authenticated session cookie.
-  const supabase = createSupabaseServerClient();
-
-  if (isSupabaseConfigured()) {
-    const { data: createdData, error: createError } = await supabaseAdmin.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-    });
-
-    if (createError) {
-      const msg = (createError.message || '').toLowerCase();
-      if (
-        msg.includes('already') ||
-        msg.includes('registered') ||
-        msg.includes('exists') ||
-        createError.status === 422
-      ) {
-        // If user already exists, attempt immediate sign-in with the provided password
-        const { data: signInExisting, error: signInExistingErr } =
-          await supabase.auth.signInWithPassword({ email, password });
-
-        if (!signInExistingErr && signInExisting?.user) {
-          return NextResponse.json(
-            {
-              success: true,
-              needsEmailVerification: false,
-              message: 'Вхід виконано успішно.',
-            },
-            { status: 200, headers: noStoreHeaders }
-          );
-        }
-
-        return NextResponse.json(
-          {
-            success: false,
-            error:
-              'Акаунт із цією поштою вже існує. Перейдіть на вкладку «Увійти» або натисніть «Продовжити з Google».',
-          },
-          { status: 409, headers: noStoreHeaders }
-        );
-      }
-
-      return NextResponse.json(
-        { success: false, error: 'Не вдалося створити акаунт. Спробуйте ще раз.' },
-        { status: 400, headers: noStoreHeaders }
-      );
-    }
-
-    if (createdData?.user) {
-      await Promise.allSettled([
-        supabaseAdmin.from('profiles').upsert(
-          {
-            id: createdData.user.id,
-            email: createdData.user.email || email,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'id', ignoreDuplicates: true }
-        ),
-        supabaseAdmin.from('security_logs').insert({
-          ip_address: clientIp,
-          action: 'USER_REGISTERED',
-          details: 'Успішна реєстрація нового користувача через Supabase Auth (DNS MX verified).',
-        }),
-      ]);
-    }
-
-    await supabase.auth.signInWithPassword({ email, password });
-
+  // 3. Protect ADMIN_EMAILS from unverified pre-registration (silent neutral response to prevent enumeration)
+  const adminEmailsList = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (adminEmailsList.includes(email.toLowerCase())) {
     return NextResponse.json(
       {
         success: true,
-        needsEmailVerification: false,
-        message: 'Акаунт успішно створено!',
+        needsEmailVerification: true,
+        message: NEUTRAL_SIGNUP_MESSAGE,
       },
       { status: 200, headers: noStoreHeaders }
     );
   }
 
+  // 4. Standard Supabase Auth signUp with mandatory email confirmation (NEVER force email_confirm: true on public signup;
+  //    prevents Account Pre-Hijacking, OAuth auto-linking takeover, and unverified admin email claims).
+  const supabase = createSupabaseServerClient();
   const appBase = getAppBaseUrl(req);
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -239,13 +178,49 @@ export async function POST(req: NextRequest) {
   });
 
   if (error) {
+    // Anti-enumeration: if the user already exists, return the exact same neutral success response
+    const msg = (error.message || '').toLowerCase();
+    if (msg.includes('already registered') || msg.includes('already exists') || error.status === 422) {
+      return NextResponse.json(
+        {
+          success: true,
+          needsEmailVerification: true,
+          message: NEUTRAL_SIGNUP_MESSAGE,
+        },
+        { status: 200, headers: noStoreHeaders }
+      );
+    }
+
+    if (error.status === 429 || msg.includes('rate limit')) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            'Перевищено ліміт відправки листів підтвердження. Скористайтеся кнопкою «Продовжити з Google» або спробуйте пізніше.',
+        },
+        { status: 429, headers: noStoreHeaders }
+      );
+    }
+
     return NextResponse.json(
       { success: false, error: 'Не вдалося завершити реєстрацію. Спробуйте пізніше.' },
       { status: 400, headers: noStoreHeaders }
     );
   }
 
+  // Note: When `email_confirm` is enabled in Supabase and email already exists,
+  // Supabase returns a synthetic user with empty `identities: []` to prevent enumeration.
   const emailConfirmed = Boolean(data.user?.email_confirmed_at);
+
+  if (isSupabaseConfigured() && data.user && (data.user.identities?.length ?? 0) > 0) {
+    await Promise.allSettled([
+      supabaseAdmin.from('security_logs').insert({
+        ip_address: clientIp,
+        action: 'USER_REGISTERED',
+        details: 'Реєстрація нового користувача через Supabase Auth (очікує підтвердження пошти).',
+      }),
+    ]);
+  }
 
   return NextResponse.json(
     {

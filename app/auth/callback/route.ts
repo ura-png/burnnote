@@ -1,20 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
-import { isSupabaseUserAdmin } from '@/lib/supabase-server';
 import { sanitizeNextRedirectPath } from '@/lib/auth-server';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
-import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
   isIpBlockedDistributed,
   recordThreatStrikeDistributed,
 } from '@/lib/rate-limit-server';
-import {
-  ADMIN_SESSION_COOKIE,
-  ADMIN_SESSION_TTL_SECONDS,
-  signAdminSession,
-} from '@/lib/crypto-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -92,24 +86,8 @@ export async function GET(req: NextRequest) {
     } catch {}
   }
 
-  // Automatically issue signed Admin Session cookie if the authenticated user has admin privileges
-  // and ADMIN_TOTP_SECRET is not enforcing mandatory 2FA on /security/gate
-  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
-  if (!totpRequired && isSupabaseUserAdmin(data.user) && isIpAllowedForAdmin(ip)) {
-    const adminToken = signAdminSession({
-      adminId: data.user.id,
-      email: data.user.email || 'admin@burnnote.security',
-      mfaVerified: false,
-      ip,
-    });
-    response.cookies.set(ADMIN_SESSION_COOKIE, adminToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: ADMIN_SESSION_TTL_SECONDS,
-    });
-  }
-
+  // Security Boundary: OAuth / email-link callbacks NEVER silently issue an Admin Console session cookie.
+  // Even if an attacker compromises a Google account or intercepts a recovery link, `/security` remains locked
+  // behind `/security/gate` + ADMIN_SECRET_KEY (+ optional TOTP MFA).
   return response;
 }

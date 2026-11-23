@@ -6,7 +6,7 @@ import { ShieldCheck, KeyRound, Lock, Mail, Smartphone, ArrowRight, AlertCircle,
 
 export default function AdminAuthGatePage() {
   const router = useRouter();
-  const [authMode, setAuthMode] = useState<'supabase' | 'master'>('supabase');
+  const [authMode, setAuthMode] = useState<'master' | 'supabase'>('master');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [masterKey, setMasterKey] = useState('');
@@ -23,7 +23,12 @@ export default function AdminAuthGatePage() {
     try {
       const payload =
         authMode === 'supabase'
-          ? { email: email.trim(), password, totpCode: totpCode.trim() }
+          ? {
+              email: email.trim(),
+              password,
+              masterKey: masterKey.trim(),
+              totpCode: totpCode.trim(),
+            }
           : { masterKey: masterKey.trim(), totpCode: totpCode.trim() };
 
       const res = await fetch('/api/admin/auth', {
@@ -70,20 +75,6 @@ export default function AdminAuthGatePage() {
           <button
             type="button"
             onClick={() => {
-              setAuthMode('supabase');
-              setError(null);
-            }}
-            className={`py-1.5 rounded-full transition-all ${
-              authMode === 'supabase'
-                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
-                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
-            }`}
-          >
-            Акаунт
-          </button>
-          <button
-            type="button"
-            onClick={() => {
               setAuthMode('master');
               setError(null);
             }}
@@ -95,6 +86,20 @@ export default function AdminAuthGatePage() {
           >
             Ключ доступу
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('supabase');
+              setError(null);
+            }}
+            className={`py-1.5 rounded-full transition-all ${
+              authMode === 'supabase'
+                ? 'bg-[var(--color-background-surface)] text-[var(--color-text-primary)] font-semibold shadow-sm'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
+            }`}
+          >
+            Акаунт + Ключ
+          </button>
         </div>
 
         {error && (
@@ -105,7 +110,7 @@ export default function AdminAuthGatePage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {authMode === 'supabase' ? (
+          {authMode === 'supabase' && (
             <>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
@@ -147,33 +152,34 @@ export default function AdminAuthGatePage() {
                 </div>
               </div>
             </>
-          ) : (
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-                <span>Резервний ключ доступу</span>
-              </label>
-              <div className="relative">
-                <input
-                  type={showSecret ? 'text' : 'password'}
-                  required
-                  value={masterKey}
-                  onChange={(e) => setMasterKey(e.target.value)}
-                  placeholder="Введіть ключ доступу..."
-                  className="astryx-input w-full pl-3.5 pr-10 py-2.5 text-sm font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowSecret((v) => !v)}
-                  aria-label={showSecret ? 'Сховати ключ' : 'Показати ключ'}
-                  title={showSecret ? 'Сховати ключ' : 'Показати ключ'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
-                >
-                  {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
           )}
+
+          {/* Mandatory Master Access Key (prevents email-only admin takeover) */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+              <span>Секретний ключ доступу (обов’язково)</span>
+            </label>
+            <div className="relative">
+              <input
+                type={showSecret ? 'text' : 'password'}
+                required
+                value={masterKey}
+                onChange={(e) => setMasterKey(e.target.value)}
+                placeholder="Введіть ключ доступу..."
+                className="astryx-input w-full pl-3.5 pr-10 py-2.5 text-sm font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setShowSecret((v) => !v)}
+                aria-label={showSecret ? 'Сховати ключ' : 'Показати ключ'}
+                title={showSecret ? 'Сховати ключ' : 'Показати ключ'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+              >
+                {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
 
           {/* Optional/Required TOTP MFA Input */}
           <div className="space-y-1.5">

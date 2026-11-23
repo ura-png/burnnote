@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
-import { getAuthenticatedSupabaseUser, isSupabaseUserAdmin } from '@/lib/supabase-server';
-import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
+import { isSupabaseUserAdmin } from '@/lib/supabase-server';
+import { extractClientIpFromHeaders, getRateLimitIpKey, isIpAllowedForAdmin } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
   claimOnceDistributed,
@@ -166,12 +166,25 @@ export async function POST(req: NextRequest) {
   let authenticatedAdminId: string | null = null;
   let authenticatedEmail: string | null = null;
 
-  // 3A. Primary Path: Supabase Auth + strict `isSupabaseUserAdmin` verification
-  // IMPORTANT: Uses an isolated ephemeral Supabase client (`persistSession: false`) instead of `supabaseAdmin`
-  // so signing in a user can NEVER mutate the global service_role client's auth state.
+  // Hard Security Requirement: When ADMIN_SECRET_KEY is configured on server, it MUST ALWAYS be verified
+  // via constant-time comparison — even if an attacker compromises an admin email/Google inbox, they CANNOT
+  // unlock `/security` without the out-of-band server secret key (+ TOTP MFA if configured).
+  const hasValidMasterKey = Boolean(
+    masterKey && adminSecret && safeTimingCompare(masterKey.trim(), adminSecret)
+  );
+
+  // 3A. Dual-Factor Path: Admin Supabase Account (email + password + server-side role === 'admin') AND ADMIN_SECRET_KEY
+  // Uses an isolated ephemeral Supabase client (`persistSession: false`) so signing in never mutates `supabaseAdmin`.
   const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
-  if (email && password && supabaseUrl && supabaseAnonKey && isSupabaseConfigured()) {
+  if (
+    email &&
+    password &&
+    supabaseUrl &&
+    supabaseAnonKey &&
+    isSupabaseConfigured() &&
+    (!adminSecret || hasValidMasterKey)
+  ) {
     try {
       const ephemeralAuthClient = createClient(supabaseUrl, supabaseAnonKey, {
         auth: {
@@ -192,12 +205,10 @@ export async function POST(req: NextRequest) {
     } catch {}
   }
 
-  // 3B. Secondary / Break-glass Path: Constant-time ADMIN_SECRET_KEY verification
-  if (!authenticatedAdminId && masterKey && adminSecret) {
-    if (safeTimingCompare(masterKey.trim(), adminSecret)) {
-      authenticatedAdminId = 'root_admin';
-      authenticatedEmail = email?.trim() || 'root@burnnote.security';
-    }
+  // 3B. Direct Master Key Path: Constant-time ADMIN_SECRET_KEY verification (only when email/password not supplied)
+  if (!authenticatedAdminId && !email && !password && hasValidMasterKey) {
+    authenticatedAdminId = 'root_admin';
+    authenticatedEmail = 'root@burnnote.security';
   }
 
   if (!authenticatedAdminId || !authenticatedEmail) {
@@ -211,17 +222,21 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { success: false, error: 'Невірні облікові дані адміністратора або відсутня роль admin.' },
+      {
+        success: false,
+        error: 'Невірний ключ доступу або облікові дані адміністратора.',
+      },
       { status: 401, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 
-  // 4. Issue short-lived (2h) HttpOnly + Secure + SameSite=Strict signed session cookie
+  // 4. Issue short-lived (2h) HttpOnly + Secure + SameSite=Strict signed session cookie bound to normalized client IP
+  const boundIp = getRateLimitIpKey(ip);
   const signedToken = signAdminSession({
     adminId: authenticatedAdminId,
     email: authenticatedEmail,
     mfaVerified,
-    ip,
+    ip: boundIp,
   });
 
   await writeAdminAudit(
@@ -259,8 +274,9 @@ export async function POST(req: NextRequest) {
 }
 
 /**
- * Lightweight session check for admin-only UI toggle (verifies HttpOnly signed cookie
- * or active Supabase Auth session with verified admin role when TOTP MFA is not required).
+ * Lightweight session check for admin-only UI toggle.
+ * Strictly requires an active, unrevoked, IP-bound HttpOnly signed admin cookie issued via `/security/gate`.
+ * Never silently auto-elevates from a regular email/Google login session.
  */
 export async function GET(req: NextRequest) {
   const noStoreHeaders = {
@@ -276,48 +292,12 @@ export async function GET(req: NextRequest) {
   }
   const token = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
   const session = verifyAdminSession(token);
-  if (session && session.role === 'admin') {
+  const currentBoundIp = getRateLimitIpKey(ip);
+  if (session && session.role === 'admin' && session.ip === currentBoundIp) {
     const revoked = await isAdminSessionRevokedDistributed(session.jti, session.iat);
     if (!revoked) {
       return NextResponse.json({ authenticated: true }, { status: 200, headers: noStoreHeaders });
     }
-  }
-
-  // If ADMIN_TOTP_SECRET is configured, require explicit TOTP login via /security/gate (no silent auto-elevation)
-  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
-  if (totpRequired) {
-    return NextResponse.json({ authenticated: false }, { status: 200, headers: noStoreHeaders });
-  }
-
-  // Fast-path: if there is no Supabase auth cookie in request, return false immediately without hitting Supabase
-  const hasSbCookie = req.cookies
-    .getAll()
-    .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
-  if (!hasSbCookie) {
-    return NextResponse.json({ authenticated: false }, { status: 200, headers: noStoreHeaders });
-  }
-
-  // Auto-elevate if the user is logged into an authenticated Supabase account with role === 'admin'
-  const authUser = await getAuthenticatedSupabaseUser();
-  if (authUser && authUser.isAdmin) {
-    const signedToken = signAdminSession({
-      adminId: authUser.id,
-      email: authUser.email,
-      mfaVerified: false,
-      ip,
-    });
-    const response = NextResponse.json(
-      { authenticated: true },
-      { status: 200, headers: noStoreHeaders }
-    );
-    response.cookies.set(ADMIN_SESSION_COOKIE, signedToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: ADMIN_SESSION_TTL_SECONDS,
-    });
-    return response;
   }
 
   return NextResponse.json({ authenticated: false }, { status: 200, headers: noStoreHeaders });

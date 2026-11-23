@@ -3,19 +3,13 @@ import { z } from 'zod';
 import {
   createSupabaseServerClient,
   isSupabaseAuthConfigured,
-  isSupabaseUserAdmin,
 } from '@/lib/supabase-server';
 import { checkAuthRateLimit } from '@/lib/auth-server';
-import { extractClientIpFromHeaders, isIpAllowedForAdmin } from '@/lib/client-ip';
+import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import { isIpBlockedDistributed, recordThreatStrikeDistributed, shouldLogSecurityEvent } from '@/lib/rate-limit-server';
 import { resolveEffectiveSubscriptionFromDb, planSlugToPlanType } from '@/lib/billing-server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
 import { UserSession } from '@/lib/auth-and-subscription';
-import {
-  ADMIN_SESSION_COOKIE,
-  ADMIN_SESSION_TTL_SECONDS,
-  signAdminSession,
-} from '@/lib/crypto-server';
 
 export const runtime = 'nodejs';
 
@@ -117,23 +111,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 2. Authenticate with Supabase Auth
+  // 2. Authenticate with Supabase Auth (strictly requires confirmed email — never auto-confirms unverified accounts)
   const supabase = createSupabaseServerClient();
-  let { data, error } = await supabase.auth.signInWithPassword({ email, password });
-
-  // If an older account was left unconfirmed due to Supabase free SMTP limits, confirm & retry once
-  if (error && (error.message || '').toLowerCase().includes('email not confirmed') && isSupabaseConfigured()) {
-    try {
-      const { data: listData } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 200 });
-      const targetUser = listData?.users?.find((u) => (u.email || '').toLowerCase() === email.toLowerCase());
-      if (targetUser) {
-        await supabaseAdmin.auth.admin.updateUserById(targetUser.id, { email_confirm: true });
-        const retryRes = await supabase.auth.signInWithPassword({ email, password });
-        data = retryRes.data;
-        error = retryRes.error;
-      }
-    } catch {}
-  }
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error || !data?.user) {
     const msg = (error?.message || '').toLowerCase();
@@ -142,7 +122,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           emailNotConfirmed: true,
-          error: 'Електронну пошту ще не підтверджено. Перевірте лист або надішліть його повторно.',
+          error: 'Електронну пошту ще не підтверджено. Перевірте лист або увійдіть через Google.',
         },
         { status: 403, headers: noStoreHeaders }
       );
@@ -198,27 +178,10 @@ export async function POST(req: NextRequest) {
       .then(() => {}, () => {});
   }
 
-  const response = NextResponse.json(
+  // Security Boundary: Regular email/password login NEVER silently issues an Admin Console session cookie.
+  // Admin privileges can ONLY be unlocked explicitly via `/security/gate` with ADMIN_SECRET_KEY (+ TOTP if configured).
+  return NextResponse.json(
     { success: true, user: session },
     { status: 200, headers: noStoreHeaders }
   );
-
-  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
-  if (!totpRequired && emailConfirmed && isSupabaseUserAdmin(authUser) && isIpAllowedForAdmin(clientIp)) {
-    const adminToken = signAdminSession({
-      adminId: authUser.id,
-      email: authUser.email || email,
-      mfaVerified: false,
-      ip: clientIp,
-    });
-    response.cookies.set(ADMIN_SESSION_COOKIE, adminToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: ADMIN_SESSION_TTL_SECONDS,
-    });
-  }
-
-  return response;
 }

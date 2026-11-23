@@ -18,16 +18,8 @@ export function isSupabaseUserAdmin(user: {
   app_metadata?: Record<string, any> | null;
 }): boolean {
   if (!user) return false;
-  const provider =
-    typeof user.app_metadata?.provider === 'string'
-      ? user.app_metadata.provider
-      : 'email';
-  const isConfirmed =
-    Boolean(user.email_confirmed_at) ||
-    Boolean(user.confirmed_at) ||
-    provider === 'google' ||
-    provider === 'apple';
-  // Never grant admin to an unconfirmed email or while an unconfirmed email change is pending
+  // Strictly require verified email confirmation timestamp (never grant admin during pending email change)
+  const isConfirmed = Boolean(user.email_confirmed_at) || Boolean(user.confirmed_at);
   if (!isConfirmed || Boolean(user.new_email)) return false;
   if (user.app_metadata?.role === 'admin') return true;
   const email = (user.email || '').trim().toLowerCase();

@@ -641,3 +641,22 @@
      - Додано перемикач показу/приховування пароля в `AuthModal.tsx`, `app/auth/login/page.tsx`, `app/auth/register/page.tsx`, `app/security/gate/page.tsx`, `CreateNoteForm.tsx` та `app/n/[id]/page.tsx`.
      - Усюди встановлено нову пошту підтримки на ProtonMail: `burnnote.support@proton.me`.
 - **Поточний статус:** ✅ Verified & Deployed to Production (`https://burnnote-vault.vercel.app`)
+
+---
+
+## [2026-11-23 16:34] — Task: Stage 6 Phase 9 — Total Admin & Email-Takeover Security Audit (Eliminating Pre-Hijacking, Email-Only Admin Access, Kill-Switch Bypass & IP-Unbound Admin Cookies)
+
+- **Змінені файли:** `app/api/auth/signup/route.ts`, `app/api/auth/login/route.ts`, `app/auth/callback/route.ts`, `app/api/auth/reset-password/route.ts`, `app/api/admin/auth/route.ts`, `app/security/gate/page.tsx`, `app/security/page.tsx`, `app/actions.ts`, `lib/supabase-server.ts`, `docs/PROJECT_STATE.md`
+- **Знайдені та повністю закриті вразливості:**
+  1. **[CRITICAL] Account Pre-Hijacking & OAuth Auto-Linking Takeover (`app/api/auth/signup/route.ts`, `app/api/auth/login/route.ts`):**
+     - Прибрано небезпечний `supabaseAdmin.auth.admin.createUser({ email_confirm: true })` при публічній реєстрації та `updateUserById(..., { email_confirm: true })` при вході — тепер ніхто не може заздалегідь зареєструвати чужу або адмінську пошту як «підтверджену» без володіння поштовою скринькою. Повернуто повний анти-enumeration (`200 OK` з нейтральним повідомленням) і додано явне блокування пре-реєстрації `ADMIN_EMAILS`.
+  2. **[CRITICAL] Email-Only Admin Takeover (`app/api/auth/login/route.ts`, `app/auth/callback/route.ts`, `app/api/admin/auth/route.ts`, `app/security/gate/page.tsx`, `app/api/auth/reset-password/route.ts`):**
+     - Повністю вимкнено тиху авто-видачу `burnnote_admin_session` після звичайного входу, Google OAuth callback або recovery-посилання.
+     - У `POST /api/admin/auth` (`/security/gate`) тепер на **ВСІХ** шляхах входу в адмінку (`Ключ доступу` та `Акаунт + Ключ`) **обов’язково перевіряється `ADMIN_SECRET_KEY`** (`safeTimingCompare`) + `TOTP` (якщо налаштовано). Навіть при повному зломі пошти `rhryhoryshen@gmail.com` або Google-акаунта зловмисник **НЕ зможе** відкрити `/security` або викликати адмін-екшени.
+     - У `POST /api/auth/reset-password` пригнічено відправку recovery-листів для адмін-акаунтів (із нейтральною відповіддю без витоку), щоб через зламану скриньку не можна було навіть прикріпити пароль до Google-акаунта адміна.
+  3. **[CRITICAL] Обхід Global Kill-Switch (`adminRevokeAllSessionsAction`) та виходу з адмінки (`logoutAdminAction`) через fallback на `sb-*` (`app/actions.ts`, `app/security/page.tsx`, `app/api/admin/auth/route.ts`):**
+     - Повністю видалено fallback на `getAuthenticatedSupabaseUser()` у `getAdminSession()`, `app/security/page.tsx` та `GET /api/admin/auth`.
+     - Тепер вихід та Global Kill-Switch миттєво блокують усі адмін-сесії (плюс Kill-Switch викликає `supabaseAdmin.auth.admin.signOut(adminId, 'global')`).
+  4. **[HIGH] Прив’язка адмін-cookie до нормалізованої IP-адреси / IPv6 `/64` (`app/api/admin/auth/route.ts`, `app/security/page.tsx`, `app/actions.ts`):**
+     - `burnnote_admin_session` тепер перевіряє `session.ip === getRateLimitIpKey(currentIp)` на кожному запиті, блокуючи повторне використання вкраденого cookie з іншої IP-адреси чи мережі.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS) & Deployed to Production (`https://burnnote-vault.vercel.app`)

@@ -49,7 +49,7 @@ import {
   resolveEffectiveSubscriptionFromDb,
   type BillingPlanSlug,
 } from '@/lib/billing-server';
-import { extractClientIpFromHeaders, isIpAllowedForAdmin, isValidIp } from '@/lib/client-ip';
+import { extractClientIpFromHeaders, getRateLimitIpKey, isIpAllowedForAdmin, isValidIp } from '@/lib/client-ip';
 import { verifyPowSolution } from '@/lib/pow-server';
 import {
   checkDistributedRateLimit,
@@ -1206,8 +1206,9 @@ export async function consumeNoteAction(
 }
 
 /**
- * Hardened Admin Authorization Guard (verifies signed 2h HttpOnly session
- * OR active Supabase Auth session with verified server-side role === 'admin')
+ * Strictly verifies an active, unrevoked, IP-bound HttpOnly signed admin session cookie
+ * issued ONLY through `/security/gate` (ADMIN_SECRET_KEY + optional TOTP MFA).
+ * NEVER falls back to regular Supabase user cookies (closes Logout/Kill-Switch bypass & Email-Only Admin Takeover).
  */
 async function getAdminSession(): Promise<AdminSessionPayload | null> {
   const ip = getClientIp();
@@ -1223,33 +1224,14 @@ async function getAdminSession(): Promise<AdminSessionPayload | null> {
     const cookieStore = cookies();
     const sessionToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
     const verified = verifyAdminSession(sessionToken);
-    if (verified && verified.role === 'admin') {
+    const currentBoundIp = getRateLimitIpKey(ip);
+    if (verified && verified.role === 'admin' && verified.ip === currentBoundIp) {
       if (await isAdminSessionRevokedDistributed(verified.jti, verified.iat)) {
         return null;
       }
       return verified;
     }
   } catch {}
-
-  const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
-  if (!totpRequired) {
-    try {
-      const authUser = await getAuthenticatedSupabaseUser();
-      if (authUser && authUser.isAdmin) {
-        const now = Date.now();
-        return {
-          jti: `sb_${authUser.id}`,
-          adminId: authUser.id,
-          email: authUser.email,
-          role: 'admin',
-          mfaVerified: false,
-          ip,
-          iat: now,
-          exp: now + 2 * 60 * 60 * 1000,
-        };
-      }
-    } catch {}
-  }
 
   return null;
 }
@@ -1333,6 +1315,17 @@ export async function adminRevokeAllSessionsAction(): Promise<{ success: boolean
 
   await revokeAllAdminSessionsDistributed();
   await recordAdminAuditLog(adminSession, 'ADMIN_REVOKE_ALL_SESSIONS', 'global_kill_switch');
+
+  // Also sign out the Supabase Auth user globally across all devices if applicable
+  if (isSupabaseConfigured()) {
+    try {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (uuidRegex.test(adminSession.adminId)) {
+        await supabaseAdmin.auth.admin.signOut(adminSession.adminId, 'global');
+      }
+    } catch {}
+  }
+
   const cookieStore = cookies();
   cookieStore.delete(ADMIN_SESSION_COOKIE);
   cookieStore.delete('burnnote_admin_token');
