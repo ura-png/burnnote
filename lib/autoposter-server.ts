@@ -7,6 +7,8 @@ export interface AutopostItem {
   id: string;
   title: string;
   text: string;
+  titleUk?: string;
+  textUk?: string;
   tags: string[];
   url: string;
   usedCount: number;
@@ -146,58 +148,223 @@ export function getCloudAutoposterConfig(): CloudConfig {
 
 function createSeedPosts(siteUrl: string): AutopostItem[] {
   const now = new Date().toISOString();
-  return [
+  const base: Array<{
+    id: string;
+    title: string;
+    text: string;
+    titleUk: string;
+    textUk: string;
+    tags: string[];
+  }> = [
     {
       id: 'post_seed_env',
       title: 'Stop pasting .env secrets into Slack or Telegram',
-      text: 'Still sending API keys, DB passwords, or .env snippets in chat history where they live forever? BurnNote encrypts your note in the browser with AES-256-GCM (the key stays in the URL #fragment, never sent to the server) and atomically destroys it after a single read.',
+      text: 'Still sending API keys, DB passwords, or .env snippets in chat history where they live forever? BurnNote encrypts your note in the browser with AES-256-GCM (the key stays in the URL #fragment, never sent to the server) and atomically destroys it after one read.',
+      titleUk: 'Перестань кидати .env-секрети в робочі чати',
+      textUk: 'API-ключі, паролі від БД та токени в історії Telegram чи Slack залишаються там назавжди. BurnNote шифрує нотатку прямо у браузері (AES-256-GCM, ключ у #fragment не потрапляє на сервер) і миттєво спалює її після першого прочитання.',
       tags: ['cybersecurity', 'privacy', 'devtools'],
-      url: siteUrl,
-      usedCount: 0,
-      lastUsedAt: null,
-      createdAt: now,
     },
     {
       id: 'post_seed_botshield',
-      title: 'Why link previews break self-destructing notes (and how we fixed it)',
-      text: 'Most one-time secret links get accidentally burned by Telegram, Slack, or Discord link-preview crawlers before the recipient even clicks. BurnNote includes a Preview & Bot Shield plus client-side zero-knowledge AES-256-GCM encryption so only a real click unlocks and wipes the note.',
+      title: 'Why link previews break self-destructing notes',
+      text: 'Most one-time secret links get accidentally burned by Telegram, Slack, or Discord link-preview crawlers before the recipient even clicks. BurnNote uses a Preview & Bot Shield so only a real human click unlocks and wipes the note.',
+      titleUk: 'Чому прев’ю месенджерів ламають одноразові нотатки',
+      textUk: 'Звичайні сервіси «спалюють» секрет ще до того, як людина відкриє лінк — через ботів прев’ю в Telegram, Slack чи Discord. У BurnNote є Preview & Bot Shield: секрет розшифровується й видаляється лише після реального кліку.',
       tags: ['infosec', 'webdev', 'privacy'],
-      url: siteUrl,
-      usedCount: 0,
-      lastUsedAt: null,
-      createdAt: now,
     },
     {
       id: 'post_seed_files',
-      title: 'Share encrypted files up to 50MB that self-destruct after download',
-      text: 'Need to send a confidential PDF, SSH key, or backup archive without leaving copies on cloud drives? BurnNote encrypts files up to 50MB directly in your browser before upload and deletes them permanently after the recipient downloads them.',
+      title: 'Share encrypted files up to 50MB that self-destruct',
+      text: 'Need to send a confidential PDF, SSH key, or backup archive without leaving copies on cloud drives? BurnNote encrypts files up to 50MB directly in your browser before upload and wipes them permanently after download.',
+      titleUk: 'Передавай зашифровані файли до 50 МБ із самознищенням',
+      textUk: 'Потрібно скинути конфіденційний PDF, SSH-ключ чи архів без копій на Google Drive? BurnNote шифрує файл до 50 МБ ще до завантаження на сервер і назавжди знищує його після завантаження отримувачем.',
       tags: ['privacy', 'encryption', 'security'],
-      url: siteUrl,
-      usedCount: 0,
-      lastUsedAt: null,
-      createdAt: now,
     },
     {
       id: 'post_seed_zeroknowledge',
-      title: 'Zero-knowledge notes: even the server cannot read your secret',
-      text: 'With BurnNote, the 256-bit encryption key is generated locally in your browser via Web Crypto API and placed in the URL hash (#key=...). Browsers never transmit URL fragments to servers—so we literally cannot read your notes even if asked.',
+      title: 'Zero-knowledge notes: even the server cannot read them',
+      text: 'With BurnNote, your 256-bit key is generated locally via Web Crypto API and stays inside the URL hash (#key=...). Browsers never send URL fragments to servers—so nobody, not even the server operator, can decrypt your note.',
+      titleUk: 'Zero-Knowledge: навіть сервер не може прочитати твою нотатку',
+      textUk: '256-бітний ключ генерується у твоєму браузері через Web Crypto API і передається у хеші посилання (#key=...). Браузери ніколи не надсилають #fragment на сервер — ми фізично бачимо лише зашифрований набір байтів.',
       tags: ['zeroknowledge', 'cryptography', 'privacy'],
-      url: siteUrl,
-      usedCount: 0,
-      lastUsedAt: null,
-      createdAt: now,
     },
     {
       id: 'post_seed_qr',
-      title: 'Transfer sensitive credentials from desktop to phone securely',
-      text: 'Need to move a recovery phrase or temporary password from your laptop to a phone without emailing it to yourself? Create a one-time BurnNote, scan the generated QR code, read it once, and it vanishes from the database.',
+      title: 'Move credentials from laptop to phone without email',
+      text: 'Need to copy a temporary password or token from your laptop to your phone without emailing yourself or leaving it in Saved Messages? Create a one-time BurnNote, scan the QR code, read it once, and it vanishes.',
+      titleUk: 'Як безпечно перекинути пароль із ПК на телефон',
+      textUk: 'Не надсилай паролі сам собі в пошту чи «Збережені». Створи одноразову нотатку в BurnNote, відскануй готовий QR-код телефоном — після прочитання запис безслідно зникне з бази.',
       tags: ['privacy', 'opsec', 'security'],
-      url: siteUrl,
-      usedCount: 0,
-      lastUsedAt: null,
-      createdAt: now,
+    },
+    {
+      id: 'post_seed_onboarding',
+      title: 'Safer developer onboarding without password sprawl',
+      text: 'Onboarding a new developer? Instead of dropping staging credentials into chat threads that stay searchable for years, wrap them in a one-time zero-knowledge BurnNote link that self-destructs on first view.',
+      titleUk: 'Безпечний онбординг розробників без витоків у чатах',
+      textUk: 'Передаєш доступи новому колезі? Замість паролів у робочому чаті, які потім висять у пошуку роками, надішли одноразове зашифроване посилання BurnNote — прочитав і знищилось.',
+      tags: ['devops', 'infosec', 'teams'],
+    },
+    {
+      id: 'post_seed_clients',
+      title: 'Handing off hosting & CMS logins to clients cleanly',
+      text: 'Freelancers and agencies: stop sending WordPress, cPanel, or Stripe credentials in plain email. Share a BurnNote link that expires after the client reads it once—zero plaintext passwords left in inboxes.',
+      titleUk: 'Передача доступів клієнтам без паролів у пошті',
+      textUk: 'Фрилансери й агенції: не лишайте доступи від хостингу, адмінок і серверів у відкритих листах. Надішліть клієнту одноразове посилання BurnNote — після перегляду дані автоматично зітруться.',
+      tags: ['freelance', 'webdev', 'cybersecurity'],
+    },
+    {
+      id: 'post_seed_atomic',
+      title: 'Atomic DB deletion: no race conditions, no leftovers',
+      text: 'A self-destructing note is only as good as its deletion logic. BurnNote uses transactional row-locking in PostgreSQL to return ciphertext and delete the record atomically—preventing double reads and lingering copies.',
+      titleUk: 'Атомарне видалення: прочитати двічі неможливо',
+      textUk: 'У BurnNote видалення відбувається атомарно всередині транзакції PostgreSQL із блокуванням рядка (FOR UPDATE): шифртекст віддається рівно один раз і тієї ж мілісекунди стирається з БД.',
+      tags: ['postgres', 'backend', 'security'],
+    },
+    {
+      id: 'post_seed_noaccount',
+      title: 'No signup required for one-time encrypted sharing',
+      text: 'Good privacy tools should not demand an account just to send a secret. Open BurnNote, paste your note or drop a file, encrypt client-side with AES-256-GCM, and share a single-use link in seconds.',
+      titleUk: 'Зашифрована передача секретів без реєстрації',
+      textUk: 'Щоб безпечно передати пароль чи файл, не треба створювати черговий акаунт. Відкрив BurnNote, вставив текст або файл, отримав одноразовий зашифрований лінк — готово за 5 секунд.',
+      tags: ['privacy', 'minimalism', 'security'],
+    },
+    {
+      id: 'post_seed_email',
+      title: 'Email was never designed for passwords or private keys',
+      text: 'Every email sits unencrypted across multiple mail servers, backups, and synced devices forever. Next time you need to send sensitive info, send a BurnNote link instead—the secret vanishes the moment it is read.',
+      titleUk: 'Email не створений для паролів і приватних ключів',
+      textUk: 'Будь-який лист роками лежить у бекапах поштових серверів і на десятках пристроїв. Замість тексту пароля надішли посилання BurnNote — секрет зникне одразу після відкриття.',
+      tags: ['infosec', 'privacy', 'email'],
+    },
+    {
+      id: 'post_seed_ssh',
+      title: 'Sharing temporary SSH or VPN configs safely',
+      text: 'Need to pass a WireGuard config, .pem key, or temporary token to a teammate? Encrypt the file right inside your browser with BurnNote (up to 50MB) and let it burn immediately after download.',
+      titleUk: 'Безпечна передача WireGuard-конфігів і SSH-ключів',
+      textUk: 'Треба передати колезі конфіг VPN, .pem-ключ чи тимчасовий сертифікат? Завантаж його в BurnNote — браузер зашифрує файл локально, а після скачування він миттєво знищиться.',
+      tags: ['sysadmin', 'devops', 'security'],
+    },
+    {
+      id: 'post_seed_incident',
+      title: 'Incident response tip: keep break-glass credentials ephemeral',
+      text: 'During an outage or security incident, teams often paste emergency credentials into war-room chats and forget to rotate them. Sharing break-glass secrets via one-time BurnNote links keeps chat logs clean.',
+      titleUk: 'Порада для ІБ: не засмічуй чати аварійними доступами',
+      textUk: 'Під час інцидентів команди часто кидають термінові паролі в загальний чат і забувають про них. Передавай аварійні доступи через одноразові лінки BurnNote — історія чату залишиться чистою.',
+      tags: ['cybersecurity', 'sre', 'infosec'],
+    },
+    {
+      id: 'post_seed_webcrypto',
+      title: 'Built on native Web Crypto API (AES-256-GCM)',
+      text: 'No sketchy custom crypto. BurnNote relies on the browser-native Web Crypto API with AES-256-GCM authenticated encryption so both confidentiality and integrity are verified before your secret is displayed.',
+      titleUk: 'Тільки перевірена криптографія Web Crypto API',
+      textUk: 'Жодного «самописного» шифрування. BurnNote використовує нативний Web Crypto API браузера з автентифікованим шифруванням AES-256-GCM — підміна шифртексту технічно неможлива.',
+      tags: ['cryptography', 'websecurity', 'privacy'],
+    },
+    {
+      id: 'post_seed_slack',
+      title: 'Chat history is an attacker’s favorite goldmine',
+      text: 'When a single Slack or Discord account gets compromised, attackers immediately search chat history for "password", "API_KEY", and ".env". Keep secrets out of permanent chat logs with one-time BurnNote links.',
+      titleUk: 'Історія чатів — перше, що шукають при зламі',
+      textUk: 'При компрометації акаунта зловмисники одразу вводять у пошуку чату «пароль», «token» і «.env». Якщо передавати секрети через BurnNote, в історії лишається лише спалений порожній лінк.',
+      tags: ['infosec', 'opsec', 'cybersecurity'],
+    },
+    {
+      id: 'post_seed_docs',
+      title: 'Send ID scans or sensitive PDFs without leaving cloud copies',
+      text: 'Have to send a passport scan, signed contract, or tax PDF to an accountant or notary? Upload it to BurnNote—encrypted in-browser up to 50MB, downloaded once, and permanently erased.',
+      titleUk: 'Надсилай документи та скани без слідів у хмарі',
+      textUk: 'Потрібно скинути бухгалтеру, нотаріусу чи партнеру скан документа або договір? BurnNote зашифрує файл у браузері й назавжди видалить його одразу після одного завантаження.',
+      tags: ['privacy', 'security', 'documents'],
+    },
+    {
+      id: 'post_seed_wifi',
+      title: 'Quickly share guest Wi-Fi or router passwords once',
+      text: 'Sharing an office Wi-Fi password, server PIN, or temporary access code? Drop it in BurnNote, show the QR code or send the link, and rest easy knowing it expires after one view.',
+      titleUk: 'Одноразова передача паролів Wi-Fi та кодів доступу',
+      textUk: 'Потрібно дати тимчасовий доступ до офісної мережі, сервера чи кабінету? Створи нотатку в BurnNote або покажи QR-код — після відкриття дані автоматично зітруться.',
+      tags: ['opsec', 'privacy', 'productivity'],
+    },
+    {
+      id: 'post_seed_fragment',
+      title: 'Why #fragment URLs matter for true zero-knowledge',
+      text: 'Per RFC 3986, anything after `#` in a URL stays strictly inside your browser and is never included in HTTP requests or server access logs. That is how BurnNote delivers encryption keys without ever seeing them.',
+      titleUk: 'Як працює #fragment у URL для справжньої приватності',
+      textUk: 'За стандартом RFC 3986 усе, що після символу `#` в адресі, ніколи не передається в HTTP-запитах і не потрапляє в логи сервера. Саме там BurnNote тримає ключ розшифрування.',
+      tags: ['webdev', 'cryptography', 'zeroknowledge'],
+    },
+    {
+      id: 'post_seed_screenshots',
+      title: 'Hold-to-peek & zero-footprint secret viewing',
+      text: 'Reading a sensitive credential in a crowded office or coffee shop? BurnNote keeps secrets hidden behind deliberate reveal controls and destroys the server record the instant it is consumed.',
+      titleUk: 'Безпечний перегляд секретів навіть у людному місці',
+      textUk: 'Відкриваєш чутливі дані в офісі чи кав’ярні? BurnNote захищає вміст від випадкового засвічення на екрані та миттєво знищує запис на сервері після отримання.',
+      tags: ['privacy', 'opsec', 'ux'],
+    },
+    {
+      id: 'post_seed_backups',
+      title: 'Passing encrypted database dumps or config archives',
+      text: 'Stop dropping sensitive SQL dumps or config zip archives into public file-sharing sites that keep links alive for days. BurnNote encrypts up to 50MB client-side and deletes on first download.',
+      titleUk: 'Передача дампів і конфігів без публічних файлообмінників',
+      textUk: 'Не заливай чутливі бекапи чи архіви конфігурацій на файлообмінники, де вони висять тижнями. BurnNote шифрує файли до 50 МБ у браузері та стирає одразу після скачування.',
+      tags: ['devops', 'security', 'privacy'],
+    },
+    {
+      id: 'post_seed_hygiene',
+      title: 'Digital hygiene habit that takes 5 seconds',
+      text: 'Simple security habit for 2026: never type a password directly into a chat box. Wrap it in a one-time zero-knowledge BurnNote link first—takes 5 seconds and eliminates permanent credential leaks.',
+      titleUk: 'Цифрова звичка на 5 секунд, що рятує від витоків',
+      textUk: 'Просте правило кібергігієни: ніколи не вставляй пароль напряму в месенджер. Обгорни його в одноразовий BurnNote за 5 секунд — і в переписці не лишиться жодних секретів.',
+      tags: ['cybersecurity', 'privacy', 'tips'],
+    },
+    {
+      id: 'post_seed_api_keys',
+      title: 'Rotating API keys? Deliver the new key cleanly',
+      text: 'Rotating Stripe, OpenAI, or Supabase keys for your team? Deliver the new secret through a single-use BurnNote link so the fresh key never ends up sitting in plain text inside Slack or email.',
+      titleUk: 'Оновлюєш API-ключі? Передай нові без сліду в чатах',
+      textUk: 'Ротуєш ключі Stripe, OpenAI чи Supabase у команді? Передай новий ключ через одноразовий BurnNote, щоб свіжий секрет не осів відкритим текстом у Slack чи пошті.',
+      tags: ['devtools', 'security', 'saas'],
+    },
+    {
+      id: 'post_seed_remote',
+      title: 'Remote teams: stop leaking credentials in DMs',
+      text: 'Distributed teams share dozens of credentials every week across time zones. BurnNote lets you send encrypted one-time notes and 50MB files that wait safely until your teammate wakes up—then vanish forever.',
+      titleUk: 'Для віддалених команд: секрети чекають, доки колега прокинеться',
+      textUk: 'У розподілених командах доводиться скидати доступи в різні часові пояси. Зашифрована нотатка BurnNote безпечно дочекається колегу, захищена від ботів прев’ю, і зникне після перегляду.',
+      tags: ['remotework', 'security', 'teams'],
+    },
+    {
+      id: 'post_seed_audit',
+      title: 'Why zero-footprint matters for compliance & privacy',
+      text: 'The safest sensitive data is data you no longer store. BurnNote holds only opaque ciphertext temporarily and deletes it atomically upon retrieval—minimizing breach surface by design.',
+      titleUk: 'Найбезпечніші дані — ті, яких більше немає на сервері',
+      textUk: 'BurnNote тимчасово зберігає лише зашифрований текст без ключа і повністю видаляє запис у момент прочитання — навіть при гіпотетичному витоку БД там немає що красти.',
+      tags: ['infosec', 'privacy', 'zeroknowledge'],
+    },
+    {
+      id: 'post_seed_compare',
+      title: 'BurnNote vs. "Delete message for everyone"',
+      text: 'Deleting a password in chat after sending it still leaves notification previews, desktop caches, and server backups. Send a client-side encrypted BurnNote link instead so the plaintext never touches the chat app.',
+      titleUk: 'BurnNote проти «Видалити повідомлення для всіх»',
+      textUk: 'Навіть якщо ти видалиш пароль у чаті через хвилину, він міг лишитися в пуш-сповіщеннях, кеші та бекапах. З BurnNote відкритий текст пароля взагалі ніколи не потрапляє в месенджер.',
+      tags: ['privacy', 'opsec', 'cybersecurity'],
+    },
+    {
+      id: 'post_seed_try',
+      title: 'Send a secret that leaves zero trace',
+      text: 'Client-side AES-256-GCM encryption, Bot Shield against accidental link-preview burns, 50MB encrypted file transfers, and QR sharing—all free to try with no account needed.',
+      titleUk: 'Надсилай секрети, які не залишають жодного сліду',
+      textUk: 'Клієнтське шифрування AES-256-GCM, захист від ботів прев’ю, передача файлів до 50 МБ і QR-коди — спробуй BurnNote прямо зараз без реєстрації.',
+      tags: ['privacy', 'encryption', 'burnnote'],
     },
   ];
+
+  return base.map((item) => ({
+    ...item,
+    url: siteUrl,
+    usedCount: 0,
+    lastUsedAt: null,
+    createdAt: now,
+  }));
 }
 
 function buildConfiguredChannels(cfg: CloudConfig): ChannelState[] {
@@ -338,6 +505,19 @@ async function loadState(cfg: CloudConfig): Promise<AutoposterState> {
     };
   }
 
+  // Auto-merge any newly added built-in seed posts (preserving custom user posts & usage stats)
+  const seedPosts = createSeedPosts(cfg.siteUrl);
+  const existingById = new Map(state.posts.map((p) => [p.id, p]));
+  for (const seed of seedPosts) {
+    const prev = existingById.get(seed.id);
+    if (!prev) {
+      state.posts.push(seed);
+    } else {
+      if (!prev.titleUk && seed.titleUk) prev.titleUk = seed.titleUk;
+      if (!prev.textUk && seed.textUk) prev.textUk = seed.textUk;
+    }
+  }
+
   // Sync configured channels from env while preserving persisted timestamps & manual toggles
   const defs = buildConfiguredChannels(cfg);
   const seen = new Set<string>();
@@ -423,33 +603,133 @@ async function getStats24h() {
 // Formatting & Platform Adapters
 // ------------------------------------------------------------------------------
 
-function formatPostForPlatform(post: AutopostItem, platform: PlatformType): string {
+const EN_CTAS = [
+  'Try it free (no signup):',
+  'Send a one-time secret:',
+  'Zero-knowledge link:',
+  'Encrypt & burn after reading:',
+  'Try BurnNote:',
+  '',
+];
+
+const UK_CTAS = [
+  'Спробувати безкоштовно без реєстрації:',
+  'Створити одноразову нотатку:',
+  'Передати секрет безпечно:',
+  'Зашифрувати зараз:',
+];
+
+async function maybeAiRewrite(
+  post: AutopostItem,
+  platform: PlatformType,
+  isUk: boolean
+): Promise<string | null> {
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!groqKey && !geminiKey) return null;
+
+  const lang = isUk ? 'Ukrainian' : 'English';
+  const maxChars = platform === 'x' ? 215 : platform === 'bluesky' ? 230 : platform === 'mastodon' ? 380 : 650;
+  const prompt = [
+    `Rewrite this short promo post for BurnNote (zero-knowledge AES-256-GCM self-destructing notes & 50MB encrypted files) for ${platform} in ${lang}.`,
+    `Keep it natural, helpful, developer/privacy-friendly, NOT spammy. Max ${maxChars} characters. Do NOT include the URL or hashtags (they will be appended). Output ONLY the rewritten text.`,
+    '',
+    `Original: ${isUk && post.textUk ? post.textUk : post.text}`,
+  ].join('\n');
+
+  try {
+    if (groqKey) {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${groqKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.85,
+          max_tokens: 240,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = String(data?.choices?.[0]?.message?.content || '').trim();
+        if (text.length >= 40) return text;
+      }
+    }
+
+    if (geminiKey) {
+      const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.85, maxOutputTokens: 240 },
+          }),
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        if (text.length >= 40) return text;
+      }
+    }
+  } catch {
+    // Graceful fallback to deterministic variation engine
+  }
+  return null;
+}
+
+async function preparePostForPlatform(
+  post: AutopostItem,
+  platform: PlatformType
+): Promise<string> {
   const url = post.url || '';
-  const tags = (post.tags || [])
-    .slice(0, platform === 'x' ? 2 : 3)
+  const isUk = platform === 'telegram' && Boolean(post.textUk);
+  const rawBody = (await maybeAiRewrite(post, platform, isUk)) || (isUk ? post.textUk! : post.text);
+  const title = isUk && post.titleUk ? post.titleUk : post.title;
+
+  // Rotate hashtags & CTA slightly on every run so repeated topics are never exact duplicates
+  const allTags = [...(post.tags || ['privacy', 'security']), 'burnnote'];
+  const offset = (post.usedCount || 0) + Math.floor(Math.random() * allTags.length);
+  const rotatedTags = allTags.map((_, i) => allTags[(i + offset) % allTags.length]);
+  const tagCount = platform === 'x' ? 2 : 3;
+  const tags = rotatedTags
+    .slice(0, tagCount)
     .map((t) => `#${String(t).replace(/^#/, '')}`)
     .join(' ');
 
   if (platform === 'x' || platform === 'bluesky') {
     const limit = platform === 'x' ? 275 : 295;
-    const suffix = `\n\n${url}${tags ? ` ${tags}` : ''}`;
+    const cta = EN_CTAS[(post.usedCount || 0) % EN_CTAS.length];
+    const ctaLine = cta ? `${cta} ${url}` : url;
+    const suffix = `\n\n${ctaLine}${tags ? ` ${tags}` : ''}`;
     const maxBody = Math.max(60, limit - suffix.length);
-    let body = post.text.trim();
+    let body = rawBody.trim();
     if (body.length > maxBody) body = `${body.slice(0, maxBody - 1).trimEnd()}…`;
     return `${body}${suffix}`.trim();
   }
 
   if (platform === 'mastodon') {
-    const suffix = `\n\n${url}${tags ? `\n${tags}` : ''}`;
+    const cta = EN_CTAS[(post.usedCount || 0) % EN_CTAS.length];
+    const ctaLine = cta ? `${cta} ${url}` : url;
+    const suffix = `\n\n${ctaLine}${tags ? `\n${tags}` : ''}`;
     const maxBody = Math.max(80, 480 - suffix.length);
-    let body = post.text.trim();
+    let body = rawBody.trim();
     if (body.length > maxBody) body = `${body.slice(0, maxBody - 1).trimEnd()}…`;
     return `${body}${suffix}`.trim();
   }
 
-  const header = post.title ? `🔥 ${post.title}\n\n` : '';
-  const footer = url ? `\n\n🔗 ${url}` : '';
-  return `${header}${post.text.trim()}${footer}`.trim();
+  const header = title ? `🔥 ${title}\n\n` : '';
+  const ukCta = UK_CTAS[(post.usedCount || 0) % UK_CTAS.length];
+  const footer = url ? `\n\n🔐 ${ukCta}\n${url}` : '';
+  return `${header}${rawBody.trim()}${footer}`.trim();
 }
 
 function percentEncode(str: string): string {
@@ -750,7 +1030,7 @@ export async function runAutoposterCycle(options: {
       continue;
     }
 
-    const formatted = formatPostForPlatform(post, ch.platform);
+    const formatted = await preparePostForPlatform(post, ch.platform);
     const isDryRun = state.dryRun || ch.platform === 'sandbox';
 
     try {
