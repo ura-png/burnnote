@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { burnStorageFileAction } from '@/app/actions';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
-import { isIpBlockedDistributed } from '@/lib/rate-limit-server';
+import { isIpBlockedDistributed, recordThreatStrikeDistributed } from '@/lib/rate-limit-server';
+import { hasForbiddenPrototypeKeys } from '@/lib/validations';
 
 const MAX_BODY_BYTES = 4096;
 
@@ -33,6 +34,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Payload too large' }, { status: 413, headers });
     }
     const parsed = JSON.parse(rawText);
+    if (hasForbiddenPrototypeKeys(parsed)) {
+      await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+      return NextResponse.json({ success: false, error: 'Forbidden payload' }, { status: 400, headers });
+    }
     token = typeof parsed?.token === 'string' ? parsed.token : '';
   } catch {
     return NextResponse.json({ success: false, error: 'Invalid payload' }, { status: 400, headers });

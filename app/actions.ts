@@ -523,7 +523,7 @@ export async function createBurnNoteAction(data: {
   let resolvedFileSizeBytes: number | null = null;
 
   if (cleanData.uploadProofToken) {
-    const proof = verifyFileUploadProof(cleanData.uploadProofToken);
+    const proof = verifyFileUploadProof(cleanData.uploadProofToken, getRateLimitIpKey(ip));
     if (!proof) {
       return {
         success: false,
@@ -1223,7 +1223,12 @@ export async function consumeNoteAction(
       }
 
       const fileDownloadToken = isValidStorageFilePath(note.file_path)
-        ? signFileAccessToken({ noteId, filePath: note.file_path, isFinalView: willBurn })
+        ? signFileAccessToken({
+            noteId,
+            filePath: note.file_path,
+            isFinalView: willBurn,
+            clientIp: getRateLimitIpKey(ip),
+          })
         : undefined;
 
       return {
@@ -1257,7 +1262,12 @@ export async function consumeNoteAction(
 
       const isFinalView = result.out_status === 'BURNED';
       const fileDownloadToken = isValidStorageFilePath(result.out_file_path)
-        ? signFileAccessToken({ noteId, filePath: result.out_file_path, isFinalView })
+        ? signFileAccessToken({
+            noteId,
+            filePath: result.out_file_path,
+            isFinalView,
+            clientIp: getRateLimitIpKey(ip),
+          })
         : undefined;
 
       // Reliable audit log for Admin Dashboard `burnedNotes` telemetry (awaited so Vercel Serverless doesn't drop it)
@@ -1313,7 +1323,8 @@ async function getAdminSession(): Promise<AdminSessionPayload | null> {
   try {
     const cookieStore = cookies();
     const sessionToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
-    const verified = verifyAdminSession(sessionToken);
+    const reqUa = headers().get('user-agent');
+    const verified = verifyAdminSession(sessionToken, reqUa);
     const currentBoundIp = getRateLimitIpKey(ip);
     if (verified && verified.role === 'admin' && verified.ip === currentBoundIp) {
       if (await isAdminSessionRevokedDistributed(verified.jti, verified.iat)) {
@@ -2705,6 +2716,7 @@ export async function createSignedFileUploadUrlAction(input: {
     filePath,
     fileSizeBytes,
     userId: effectiveUserId,
+    clientIp: getRateLimitIpKey(ip),
   });
 
   return {
@@ -2743,8 +2755,9 @@ export async function getSignedFileDownloadUrlAction(
     return { success: false, status: 429, error: 'Забагато запитів на завантаження файлу (429).' };
   }
 
-  const verified = verifyFileAccessToken(accessToken);
+  const verified = verifyFileAccessToken(accessToken, getRateLimitIpKey(ip));
   if (!verified) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     return {
       success: false,
       status: 401,
@@ -2805,8 +2818,9 @@ export async function burnStorageFileAction(
     return { success: false, error: 'Забагато запитів (429).' };
   }
 
-  const verified = verifyFileAccessToken(accessToken);
+  const verified = verifyFileAccessToken(accessToken, getRateLimitIpKey(ip));
   if (!verified) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     return { success: false, error: 'Недійсний токен знищення файлу.' };
   }
   if (!verified.isFinalView) {

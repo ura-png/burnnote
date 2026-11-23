@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
 import { supabaseAdmin, isSupabaseConfigured } from '@/lib/supabase-admin';
-import { checkAuthRateLimit, NEUTRAL_RESET_MESSAGE } from '@/lib/auth-server';
+import { checkAuthRateLimit, isConfiguredAdminEmail, NEUTRAL_RESET_MESSAGE } from '@/lib/auth-server';
+import { hasForbiddenPrototypeKeys } from '@/lib/validations';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import { isIpBlockedDistributed, recordThreatStrikeDistributed } from '@/lib/rate-limit-server';
@@ -75,6 +76,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (hasForbiddenPrototypeKeys(body)) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    return NextResponse.json(
+      { success: false, error: 'Заборонена структура запиту.' },
+      { status: 400, headers: noStoreHeaders }
+    );
+  }
+
   const parsed = resetSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -93,15 +102,9 @@ export async function POST(req: NextRequest) {
   }
 
   // Defense-in-depth: Never allow password-reset emails to attach a password to an admin account
-  // (protects Google-OAuth admin accounts from inbox-compromise password injection while returning a neutral response).
-  let suppressResetForAdmin = false;
-  const adminEmailsList = (process.env.ADMIN_EMAILS || '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  if (adminEmailsList.includes(parsed.data.email.toLowerCase())) {
-    suppressResetForAdmin = true;
-  } else if (isSupabaseConfigured()) {
+  // (protects Google-OAuth admin accounts + all Gmail dot/+alias variants while returning a neutral response).
+  let suppressResetForAdmin = isConfiguredAdminEmail(parsed.data.email);
+  if (!suppressResetForAdmin && isSupabaseConfigured()) {
     try {
       const { data: prof } = await supabaseAdmin
         .from('profiles')

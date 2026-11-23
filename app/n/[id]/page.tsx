@@ -94,6 +94,7 @@ export default function ViewNotePage() {
   const [initialPostReadSeconds, setInitialPostReadSeconds] = useState<number>(300);
   const [isBurningAnimation, setIsBurningAnimation] = useState(false);
   const [isScreenBlurred, setIsScreenBlurred] = useState(false);
+  const [domTamperAlert, setDomTamperAlert] = useState<string | null>(null);
   const [linkFingerprint, setLinkFingerprint] = useState<string>('');
 
   const hasCheckedRef = useRef(false);
@@ -102,6 +103,7 @@ export default function ViewNotePage() {
   const consumeTicketRef = useRef<string | null>(null);
   const burnWallDeadlineRef = useRef<number | null>(null);
   const burnMonoDeadlineRef = useRef<number | null>(null);
+  const secretViewportRef = useRef<HTMLDivElement | null>(null);
   const fileAccessRef = useRef<{ token: string; isFinalView: boolean; burned: boolean } | null>(null);
   const clipboardWipeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hasCopiedSecretRef = useRef(false);
@@ -546,7 +548,11 @@ export default function ViewNotePage() {
       if (e.key === 'Escape') {
         if (stage === 'REVEALED') {
           e.preventDefault();
-          triggerBurnSequence();
+          if (e.shiftKey) {
+            triggerInstantPanicWipe();
+          } else {
+            triggerBurnSequence();
+          }
         }
       }
       if (stage === 'REVEALED' && (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey))) {
@@ -574,7 +580,48 @@ export default function ViewNotePage() {
       window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [stage, encryptionKey, password, metadata, triggerBurnSequence]);
+  }, [stage, encryptionKey, password, metadata, triggerBurnSequence, triggerInstantPanicWipe]);
+
+  // Real-Time DOM Injection / Malicious Extension Tamper Watcher while secret is visible
+  useEffect(() => {
+    if (stage !== 'REVEALED') return;
+    const node = secretViewportRef.current;
+    if (!node || typeof MutationObserver === 'undefined') return;
+    const FORBIDDEN_INJECTED_TAGS = new Set([
+      'SCRIPT',
+      'IFRAME',
+      'OBJECT',
+      'EMBED',
+      'IMG',
+      'LINK',
+      'AUDIO',
+      'VIDEO',
+      'FORM',
+    ]);
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        for (const added of Array.from(m.addedNodes)) {
+          if (added.nodeType === 1) {
+            const el = added as Element;
+            if (FORBIDDEN_INJECTED_TAGS.has(el.tagName)) {
+              setIsScreenBlurred(true);
+              setDomTamperAlert(
+                lang === 'uk'
+                  ? `Виявлено стороннє втручання в DOM (<${el.tagName.toLowerCase()}>) — секрет автоматично приховано!`
+                  : `Foreign DOM injection detected (<${el.tagName.toLowerCase()}>) — secret automatically masked!`
+              );
+              try {
+                el.remove();
+              } catch {}
+              return;
+            }
+          }
+        }
+      }
+    });
+    observer.observe(node, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [stage, lang]);
 
   // Cleanup clipboard auto-wipe timer on unmount
   useEffect(() => {
@@ -1138,7 +1185,7 @@ export default function ViewNotePage() {
 
                 <button
                   onClick={handleCopyText}
-                  className={`flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3.5 text-xs rounded-full inline-flex items-center gap-1.5 font-medium transition-colors ${
+                  className={`flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3.5 text-xs rounded-[var(--radius-element)] inline-flex items-center gap-1.5 font-medium transition-colors ${
                     copied
                       ? 'astryx-badge-success'
                       : 'astryx-btn-secondary'
@@ -1170,7 +1217,14 @@ export default function ViewNotePage() {
               </div>
             </div>
 
-            <div className="relative">
+            {domTamperAlert && (
+              <div className="p-3 rounded-[var(--radius-element)] astryx-badge-danger flex items-center gap-2 text-xs font-medium">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>{domTamperAlert}</span>
+              </div>
+            )}
+
+            <div className="relative" ref={secretViewportRef}>
               <div className="print-blocked-notice">
                 BurnNote Zero-Knowledge Security: printing or saving decrypted secrets to PDF is disabled.
               </div>

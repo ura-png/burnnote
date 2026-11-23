@@ -334,17 +334,15 @@ const AUTH_LIMIT_CONFIG: Record<AuthRateLimitKind, { max: number; windowSeconds:
 };
 
 /**
- * Canonicalize email before hashing for rate-limit buckets:
+ * Canonicalize email address:
  * - Strips `+subaddress` tags across all domains (`victim+123@example.com` -> `victim@example.com`)
  * - Strips dots in the local part for Gmail/Googlemail (`v.i.c.t.i.m@gmail.com` -> `victim@gmail.com`)
- * Defeats inbox-bombing attacks that rotate `+1`, `+2`, `+3` aliases to evade per-email rate limits.
+ * Defeats inbox-bombing and Gmail dot/plus alias bypasses on admin email protection.
  */
-export function hashEmailForRateLimit(email: string): string {
+export function canonicalizeEmail(email: string): string {
   const clean = email.trim().toLowerCase();
   const atIdx = clean.lastIndexOf('@');
-  if (atIdx <= 0) {
-    return crypto.createHash('sha256').update(clean).digest('hex').slice(0, 24);
-  }
+  if (atIdx <= 0) return clean;
   let local = clean.slice(0, atIdx);
   let domain = clean.slice(atIdx + 1).replace(/\.+$/, '');
   if (domain === 'googlemail.com') domain = 'gmail.com';
@@ -355,7 +353,43 @@ export function hashEmailForRateLimit(email: string): string {
   if (domain === 'gmail.com') {
     local = local.replace(/\./g, '');
   }
-  return crypto.createHash('sha256').update(`${local}@${domain}`).digest('hex').slice(0, 24);
+  return `${local}@${domain}`;
+}
+
+export function hashEmailForRateLimit(email: string): string {
+  return crypto.createHash('sha256').update(canonicalizeEmail(email)).digest('hex').slice(0, 24);
+}
+
+/**
+ * Checks whether an email (including any Gmail dot / +alias / googlemail.com variant)
+ * matches any configured ADMIN_EMAILS entry.
+ */
+export function isConfiguredAdminEmail(email: string): boolean {
+  const targetCanonical = canonicalizeEmail(email);
+  if (!targetCanonical) return false;
+  const adminEmailsList = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean);
+  return adminEmailsList.some((adminEmail) => canonicalizeEmail(adminEmail) === targetCanonical);
+}
+
+/**
+ * Enforces a constant minimum response latency + cryptographic jitter on failed auth attempts
+ * to eliminate timing side-channel oracles (e.g., distinguishing invalid masterKey vs Supabase lookup).
+ */
+export async function applyAuthTimingFloor(
+  startMs: number,
+  minDelayMs: number = 300,
+  jitterRangeMs: number = 140
+): Promise<void> {
+  const jitter = jitterRangeMs > 0 ? crypto.randomInt(0, jitterRangeMs + 1) : 0;
+  const targetMs = minDelayMs + jitter;
+  const elapsed = Date.now() - startMs;
+  const remaining = targetMs - elapsed;
+  if (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+  }
 }
 
 export async function checkAuthRateLimit(

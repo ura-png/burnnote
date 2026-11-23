@@ -4,7 +4,8 @@ import {
   createSupabaseServerClient,
   isSupabaseAuthConfigured,
 } from '@/lib/supabase-server';
-import { checkAuthRateLimit } from '@/lib/auth-server';
+import { applyAuthTimingFloor, checkAuthRateLimit } from '@/lib/auth-server';
+import { hasForbiddenPrototypeKeys } from '@/lib/validations';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import { isIpBlockedDistributed, recordThreatStrikeDistributed, shouldLogSecurityEvent } from '@/lib/rate-limit-server';
 import { resolveEffectiveSubscriptionFromDb, planSlugToPlanType } from '@/lib/billing-server';
@@ -25,6 +26,7 @@ function extractClientIp(req: NextRequest): string {
 }
 
 export async function POST(req: NextRequest) {
+  const startMs = Date.now();
   const noStoreHeaders: Record<string, string> = {
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   };
@@ -72,6 +74,14 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json(
       { success: false, error: 'Невалідний JSON.' },
+      { status: 400, headers: noStoreHeaders }
+    );
+  }
+
+  if (hasForbiddenPrototypeKeys(body)) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    return NextResponse.json(
+      { success: false, error: 'Заборонена структура запиту.' },
       { status: 400, headers: noStoreHeaders }
     );
   }
@@ -127,7 +137,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Neutral message with a helpful hint if the user registered via Google OAuth
+    // Neutral message + timing-floor equalizer to eliminate credential timing side-channels
+    await applyAuthTimingFloor(startMs, 220, 130);
     return NextResponse.json(
       {
         success: false,

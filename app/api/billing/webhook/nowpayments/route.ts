@@ -11,10 +11,12 @@ import {
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import {
   checkDistributedRateLimit,
+  claimOnceDistributed,
   isIpBlockedDistributed,
   recordThreatStrikeDistributed,
   shouldLogSecurityEvent,
 } from '@/lib/rate-limit-server';
+import { hasForbiddenPrototypeKeys } from '@/lib/validations';
 
 export const runtime = 'nodejs';
 
@@ -87,7 +89,8 @@ export async function POST(req: NextRequest) {
       );
     }
     const parsed = JSON.parse(rawText);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || hasForbiddenPrototypeKeys(parsed)) {
+      await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
       return NextResponse.json(
         { success: false, error: 'Invalid webhook payload object.' },
         { status: 400, headers: noStoreHeaders }
@@ -231,20 +234,25 @@ export async function POST(req: NextRequest) {
   const minCatalogPriceUsd = BILLING_PLAN_PRICES_USD[invoicePlanKey];
   const expectedUsd = Math.max(Number(invoice.amount_usd || 0), minCatalogPriceUsd);
 
-  if (payload.price_currency && String(payload.price_currency).toLowerCase() !== 'usd') {
+  // Fail-closed currency & USD amount verification on final activation
+  const reportedCurrency = String(payload.price_currency || '').trim().toLowerCase();
+  if (reportedCurrency !== 'usd') {
     return NextResponse.json(
-      { success: false, error: 'Unexpected price_currency in webhook payload.' },
+      { success: false, error: 'Missing or unexpected price_currency in webhook payload.' },
       { status: 400, headers: noStoreHeaders }
     );
   }
-  if (payload.price_amount !== undefined && payload.price_amount !== null) {
-    const reportedUsd = Number(payload.price_amount);
-    if (!Number.isFinite(reportedUsd) || reportedUsd + 0.01 < expectedUsd) {
-      return NextResponse.json(
-        { success: false, error: 'Reported payment amount is lower than invoice amount.' },
-        { status: 400, headers: noStoreHeaders }
-      );
-    }
+  const reportedUsd = Number(payload.price_amount);
+  if (
+    payload.price_amount === undefined ||
+    payload.price_amount === null ||
+    !Number.isFinite(reportedUsd) ||
+    reportedUsd + 0.01 < expectedUsd
+  ) {
+    return NextResponse.json(
+      { success: false, error: 'Missing or underpaid price_amount in webhook payload.' },
+      { status: 400, headers: noStoreHeaders }
+    );
   }
   // Verify actual on-chain crypto paid covers >= 98% of required pay_amount (blocks partial-payment abuse)
   if (
@@ -265,6 +273,15 @@ export async function POST(req: NextRequest) {
         { status: 400, headers: noStoreHeaders }
       );
     }
+  }
+
+  // Distributed atomic idempotency lock (defense-in-depth alongside Postgres conditional update)
+  const webhookLockClaimed = await claimOnceDistributed(`nowpayments_finish:${invoice.id}`, 3600);
+  if (!webhookLockClaimed) {
+    return NextResponse.json(
+      { success: true, idempotent: true, status: 'finished' },
+      { status: 200, headers: noStoreHeaders }
+    );
   }
 
   // Atomic conditional claim: ONLY ONE concurrent webhook can transition status != 'finished' -> 'finished'

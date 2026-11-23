@@ -27,7 +27,8 @@ export const dynamic = 'force-dynamic';
  * - Unauthenticated requests are logged to security_logs and return a stealth 404 Not Found.
  */
 export default async function SecurityPage() {
-  const ip = extractClientIpFromHeaders(headers());
+  const reqHeaders = headers();
+  const ip = extractClientIpFromHeaders(reqHeaders);
   if (!isIpAllowedForAdmin(ip) || (await isIpBlockedDistributed(ip))) {
     notFound();
   }
@@ -38,7 +39,7 @@ export default async function SecurityPage() {
 
   const cookieStore = cookies();
   const sessionToken = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
-  const adminSession = verifyAdminSession(sessionToken);
+  const adminSession = verifyAdminSession(sessionToken, reqHeaders.get('user-agent'));
   const currentBoundIp = getRateLimitIpKey(ip);
 
   let isAuthorized = false;

@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from '@/lib/supabase-server';
 import {
   checkAuthRateLimit,
+  isConfiguredAdminEmail,
   validateRealEmailForSignup,
   validatePasswordStrengthForSignup,
   NEUTRAL_SIGNUP_MESSAGE,
 } from '@/lib/auth-server';
+import { hasForbiddenPrototypeKeys } from '@/lib/validations';
 import { getCanonicalAppOrigin } from '@/lib/app-url';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
 import { isIpBlockedDistributed, recordThreatStrikeDistributed, shouldLogSecurityEvent } from '@/lib/rate-limit-server';
@@ -89,6 +91,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (hasForbiddenPrototypeKeys(body)) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    return NextResponse.json(
+      { success: false, error: 'Заборонена структура запиту.' },
+      { status: 400, headers: noStoreHeaders }
+    );
+  }
+
   const parsed = signupSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -149,12 +159,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 3. Protect ADMIN_EMAILS from unverified pre-registration (silent neutral response to prevent enumeration)
-  const adminEmailsList = (process.env.ADMIN_EMAILS || '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  if (adminEmailsList.includes(email.toLowerCase())) {
+  // 3. Protect ADMIN_EMAILS (including Gmail dot / +alias / googlemail variants) from unverified pre-registration
+  if (isConfiguredAdminEmail(email)) {
     return NextResponse.json(
       {
         success: true,

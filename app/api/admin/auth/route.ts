@@ -20,6 +20,8 @@ import {
   verifyAdminSession,
   verifyTotpCodeWithStep,
 } from '@/lib/crypto-server';
+import { applyAuthTimingFloor } from '@/lib/auth-server';
+import { hasForbiddenPrototypeKeys } from '@/lib/validations';
 
 // Strict distributed anti-bruteforce guard for admin login (5 attempts / 15 min per IP)
 async function checkAdminLoginLimit(ip: string): Promise<boolean> {
@@ -65,6 +67,7 @@ async function writeAdminAudit(
 }
 
 export async function POST(req: NextRequest) {
+  const startMs = Date.now();
   const contentType = req.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     return NextResponse.json(
@@ -125,6 +128,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
   }
 
+  if (hasForbiddenPrototypeKeys(body)) {
+    await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
+    return NextResponse.json({ success: false, error: 'Forbidden JSON structure.' }, { status: 400 });
+  }
+
   const parsed = adminAuthSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ success: false, error: 'Invalid credentials payload.' }, { status: 400 });
@@ -147,8 +155,9 @@ export async function POST(req: NextRequest) {
 
   // Hard Security Requirement: Verify primary credentials (ADMIN_SECRET_KEY + optional Admin Supabase Account)
   // STRICTLY BEFORE verifying/consuming single-use TOTP codes (closes TOTP validity oracle & pre-auth TOTP burn DoS).
+  const candidateMasterKey = typeof masterKey === 'string' ? masterKey.trim() : '';
   const hasValidMasterKey = Boolean(
-    masterKey && adminSecret && safeTimingCompare(masterKey.trim(), adminSecret)
+    adminSecret && safeTimingCompare(candidateMasterKey || 'x'.repeat(adminSecret.length), adminSecret) && candidateMasterKey.length > 0
   );
 
   // 2A. Dual-Factor Path: Admin Supabase Account (email + password + server-side role === 'admin') AND ADMIN_SECRET_KEY
@@ -199,6 +208,7 @@ export async function POST(req: NextRequest) {
         `Failed admin authentication attempt from IP ${ip}`
       );
     }
+    await applyAuthTimingFloor(startMs, 350, 150);
     return NextResponse.json(
       {
         success: false,
@@ -229,6 +239,7 @@ export async function POST(req: NextRequest) {
             : `Replayed TOTP MFA code rejected from IP ${ip}`
         );
       }
+      await applyAuthTimingFloor(startMs, 350, 150);
       return NextResponse.json(
         { success: false, mfaRequired: true, error: 'Невірний або вже використаний 6-значний код MFA (TOTP).' },
         { status: 401, headers: { 'Cache-Control': 'no-store' } }
@@ -237,13 +248,14 @@ export async function POST(req: NextRequest) {
     mfaVerified = true;
   }
 
-  // 4. Issue short-lived (2h) HttpOnly + Secure + SameSite=Strict signed session cookie bound to normalized client IP
+  // 4. Issue short-lived (2h) HttpOnly + Secure + SameSite=Strict signed session cookie bound to IP + User-Agent
   const boundIp = getRateLimitIpKey(ip);
   const signedToken = signAdminSession({
     adminId: authenticatedAdminId,
     email: authenticatedEmail,
     mfaVerified,
     ip: boundIp,
+    userAgent: req.headers.get('user-agent'),
   });
 
   await writeAdminAudit(
@@ -298,7 +310,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ authenticated: false }, { status: 429, headers: noStoreHeaders });
   }
   const token = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
-  const session = verifyAdminSession(token);
+  const session = verifyAdminSession(token, req.headers.get('user-agent'));
   const currentBoundIp = getRateLimitIpKey(ip);
   if (session && session.role === 'admin' && session.ip === currentBoundIp) {
     const revoked = await isAdminSessionRevokedDistributed(session.jti, session.iat);

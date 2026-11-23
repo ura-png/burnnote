@@ -14,6 +14,8 @@ const POW_TTL_MS = 5 * 60 * 1000;
 const EPHEMERAL_POW_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getPowSecret(): string {
+  const dedicated = (process.env.ADMIN_SESSION_SECRET || '').trim();
+  if (dedicated) return `pow_v1:${dedicated}`;
   const adminKey = (process.env.ADMIN_SECRET_KEY || '').trim();
   if (adminKey) return `pow_v1:${adminKey}`;
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();

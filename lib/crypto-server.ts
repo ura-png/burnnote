@@ -52,23 +52,42 @@ export interface AdminSessionPayload {
   role: 'admin';
   mfaVerified: boolean;
   ip: string;
+  uaHash: string;
   iat: number;
   exp: number;
 }
 
 /**
- * Sign a short-lived (2h) HttpOnly Admin Session Token with HMAC-SHA256 + unique `jti` for revocation
+ * Deterministic HMAC fingerprint of client User-Agent for admin session binding.
+ * Defeats cookie hijacking across different devices sharing the same Wi-Fi/NAT/VPN IP.
+ */
+export function hashUserAgentForBinding(userAgent: string | null | undefined): string {
+  const normalized = (userAgent || 'unknown').trim().slice(0, 256);
+  return crypto
+    .createHmac('sha256', `ua_bind:${getSigningSecret()}`)
+    .update(normalized)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+/**
+ * Sign a short-lived (2h) HttpOnly Admin Session Token with HMAC-SHA256 + unique `jti` + IP + User-Agent binding
  */
 export function signAdminSession(input: {
   adminId: string;
   email: string;
   mfaVerified: boolean;
   ip: string;
+  userAgent?: string | null;
 }): string {
   const now = Date.now();
   const payload: AdminSessionPayload = {
     jti: crypto.randomBytes(16).toString('hex'),
-    ...input,
+    adminId: input.adminId,
+    email: input.email,
+    mfaVerified: input.mfaVerified,
+    ip: input.ip,
+    uaHash: hashUserAgentForBinding(input.userAgent),
     role: 'admin',
     iat: now,
     exp: now + ADMIN_SESSION_TTL_SECONDS * 1000,
@@ -82,9 +101,12 @@ export function signAdminSession(input: {
 }
 
 /**
- * Verify a signed Admin Session Token (constant-time HMAC + role + expiry check)
+ * Verify a signed Admin Session Token (constant-time HMAC + role + expiry + User-Agent fingerprint check)
  */
-export function verifyAdminSession(token: string | null | undefined): AdminSessionPayload | null {
+export function verifyAdminSession(
+  token: string | null | undefined,
+  currentUserAgent?: string | null
+): AdminSessionPayload | null {
   if (!token || token.length > 1024) return null;
   try {
     const parts = token.split('.');
@@ -97,7 +119,15 @@ export function verifyAdminSession(token: string | null | undefined): AdminSessi
     if (!safeTimingCompare(expected, sig)) return null;
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as AdminSessionPayload;
     if (parsed.role !== 'admin') return null;
-    if (!parsed.exp || Date.now() > parsed.exp) return null;
+    const now = Date.now();
+    if (!parsed.exp || now > parsed.exp) return null;
+    if (!parsed.iat || parsed.iat > now + 60_000) return null;
+    // Enforce browser User-Agent fingerprint binding whenever caller provides current UA
+    if (currentUserAgent !== undefined) {
+      if (!parsed.uaHash || !safeTimingCompare(parsed.uaHash, hashUserAgentForBinding(currentUserAgent))) {
+        return null;
+      }
+    }
     // If ADMIN_TOTP_SECRET is configured on server, strictly require mfaVerified === true in token
     const totpRequired = Boolean((process.env.ADMIN_TOTP_SECRET || '').trim());
     if (totpRequired && !parsed.mfaVerified) return null;
@@ -214,20 +244,26 @@ export interface FileUploadProofPayload {
   filePath: string;
   fileSizeBytes: number;
   userId?: string | null;
+  ipHash?: string;
   exp: number;
 }
 
 /**
- * Sign a short-lived (10 min) upload proof binding a pre-allocated noteId + storage path + userId
+ * Sign a short-lived (10 min) upload proof binding a pre-allocated noteId + storage path + userId + requester IP
  */
 export function signFileUploadProof(input: {
   noteId: string;
   filePath: string;
   fileSizeBytes: number;
   userId?: string | null;
+  clientIp?: string;
 }): string {
   const payload: FileUploadProofPayload = {
-    ...input,
+    noteId: input.noteId,
+    filePath: input.filePath,
+    fileSizeBytes: input.fileSizeBytes,
+    userId: input.userId,
+    ipHash: input.clientIp ? hashIpForBinding(input.clientIp) : undefined,
     exp: Date.now() + 10 * 60 * 1000,
   };
   const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -239,9 +275,12 @@ export function signFileUploadProof(input: {
 }
 
 /**
- * Verify upload proof token (constant-time HMAC + path format + expiry)
+ * Verify upload proof token (constant-time HMAC + path format + expiry + requester IP binding)
  */
-export function verifyFileUploadProof(token: string | null | undefined): FileUploadProofPayload | null {
+export function verifyFileUploadProof(
+  token: string | null | undefined,
+  clientIp?: string
+): FileUploadProofPayload | null {
   if (!token || token.length > 1024) return null;
   try {
     const parts = token.split('.');
@@ -255,6 +294,9 @@ export function verifyFileUploadProof(token: string | null | undefined): FileUpl
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as FileUploadProofPayload;
     if (!parsed.exp || Date.now() > parsed.exp) return null;
     if (!isValidStorageFilePath(parsed.filePath)) return null;
+    if (parsed.ipHash && clientIp) {
+      if (!safeTimingCompare(parsed.ipHash, hashIpForBinding(clientIp))) return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -265,19 +307,26 @@ export interface FileAccessTokenPayload {
   noteId: string;
   filePath: string;
   isFinalView: boolean;
+  ipHash?: string;
+  jti?: string;
   exp: number;
 }
 
 /**
- * Sign a short-lived (3 min) file access token issued ONLY after successful consume_note
+ * Sign a short-lived (3 min), IP-bound file access token issued ONLY after successful consume_note
  */
 export function signFileAccessToken(input: {
   noteId: string;
   filePath: string;
   isFinalView: boolean;
+  clientIp?: string;
 }): string {
   const payload: FileAccessTokenPayload = {
-    ...input,
+    noteId: input.noteId,
+    filePath: input.filePath,
+    isFinalView: input.isFinalView,
+    ipHash: input.clientIp ? hashIpForBinding(input.clientIp) : undefined,
+    jti: crypto.randomBytes(10).toString('hex'),
     exp: Date.now() + 3 * 60 * 1000,
   };
   const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -289,9 +338,12 @@ export function signFileAccessToken(input: {
 }
 
 /**
- * Verify a file access token (used for Signed Download URL & Burn endpoints)
+ * Verify an IP-bound file access token (used for Signed Download URL & Burn endpoints)
  */
-export function verifyFileAccessToken(token: string | null | undefined): FileAccessTokenPayload | null {
+export function verifyFileAccessToken(
+  token: string | null | undefined,
+  clientIp?: string
+): FileAccessTokenPayload | null {
   if (!token || token.length > 1024) return null;
   try {
     const parts = token.split('.');
@@ -305,6 +357,9 @@ export function verifyFileAccessToken(token: string | null | undefined): FileAcc
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as FileAccessTokenPayload;
     if (!parsed.exp || Date.now() > parsed.exp) return null;
     if (!isValidStorageFilePath(parsed.filePath)) return null;
+    if (parsed.ipHash && clientIp) {
+      if (!safeTimingCompare(parsed.ipHash, hashIpForBinding(clientIp))) return null;
+    }
     return parsed;
   } catch {
     return null;

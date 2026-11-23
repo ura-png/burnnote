@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSignedFileUploadUrlAction } from '@/app/actions';
 import { extractClientIpFromHeaders } from '@/lib/client-ip';
-import { isIpBlockedDistributed } from '@/lib/rate-limit-server';
+import { isIpBlockedDistributed, recordThreatStrikeDistributed } from '@/lib/rate-limit-server';
+import { hasForbiddenPrototypeKeys } from '@/lib/validations';
 
 const MAX_BODY_BYTES = 4096;
 
@@ -41,6 +42,11 @@ export async function POST(req: NextRequest) {
     body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400, headers });
+  }
+
+  if (hasForbiddenPrototypeKeys(body)) {
+    await recordThreatStrikeDistributed(clientIp, 'RATE_LIMIT');
+    return NextResponse.json({ success: false, error: 'Forbidden JSON structure' }, { status: 400, headers });
   }
 
   const result = await createSignedFileUploadUrlAction({
