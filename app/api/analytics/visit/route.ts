@@ -96,12 +96,16 @@ export async function POST(req: NextRequest) {
       .digest('hex')
       .slice(0, 20);
 
-    await supabaseAdmin.from('autoposter_visits').insert({
+    await supabaseAdmin.from('autoposter_history').insert({
       timestamp: new Date().toISOString(),
-      path: safePath,
-      source,
-      referrer_host: refHost || null,
-      visitor_hash: visitorHash,
+      channel_id: source,
+      platform: 'site',
+      target: safePath,
+      post_id: visitorHash,
+      status: 'visit',
+      external_url: null,
+      error: null,
+      preview: refHost || null,
     });
 
     return NextResponse.json({ ok: true }, { status: 200, headers: noStore });

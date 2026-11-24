@@ -737,6 +737,7 @@ async function readRecentHistory(limit = 10): Promise<HistoryEntry[]> {
   const { data } = await supabaseAdmin
     .from('autoposter_history')
     .select('timestamp,channel_id,platform,target,post_id,status,external_url,error,preview')
+    .neq('status', 'visit')
     .order('timestamp', { ascending: false })
     .limit(limit);
   return (data || []) as HistoryEntry[];
@@ -747,6 +748,7 @@ async function getStats24h() {
   const { data } = await supabaseAdmin
     .from('autoposter_history')
     .select('timestamp,channel_id,status,error')
+    .neq('status', 'visit')
     .gte('timestamp', since)
     .order('timestamp', { ascending: false })
     .limit(200);
@@ -1660,8 +1662,9 @@ export async function handleTelegramWebhookUpdate(update: Record<string, unknown
 
     const [{ data: visits7d }, { data: secLogs }] = await Promise.all([
       supabaseAdmin
-        .from('autoposter_visits')
-        .select('timestamp,source,visitor_hash,path')
+        .from('autoposter_history')
+        .select('timestamp,channel_id,post_id,target')
+        .eq('status', 'visit')
         .gte('timestamp', since7d)
         .limit(2000),
       supabaseAdmin
@@ -1674,17 +1677,17 @@ export async function handleTelegramWebhookUpdate(update: Record<string, unknown
 
     const rows7d = (visits7d || []) as Array<{
       timestamp: string;
-      source: string;
-      visitor_hash: string;
-      path: string;
+      channel_id: string;
+      post_id: string;
+      target: string;
     }>;
     const rows24h = rows7d.filter((r) => r.timestamp >= since24h);
-    const uniq24h = new Set(rows24h.map((r) => r.visitor_hash)).size;
-    const uniq7d = new Set(rows7d.map((r) => r.visitor_hash)).size;
+    const uniq24h = new Set(rows24h.map((r) => r.post_id)).size;
+    const uniq7d = new Set(rows7d.map((r) => r.post_id)).size;
 
     const bySource: Record<string, number> = {};
     for (const r of rows7d) {
-      const s = r.source || 'direct';
+      const s = r.channel_id || 'direct';
       bySource[s] = (bySource[s] || 0) + 1;
     }
     const topSources = Object.entries(bySource)
