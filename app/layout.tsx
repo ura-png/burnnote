@@ -14,6 +14,8 @@ import ProGateModal from '@/components/ProGateModal';
 import CommandPalette from '@/components/CommandPalette';
 import TermsModal from '@/components/TermsModal';
 import SecurityArchitectureModal from '@/components/SecurityArchitectureModal';
+import VisitTracker from '@/components/VisitTracker';
+import { Analytics } from '@vercel/analytics/react';
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -102,6 +104,8 @@ export default function RootLayout({
 
                 {/* Editorial Footer */}
                 <Footer />
+                <VisitTracker />
+                <Analytics />
               </ModalProvider>
             </AuthProvider>
           </LanguageProvider>

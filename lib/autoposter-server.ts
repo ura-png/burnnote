@@ -206,7 +206,7 @@ export function getCloudAutoposterConfig(): CloudConfig {
     },
     devto: {
       apiKey: (process.env.DEVTO_API_KEY || '').trim(),
-      cooldownHours: toNum(process.env.DEVTO_COOLDOWN_HOURS, 72),
+      cooldownHours: toNum(process.env.DEVTO_COOLDOWN_HOURS, 48),
     },
     hashnode: {
       accessToken: (process.env.HASHNODE_ACCESS_TOKEN || '').trim(),
@@ -862,20 +862,43 @@ async function maybeAiRewrite(
   return null;
 }
 
+function withUtmSource(rawUrl: string, platform: PlatformType): string {
+  if (!rawUrl) return '';
+  try {
+    const u = new URL(rawUrl);
+    u.searchParams.set('utm_source', platform);
+    return u.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 async function preparePostForPlatform(
   post: AutopostItem,
   platform: PlatformType
 ): Promise<string> {
-  const url = post.url || '';
+  const url = withUtmSource(post.url || '', platform);
   const isUk = platform === 'telegram' && Boolean(post.textUk);
   const rawBody = (await maybeAiRewrite(post, platform, isUk)) || (isUk ? post.textUk! : post.text);
   const title = isUk && post.titleUk ? post.titleUk : post.title;
 
-  // Rotate hashtags & CTA slightly on every run so repeated topics are never exact duplicates
-  const allTags = [...(post.tags || ['privacy', 'security']), 'burnnote'];
-  const offset = (post.usedCount || 0) + Math.floor(Math.random() * allTags.length);
-  const rotatedTags = allTags.map((_, i) => allTags[(i + offset) % allTags.length]);
-  const tagCount = platform === 'x' ? 2 : 3;
+  // Platform-specific discovery hashtags so low-follower accounts appear in curated feeds
+  const platformBoostTags: Record<string, string[]> = {
+    bluesky: ['infosec', 'cybersecurity', 'buildinpublic', 'privacy'],
+    mastodon: ['infosec', 'cybersecurity', 'privacy', 'opensource', 'devtools'],
+    nostr: ['privacy', 'infosec', 'foss', 'nostr', 'security'],
+    x: ['cybersecurity', 'privacy', 'devtools'],
+  };
+  const merged = Array.from(
+    new Set([
+      ...(post.tags || ['privacy', 'security']),
+      ...(platformBoostTags[platform] || ['privacy', 'security']),
+      'burnnote',
+    ])
+  );
+  const offset = (post.usedCount || 0) + Math.floor(Math.random() * merged.length);
+  const rotatedTags = merged.map((_, i) => merged[(i + offset) % merged.length]);
+  const tagCount = platform === 'x' ? 2 : platform === 'bluesky' ? 3 : 5;
   const tags = rotatedTags
     .slice(0, tagCount)
     .map((t) => `#${String(t).replace(/^#/, '')}`)
@@ -1177,7 +1200,7 @@ async function publishToPlatform(
 
   if (channel.platform === 'telegraph') {
     const title = (post?.title || 'Zero-Knowledge Self-Destructing Notes with BurnNote').slice(0, 200);
-    const siteUrl = post?.url || cfg.siteUrl;
+    const siteUrl = withUtmSource(post?.url || cfg.siteUrl, 'telegraph');
     const contentNodes = [
       { tag: 'p', children: [text.trim()] },
       { tag: 'h3', children: ['Why BurnNote Zero-Knowledge Encryption?'] },
@@ -1613,6 +1636,7 @@ export async function handleTelegramWebhookUpdate(update: Record<string, unknown
         '☁️ BurnNote Autoposter (24/7 Vercel + Supabase)',
         '',
         '/status — стан, лічильники за 24г, помилки',
+        '/stats — статистика візитів сайту, джерел трафіку та переглядів',
         '/pause — поставити на паузу',
         '/resume — відновити автопостинг',
         '/run_now — запустити цикл зараз (або /run_now force)',
@@ -1627,6 +1651,112 @@ export async function handleTelegramWebhookUpdate(update: Record<string, unknown
         '💡 Будь-яке звичайне повідомлення автоматично додається як нова ідея в чергу.',
       ].join('\n')
     );
+    return { authorized: true, command: cmd };
+  }
+
+  if (cmd === '/stats') {
+    const since24h = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const since7d = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
+
+    const [{ data: visits7d }, { data: secLogs }] = await Promise.all([
+      supabaseAdmin
+        .from('autoposter_visits')
+        .select('timestamp,source,visitor_hash,path')
+        .gte('timestamp', since7d)
+        .limit(2000),
+      supabaseAdmin
+        .from('security_logs')
+        .select('action')
+        .gte('created_at', since24h)
+        .in('action', ['NOTE_CREATED', 'NOTE_CONSUMED', 'USER_SIGNUP'])
+        .limit(500),
+    ]);
+
+    const rows7d = (visits7d || []) as Array<{
+      timestamp: string;
+      source: string;
+      visitor_hash: string;
+      path: string;
+    }>;
+    const rows24h = rows7d.filter((r) => r.timestamp >= since24h);
+    const uniq24h = new Set(rows24h.map((r) => r.visitor_hash)).size;
+    const uniq7d = new Set(rows7d.map((r) => r.visitor_hash)).size;
+
+    const bySource: Record<string, number> = {};
+    for (const r of rows7d) {
+      const s = r.source || 'direct';
+      bySource[s] = (bySource[s] || 0) + 1;
+    }
+    const topSources = Object.entries(bySource)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+
+    const logRows = (secLogs || []) as Array<{ action: string }>;
+    const notesCreated = logRows.filter((l) => l.action === 'NOTE_CREATED').length;
+    const notesBurned = logRows.filter((l) => l.action === 'NOTE_CONSUMED').length;
+
+    // Live platform views (best-effort)
+    let devtoViews = 0;
+    let devtoCount = 0;
+    if (cfg.devto.apiKey) {
+      try {
+        const arts = (await fetch('https://dev.to/api/articles/me/published', {
+          headers: { 'api-key': cfg.devto.apiKey },
+          signal: AbortSignal.timeout(4000),
+        }).then((r) => r.json())) as Array<{ page_views_count?: number }>;
+        if (Array.isArray(arts)) {
+          devtoCount = arts.length;
+          devtoViews = arts.reduce((acc, a) => acc + (a.page_views_count || 0), 0);
+        }
+      } catch {}
+    }
+
+    let tgViews = 0;
+    if (cfg.telegraph.accessToken) {
+      try {
+        const tp = (await fetch(
+          `https://api.telegra.ph/getPageList?access_token=${encodeURIComponent(cfg.telegraph.accessToken)}&limit=20`,
+          { signal: AbortSignal.timeout(4000) }
+        ).then((r) => r.json())) as { result?: { pages?: Array<{ views?: number }> } };
+        tgViews = (tp.result?.pages || []).reduce((acc, p) => acc + (p.views || 0), 0);
+      } catch {}
+    }
+
+    let bskyFollowers = 0;
+    if (cfg.bluesky.handle) {
+      try {
+        const bp = (await fetch(
+          `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(cfg.bluesky.handle)}`,
+          { signal: AbortSignal.timeout(4000) }
+        ).then((r) => r.json())) as { followersCount?: number };
+        bskyFollowers = bp.followersCount || 0;
+      } catch {}
+    }
+
+    const lines = [
+      '📈 Статистика BurnNote',
+      '',
+      '👥 Відвідувачі сайту (Zero-Cookie):',
+      `• За 24 год: ${uniq24h} унік. (${rows24h.length} переглядів)`,
+      `• За 7 днів: ${uniq7d} унік. (${rows7d.length} переглядів)`,
+      '',
+      '🔥 Дії за 24 год:',
+      `• Створено нотаток: ${notesCreated} | Прочитано/спалено: ${notesBurned}`,
+      '',
+      '📣 Охоплення на майданчиках:',
+      `• Dev.to: ${devtoViews} переглядів (${devtoCount} статей)`,
+      `• Telegraph: ${tgViews} переглядів`,
+      `• Bluesky: ${bskyFollowers} підписників`,
+    ];
+
+    if (topSources.length > 0) {
+      lines.push('', '🌐 Джерела переходів (7 днів):');
+      for (const [src, cnt] of topSources) {
+        lines.push(`• ${src}: ${cnt}`);
+      }
+    }
+
+    await sendTelegramAdmin(cfg, lines.join('\n'));
     return { authorized: true, command: cmd };
   }
 
