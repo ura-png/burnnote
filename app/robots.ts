@@ -1,18 +1,18 @@
 import type { MetadataRoute } from 'next';
+import { getConfiguredProductionOrigin } from '@/lib/app-url';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://burnnote-vault.vercel.app')
-    .trim()
-    .replace(/\/+$/, '');
+  const baseUrl = getConfiguredProductionOrigin();
 
   return {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/pricing', '/request'],
-        disallow: ['/n/', '/api/', '/security', '/admin', '/created', '/burned', '/auth/'],
+        allow: ['/', '/trust', '/compare', '/guides', '/pricing', '/privacy'],
+        disallow: ['/n/', '/api/', '/security', '/admin', '/created', '/burned', '/auth/', '/request'],
       },
     ],
+    host: baseUrl,
     sitemap: `${baseUrl}/sitemap.xml`,
   };
 }

@@ -1,38 +1,62 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import CreateNoteForm from '@/components/CreateNoteForm';
+import HomeTrustSection from '@/components/HomeTrustSection';
 import { ArrowUpRight } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
-import { useModals, TERMS_STORAGE_KEY } from '@/context/ModalContext';
+import { useModals } from '@/context/ModalContext';
+import { assertNativeCryptoSurfaceSync } from '@/lib/security-and-crypto';
 
 export default function HomePage() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { isPro, isEnterprise } = useAuth();
-  const { openTermsGate, openSecurityArch } = useModals();
+  const { openSecurityArch } = useModals();
+  const [cryptoReady, setCryptoReady] = useState<boolean>(true);
 
-  // Legal & Security Disclaimer Gate: Check on first visit to home page
   useEffect(() => {
     try {
-      const accepted = localStorage.getItem(TERMS_STORAGE_KEY);
-      if (accepted !== 'true') {
-        openTermsGate();
-      }
-    } catch {}
-  }, [openTermsGate]);
+      const check = assertNativeCryptoSurfaceSync();
+      setCryptoReady(check.intact);
+    } catch {
+      setCryptoReady(false);
+    }
+  }, []);
 
   const currentPlan = isEnterprise ? 'ENTERPRISE' : isPro ? 'PRO' : 'FREE';
+  const verifyLinkLabel =
+    lang === 'uk'
+      ? 'Перевірити самостійно'
+      : lang === 'pl'
+      ? 'Zweryfikuj na żywo'
+      : lang === 'de'
+      ? 'Live prüfen'
+      : 'Verify live';
 
   return (
     <div className="space-y-10 sm:space-y-14 max-w-4xl mx-auto">
       {/* Official Meta Astryx Neutral Editorial Header — Zero Pill Clutter */}
       <section className="space-y-3 pt-1">
-        <div className="flex items-center justify-between gap-4">
-          <div className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] uppercase text-[var(--color-text-tertiary)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-success)] shrink-0" />
-            <span>AES-256-GCM · Zero-Knowledge</span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tracking-[0.08em] uppercase text-[var(--color-text-tertiary)]">
+            <span className="inline-flex items-center gap-2">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  cryptoReady ? 'bg-[var(--color-success)]' : 'bg-[var(--color-warning)]'
+                }`}
+              />
+              <span>AES-256-GCM · Zero-Knowledge</span>
+            </span>
+            <span className="text-[var(--color-border-emphasized)]">·</span>
+            <Link
+              href="/trust"
+              className="inline-flex items-center gap-0.5 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline underline-offset-4 decoration-[var(--color-border-emphasized)] hover:decoration-[var(--color-text-primary)] transition-colors"
+            >
+              <span>{verifyLinkLabel}</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </Link>
           </div>
           {currentPlan !== 'FREE' && (
             <Link
@@ -109,6 +133,9 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Verifiable Zero-Knowledge Proof Strip & Direct FAQ */}
+      <HomeTrustSection />
     </div>
   );
 }

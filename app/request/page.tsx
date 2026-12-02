@@ -242,8 +242,7 @@ function RequestSecretContent() {
     } catch {}
   };
 
-  const handleEncryptReply = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitEncryptedReply = async () => {
     setError(null);
     if (!secretText.trim()) {
       setError(r.emptyErr);
@@ -256,6 +255,19 @@ function RequestSecretContent() {
           : 'Maximum secret length for quick reply is 2,000 characters.'
       );
       return;
+    }
+
+    if (!user) {
+      let acceptedLocally = false;
+      try {
+        acceptedLocally = localStorage.getItem(TERMS_STORAGE_KEY) === 'true';
+      } catch {}
+      if (!acceptedLocally) {
+        openTermsGate(() => {
+          void submitEncryptedReply();
+        });
+        return;
+      }
     }
 
     setIsEncrypting(true);
@@ -318,6 +330,11 @@ function RequestSecretContent() {
     } finally {
       setIsEncrypting(false);
     }
+  };
+
+  const handleEncryptReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitEncryptedReply();
   };
 
   const handleCopyReply = async () => {
@@ -461,6 +478,30 @@ function RequestSecretContent() {
                   </>
                 )}
               </button>
+
+              <p className="text-[11px] text-[var(--color-text-tertiary)] text-center leading-relaxed">
+                {lang === 'uk'
+                  ? 'Шифрується локально у вашому браузері (AES-256-GCM) · Сервер ніколи не бачить ваш текст · '
+                  : lang === 'pl'
+                  ? 'Szyfrowane lokalnie w przeglądarce (AES-256-GCM) · Serwer nigdy nie widzi treści · '
+                  : lang === 'de'
+                  ? 'Lokal im Browser verschlüsselt (AES-256-GCM) · Der Server sieht den Inhalt nie · '
+                  : 'Encrypted locally in your browser (AES-256-GCM) · Server never sees your text · '}
+                <a
+                  href="/trust"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline underline-offset-4 transition-colors"
+                >
+                  {lang === 'uk'
+                    ? 'Як перевірити →'
+                    : lang === 'pl'
+                    ? 'Jak zweryfikować →'
+                    : lang === 'de'
+                    ? 'Wie prüfen →'
+                    : 'How to verify →'}
+                </a>
+              </p>
             </form>
           ) : (
             <div className="space-y-4">

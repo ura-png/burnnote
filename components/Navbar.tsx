@@ -28,7 +28,7 @@ export default function Navbar() {
   const pathname = usePathname();
   const { t, lang } = useLanguage();
   const { user, isPro, isEnterprise, openAuthModal, openAccountModal } = useAuth();
-  const { toggleCommandPalette, openSecurityArch } = useModals();
+  const { toggleCommandPalette } = useModals();
   const { theme, toggleTheme } = useTheme();
   const [isAdmin, setIsAdmin] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -168,13 +168,16 @@ export default function Navbar() {
               {t.nav.pricing}
             </Link>
 
-            <button
-              type="button"
-              onClick={openSecurityArch}
-              className="text-[13px] py-1 border-b-2 border-transparent font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+            <Link
+              href="/trust"
+              className={`text-[13px] py-1 border-b-2 transition-colors ${
+                pathname === '/trust'
+                  ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
+                  : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
+              }`}
             >
               {t.nav.cipherBadge}
-            </button>
+            </Link>
           </nav>
         </div>
 
@@ -319,13 +322,16 @@ export default function Navbar() {
         >
           {t.nav.pricing}
         </Link>
-        <button
-          type="button"
-          onClick={openSecurityArch}
-          className="shrink-0 py-1 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+        <Link
+          href="/trust"
+          className={`shrink-0 py-1 text-xs border-b-2 transition-colors ${
+            pathname === '/trust'
+              ? 'border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
+              : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] font-medium'
+          }`}
         >
           {mobileLabels.securityShort}
-        </button>
+        </Link>
         {isAdmin && (
           <Link
             href="/security"
@@ -385,17 +391,18 @@ export default function Navbar() {
               <CreditCard className="w-4 h-4 text-[var(--color-text-secondary)]" />
               <span>{t.nav.pricing}</span>
             </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                openSecurityArch();
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] text-left"
+            <Link
+              href="/trust"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm transition-colors ${
+                pathname === '/trust'
+                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-primary)] font-semibold'
+                  : 'font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
+              }`}
             >
               <ShieldCheck className="w-4 h-4 text-[var(--color-text-secondary)]" />
               <span>{t.nav.cipherBadge}</span>
-            </button>
+            </Link>
             <button
               type="button"
               onClick={() => {

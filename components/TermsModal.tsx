@@ -41,7 +41,7 @@ export default function TermsModal() {
   }, [isTermsOpen]);
 
   useEffect(() => {
-    if (!isTermsOpen || isTermsGate) return;
+    if (!isTermsOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -51,7 +51,7 @@ export default function TermsModal() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isTermsOpen, isTermsGate, closeTerms]);
+  }, [isTermsOpen, closeTerms]);
 
   useEffect(() => {
     if (isTermsOpen) {
@@ -62,10 +62,6 @@ export default function TermsModal() {
   if (!isTermsOpen) return null;
 
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (isTermsGate) {
-      e.stopPropagation();
-      return;
-    }
     if (e.target === e.currentTarget) {
       closeTerms();
     }
@@ -140,16 +136,14 @@ export default function TermsModal() {
               </AnimatePresence>
             </div>
 
-            {!isTermsGate && (
-              <button
-                onClick={closeTerms}
-                type="button"
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+            <button
+              onClick={closeTerms}
+              type="button"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Header */}

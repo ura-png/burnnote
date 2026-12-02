@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { acceptTermsAction } from '@/app/actions';
 
 interface ModalContextType {
@@ -12,7 +12,7 @@ interface ModalContextType {
   isTermsOpen: boolean;
   isTermsGate: boolean;
   openTerms: () => void;
-  openTermsGate: () => void;
+  openTermsGate: (onAccepted?: () => void) => void;
   closeTerms: () => void;
   acceptTermsGate: () => void;
 
@@ -30,6 +30,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [isTermsGate, setIsTermsGate] = useState(false);
   const [isSecurityArchOpen, setIsSecurityArchOpen] = useState(false);
+  const onTermsAcceptedRef = useRef<(() => void) | null>(null);
 
   const openCommandPalette = useCallback(() => setIsCommandPaletteOpen(true), []);
   const closeCommandPalette = useCallback(() => setIsCommandPaletteOpen(false), []);
@@ -37,21 +38,23 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
 
   // Normal view mode (via footer or command palette)
   const openTerms = useCallback(() => {
+    onTermsAcceptedRef.current = null;
     setIsTermsGate(false);
     setIsTermsOpen(true);
   }, []);
 
-  // Mandatory legal gate mode (first visit on '/')
-  const openTermsGate = useCallback(() => {
+  // Mandatory legal gate mode (enforced cleanly right before first guest action)
+  const openTermsGate = useCallback((onAccepted?: () => void) => {
+    onTermsAcceptedRef.current = typeof onAccepted === 'function' ? onAccepted : null;
     setIsTermsGate(true);
     setIsTermsOpen(true);
   }, []);
 
   const closeTerms = useCallback(() => {
-    // Cannot close if gate is active
-    if (isTermsGate) return;
+    onTermsAcceptedRef.current = null;
+    setIsTermsGate(false);
     setIsTermsOpen(false);
-  }, [isTermsGate]);
+  }, []);
 
   const acceptTermsGate = useCallback(async () => {
     try {
@@ -61,8 +64,13 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     try {
       await acceptTermsAction();
     } catch {}
+    const pendingCallback = onTermsAcceptedRef.current;
+    onTermsAcceptedRef.current = null;
     setIsTermsGate(false);
     setIsTermsOpen(false);
+    if (pendingCallback) {
+      pendingCallback();
+    }
   }, []);
 
   const openSecurityArch = useCallback(() => setIsSecurityArchOpen(true), []);

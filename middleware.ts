@@ -251,6 +251,6 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Strictly exclude ONLY known static asset routes (never arbitrary `*.png/*.svg` on dynamic routes like `/n/[id]`)
-  matcher: ['/((?!_next/static|favicon\\.ico$|icon\\.svg$|manifest\\.webmanifest$|robots\\.txt$|sitemap\\.xml$).*)'],
+  // Strictly exclude ONLY known static asset & crawler metadata routes (never arbitrary `*.png/*.svg` on dynamic routes like `/n/[id]`)
+  matcher: ['/((?!_next/static|favicon\\.ico$|icon\\.svg$|manifest\\.webmanifest$|robots\\.txt$|sitemap\\.xml$|opengraph-image$|twitter-image$).*)'],
 };

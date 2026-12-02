@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ShieldCheck, ShieldAlert, Key, Lock, Database, Flame, ServerOff, Cpu } from 'lucide-react';
+import { X, ShieldCheck, ShieldAlert, Key, Lock, Database, Flame, ServerOff, Cpu, ArrowUpRight } from 'lucide-react';
 import { useModals } from '@/context/ModalContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { verifyWebCryptoIntegrity } from '@/lib/security-and-crypto';
@@ -250,7 +251,23 @@ export default function SecurityArchitectureModal() {
             </p>
           </div>
 
-          <div className="pt-2 flex justify-end">
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+            <Link
+              href="/trust#sandbox"
+              onClick={closeSecurityArch}
+              className="astryx-btn-secondary h-9 px-4 text-xs"
+            >
+              <span>
+                {lang === 'uk'
+                  ? 'Перевірити у живій пісочниці (/trust)'
+                  : lang === 'pl'
+                  ? 'Przetestuj w piaskownicy (/trust)'
+                  : lang === 'de'
+                  ? 'In der Live-Sandbox prüfen (/trust)'
+                  : 'Verify live in sandbox (/trust)'}
+              </span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
             <button onClick={closeSecurityArch} className="astryx-btn-primary h-9 px-5 text-xs">
               {t.securityArch.closeBtn}
             </button>

@@ -41,6 +41,12 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
+  useEffect(() => {
+    try {
+      document.documentElement.lang = lang;
+    } catch {}
+  }, [lang]);
+
   const setLang = (newLang: Language) => {
     if (!SUPPORTED_LANGUAGES.includes(newLang)) return;
     setLangState(newLang);

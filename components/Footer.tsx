@@ -41,6 +41,42 @@ export default function Footer() {
           </div>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--color-text-secondary)]">
+            <Link
+              href="/trust"
+              className="font-medium text-[var(--color-text-primary)] hover:underline underline-offset-4 transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Центр довіри та перевірка'
+                : lang === 'pl'
+                ? 'Centrum zaufania'
+                : lang === 'de'
+                ? 'Trust & Verifizierung'
+                : 'Trust & Verification'}
+            </Link>
+            <Link
+              href="/compare"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Порівняння'
+                : lang === 'pl'
+                ? 'Porównanie'
+                : lang === 'de'
+                ? 'Vergleich'
+                : 'Compare'}
+            </Link>
+            <Link
+              href="/guides"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Інструкції'
+                : lang === 'pl'
+                ? 'Poradniki'
+                : lang === 'de'
+                ? 'Anleitungen'
+                : 'Guides'}
+            </Link>
             <button
               type="button"
               onClick={openSecurityArch}
@@ -48,6 +84,18 @@ export default function Footer() {
             >
               {t.footer.howItWorksLink}
             </button>
+            <Link
+              href="/privacy"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Конфіденційність'
+                : lang === 'pl'
+                ? 'Prywatność'
+                : lang === 'de'
+                ? 'Datenschutz'
+                : 'Privacy'}
+            </Link>
             <button
               type="button"
               onClick={openTerms}

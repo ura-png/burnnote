@@ -837,13 +837,27 @@ function PricingContent() {
           <h3 className="text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
             {t.pricing.faqTitle}
           </h3>
-          <a
-            href="mailto:burnnote.support@proton.me"
-            className="text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
-          >
-            {p.support}{' '}
-            <span className="font-mono underline underline-offset-4">burnnote.support@proton.me</span>
-          </a>
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <Link
+              href="/trust"
+              className="text-[var(--color-text-primary)] font-medium underline underline-offset-4 decoration-[var(--color-border-emphasized)] hover:decoration-[var(--color-text-primary)] transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Перевірити Zero-Knowledge (/trust) →'
+                : lang === 'pl'
+                ? 'Zweryfikuj Zero-Knowledge (/trust) →'
+                : lang === 'de'
+                ? 'Zero-Knowledge prüfen (/trust) →'
+                : 'Verify Zero-Knowledge (/trust) →'}
+            </Link>
+            <a
+              href="mailto:burnnote.support@proton.me"
+              className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {p.support}{' '}
+              <span className="font-mono underline underline-offset-4">burnnote.support@proton.me</span>
+            </a>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

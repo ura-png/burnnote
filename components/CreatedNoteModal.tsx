@@ -55,6 +55,7 @@ export default function CreatedNoteModal({
 }: CreatedNoteModalProps) {
   const { t, lang } = useLanguage();
   const [copied, setCopied] = useState(false);
+  const [copiedMessage, setCopiedMessage] = useState(false);
   const [splitModeOpen, setSplitModeOpen] = useState(false);
   const [copiedSplitLink, setCopiedSplitLink] = useState(false);
   const [copiedSplitKey, setCopiedSplitKey] = useState(false);
@@ -290,6 +291,46 @@ export default function CreatedNoteModal({
     startClipboardAutoClear();
   };
 
+  const handleCopySafeMessage = async () => {
+    setClipboardCleared(false);
+    const viewsHint =
+      maxViews === 1
+        ? lang === 'uk'
+          ? '1 перегляд, після чого знищується назавжди'
+          : lang === 'pl'
+          ? '1 odczyt, potem znika na zawsze'
+          : lang === 'de'
+          ? '1 Aufruf, danach dauerhaft gelöscht'
+          : '1 view, then permanently deleted'
+        : lang === 'uk'
+        ? `до ${maxViews} переглядів, після чого знищується`
+        : `${maxViews} views max, then permanently deleted`;
+    const fpLine = fingerprint
+      ? lang === 'uk'
+        ? `\nКод цілісності посилання: ${fingerprint}`
+        : lang === 'pl'
+        ? `\nKod weryfikacji linku: ${fingerprint}`
+        : lang === 'de'
+        ? `\nLink-Prüfcode: ${fingerprint}`
+        : `\nLink verification ID: ${fingerprint}`
+      : '';
+    const message =
+      lang === 'uk'
+        ? `Надсилаю зашифровану одноразову нотатку через BurnNote (AES-256-GCM Zero-Knowledge — ${viewsHint}):\n${fullNoteUrl}${fpLine}`
+        : lang === 'pl'
+        ? `Przesyłam zaszyfrowaną jednorazową notatkę przez BurnNote (AES-256-GCM Zero-Knowledge — ${viewsHint}):\n${fullNoteUrl}${fpLine}`
+        : lang === 'de'
+        ? `Ich sende eine verschlüsselte Einmal-Notiz über BurnNote (AES-256-GCM Zero-Knowledge — ${viewsHint}):\n${fullNoteUrl}${fpLine}`
+        : `Sharing a one-time Zero-Knowledge encrypted note via BurnNote (AES-256-GCM — ${viewsHint}):\n${fullNoteUrl}${fpLine}`;
+
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopiedMessage(true);
+      setTimeout(() => setCopiedMessage(false), 2200);
+      startClipboardAutoClear();
+    } catch {}
+  };
+
   const handleDownloadQR = () => {
     const svg = document.getElementById('note-qr-code');
     if (!svg) return;
@@ -439,28 +480,66 @@ export default function CreatedNoteModal({
           </div>
         </div>
 
-        {/* Hero Copy CTA */}
-        <button
-          type="button"
-          onClick={handleCopy}
-          className={`w-full h-12 px-5 text-sm ${
-            copied
-              ? 'rounded-full bg-[var(--color-success)] text-white font-semibold inline-flex items-center justify-center gap-2 transition-colors'
-              : 'astryx-btn-primary'
-          }`}
-        >
-          {copied ? (
-            <>
-              <Check className="w-4 h-4 stroke-[2.5]" />
-              <span>{t.modal.copiedBtn}</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-4 h-4" />
-              <span>{t.modal.copyLinkBtn}</span>
-            </>
-          )}
-        </button>
+        {/* Hero Copy CTA + Recipient-Friendly Message Copy */}
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={`w-full h-12 px-5 text-sm ${
+              copied
+                ? 'rounded-full bg-[var(--color-success)] text-white font-semibold inline-flex items-center justify-center gap-2 transition-colors'
+                : 'astryx-btn-primary'
+            }`}
+          >
+            {copied ? (
+              <>
+                <Check className="w-4 h-4 stroke-[2.5]" />
+                <span>{t.modal.copiedBtn}</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                <span>{t.modal.copyLinkBtn}</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopySafeMessage}
+            className={`w-full h-9 px-4 text-xs ${
+              copiedMessage ? 'astryx-badge-success font-semibold inline-flex items-center justify-center gap-1.5' : 'astryx-btn-secondary'
+            }`}
+          >
+            {copiedMessage ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'uk'
+                    ? 'Повідомлення з кодом перевірки скопійовано!'
+                    : lang === 'pl'
+                    ? 'Wiadomość z kodem weryfikacji skopiowana!'
+                    : lang === 'de'
+                    ? 'Nachricht mit Prüfcode kopiert!'
+                    : 'Message with verification ID copied!'}
+                </span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-success)]" />
+                <span>
+                  {lang === 'uk'
+                    ? 'Скопіювати з поясненням і кодом перевірки для отримувача'
+                    : lang === 'pl'
+                    ? 'Kopiuj z wyjaśnieniem i kodem weryfikacji dla odbiorcy'
+                    : lang === 'de'
+                    ? 'Mit Hinweis & Prüfcode für den Empfänger kopieren'
+                    : 'Copy with trust note & verification ID for recipient'}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
 
         {/* Two-Channel Split-Key Delivery Mode (Zero-Knowledge 2FA Split Link + Key) */}
         <div className="astryx-panel p-3.5 space-y-3 text-xs">

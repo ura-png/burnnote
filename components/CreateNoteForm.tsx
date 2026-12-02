@@ -394,6 +394,22 @@ export default function CreateNoteForm() {
       }
     }
 
+    // Just-in-time Terms Gate for first-time guest visitors:
+    // Never interrupt browsing on initial page load; confirm once cleanly right before first note creation
+    // and automatically continue submission after the HMAC HttpOnly cookie is issued.
+    if (!user) {
+      let acceptedLocally = false;
+      try {
+        acceptedLocally = localStorage.getItem(TERMS_STORAGE_KEY) === 'true';
+      } catch {}
+      if (!acceptedLocally) {
+        openTermsGate(() => {
+          void executeSubmit();
+        });
+        return;
+      }
+    }
+
     try {
       isSubmittingRef.current = true;
       setIsSubmitting(true);

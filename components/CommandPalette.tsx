@@ -241,6 +241,31 @@ export default function CommandPalette() {
         },
       },
       {
+        id: 'trust-center',
+        title:
+          lang === 'uk'
+            ? 'Центр довіри та жива перевірка (/trust)'
+            : lang === 'pl'
+            ? 'Centrum zaufania i test na żywo (/trust)'
+            : lang === 'de'
+            ? 'Trust-Center & Live-Prüfung (/trust)'
+            : 'Trust & Live Verification Center (/trust)',
+        subtitle:
+          lang === 'uk'
+            ? 'Інтерактивна пісочниця AES-256-GCM, аудит заголовків і модель загроз'
+            : lang === 'pl'
+            ? 'Interaktywna piaskownica AES-256-GCM, audyt nagłówków i model zagrożeń'
+            : lang === 'de'
+            ? 'Interaktive AES-256-GCM-Sandbox, Header-Audit & Bedrohungsmodell'
+            : 'Interactive AES-256-GCM sandbox, live header audit & threat model',
+        category: t.commandPalette.sectionLegal,
+        icon: <Shield className="w-4 h-4" />,
+        action: () => {
+          closeCommandPalette();
+          router.push('/trust');
+        },
+      },
+      {
         id: 'architecture',
         title: t.commandPalette.actionHowItWorks,
         subtitle: cp.archSub,
@@ -260,6 +285,81 @@ export default function CommandPalette() {
         action: () => {
           closeCommandPalette();
           window.location.href = 'mailto:burnnote.support@proton.me';
+        },
+      },
+      {
+        id: 'compare',
+        title:
+          lang === 'uk'
+            ? 'Порівняння: BurnNote vs Privnote vs OneTimeSecret (/compare)'
+            : lang === 'pl'
+            ? 'Porównanie: BurnNote vs Privnote vs OneTimeSecret (/compare)'
+            : lang === 'de'
+            ? 'Vergleich: BurnNote vs. Privnote vs. OneTimeSecret (/compare)'
+            : 'Compare: BurnNote vs Privnote vs OneTimeSecret (/compare)',
+        subtitle:
+          lang === 'uk'
+            ? 'Детальна таблиця відмінностей шифрування, файлів і захисту від ботів'
+            : lang === 'pl'
+            ? 'Szczegółowe porównanie szyfrowania, plików i ochrony przed botami'
+            : lang === 'de'
+            ? 'Technischer Vergleich von Verschlüsselung, Dateien & Bot-Schutz'
+            : 'Technical comparison of encryption, encrypted files & bot protection',
+        category: t.commandPalette.sectionLegal,
+        icon: <Shield className="w-4 h-4" />,
+        action: () => {
+          closeCommandPalette();
+          router.push('/compare');
+        },
+      },
+      {
+        id: 'guides',
+        title:
+          lang === 'uk'
+            ? 'Інструкції: як безпечно передавати паролі та .env (/guides)'
+            : lang === 'pl'
+            ? 'Poradniki: jak bezpiecznie przesyłać hasła i .env (/guides)'
+            : lang === 'de'
+            ? 'Anleitungen: Passwörter & .env sicher teilen (/guides)'
+            : 'Guides: Share Passwords, .env & API Keys Safely (/guides)',
+        subtitle:
+          lang === 'uk'
+            ? 'Покрокові сценарії: .env, Split-Key 2FA, запит у клієнта, захист від ботів'
+            : lang === 'pl'
+            ? 'Scenariusze krok po kroku: .env, Split-Key 2FA, prośba o sekret'
+            : lang === 'de'
+            ? 'Praxis-Anleitungen: .env, Split-Key 2FA & Kunden-Anfragen'
+            : 'Step-by-step playbooks for .env, Split-Key 2FA, client requests & bots',
+        category: t.commandPalette.sectionLegal,
+        icon: <FileText className="w-4 h-4" />,
+        action: () => {
+          closeCommandPalette();
+          router.push('/guides');
+        },
+      },
+      {
+        id: 'privacy-policy',
+        title:
+          lang === 'uk'
+            ? 'Політика конфіденційності та список cookies (/privacy)'
+            : lang === 'pl'
+            ? 'Polityka prywatności i lista cookies (/privacy)'
+            : lang === 'de'
+            ? 'Datenschutz & Cookie-Verzeichnis (/privacy)'
+            : 'Privacy Policy & Cookie Inventory (/privacy)',
+        subtitle:
+          lang === 'uk'
+            ? 'Повний прозорий перелік усіх даних і ключів браузера (0 трекерів)'
+            : lang === 'pl'
+            ? 'Pełna lista kluczy przeglądarki i zasada Zero-Logging (0 trackerów)'
+            : lang === 'de'
+            ? 'Vollständiges Verzeichnis aller Browser-Schlüssel (0 Tracker)'
+            : 'Complete transparent inventory of every browser key & cookie (0 trackers)',
+        category: t.commandPalette.sectionLegal,
+        icon: <FileText className="w-4 h-4" />,
+        action: () => {
+          closeCommandPalette();
+          router.push('/privacy');
         },
       },
       {

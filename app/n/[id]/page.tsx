@@ -1358,6 +1358,29 @@ export default function ViewNotePage() {
             <p className="text-xs text-[var(--color-text-tertiary)] text-center">
               {t.view.permanentDeleteWarning}
             </p>
+            <p className="text-[11px] text-[var(--color-text-tertiary)] text-center pt-1">
+              {lang === 'uk'
+                ? 'Розшифровується локально у вашому браузері · BurnNote не бачить вміст · '
+                : lang === 'pl'
+                ? 'Odszyfrowywane lokalnie w przeglądarce · BurnNote nie widzi treści · '
+                : lang === 'de'
+                ? 'Lokal im Browser entschlüsselt · BurnNote sieht den Inhalt nie · '
+                : 'Decrypted locally in your browser · BurnNote never sees the content · '}
+              <a
+                href="/trust"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline underline-offset-4 transition-colors"
+              >
+                {lang === 'uk'
+                  ? 'Як перевірити →'
+                  : lang === 'pl'
+                  ? 'Jak zweryfikować →'
+                  : lang === 'de'
+                  ? 'Wie prüfen →'
+                  : 'How to verify →'}
+              </a>
+            </p>
           </div>
         </motion.div>
       )}

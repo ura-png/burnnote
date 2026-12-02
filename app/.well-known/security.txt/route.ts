@@ -9,11 +9,12 @@ export const dynamic = 'force-static';
 export async function GET() {
   const body = [
     '# BurnNote Zero-Knowledge Security Disclosure Policy (RFC 9116)',
+    'Contact: mailto:burnnote.support@proton.me',
     'Contact: mailto:burnnote7@gmail.com',
     'Expires: 2027-12-31T23:59:59.000Z',
     'Preferred-Languages: uk, en, pl, de',
     'Canonical: https://burnnote-vault.vercel.app/.well-known/security.txt',
-    'Policy: https://burnnote-vault.vercel.app/',
+    'Policy: https://burnnote-vault.vercel.app/trust',
     '',
   ].join('\n');
 

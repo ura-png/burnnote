@@ -1,9 +1,8 @@
 import type { MetadataRoute } from 'next';
+import { getConfiguredProductionOrigin } from '@/lib/app-url';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://burnnote-vault.vercel.app')
-    .trim()
-    .replace(/\/+$/, '');
+  const baseUrl = getConfiguredProductionOrigin();
   const now = new Date();
 
   return [
@@ -14,13 +13,31 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1,
     },
     {
+      url: `${baseUrl}/trust`,
+      lastModified: now,
+      changeFrequency: 'weekly',
+      priority: 0.9,
+    },
+    {
+      url: `${baseUrl}/compare`,
+      lastModified: now,
+      changeFrequency: 'weekly',
+      priority: 0.9,
+    },
+    {
+      url: `${baseUrl}/guides`,
+      lastModified: now,
+      changeFrequency: 'weekly',
+      priority: 0.9,
+    },
+    {
       url: `${baseUrl}/pricing`,
       lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.8,
     },
     {
-      url: `${baseUrl}/request`,
+      url: `${baseUrl}/privacy`,
       lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.7,

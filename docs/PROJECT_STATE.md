@@ -930,3 +930,50 @@
   4. **Захист від переповнення терміну підписки (`lib/billing-server.ts`):** `computeUpgradedSubscriptionState` обмежує максимальне стекування підписки стелею 5 років (`MAX_STACKED_MS`).
   5. **Синхронізація `/.well-known/security.txt` та `referrerPolicy="no-referrer"` на Google Fonts (`app/layout.tsx`):** оновлено контакт безпеки на офіційний `mailto:burnnote7@gmail.com`.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 32/32 routes, 0 errors)
+
+---
+
+## [2026-11-24 16:28] — Task: Trust & Zero-Knowledge Verification Center (`/trust`) + First-Impression Trust UX
+
+- **Змінені файли:** `app/trust/page.tsx` (створено), `components/TrustCenterClient.tsx` (створено), `app/api/trust/status/route.ts` (створено), `components/HomeTrustSection.tsx` (створено), `app/page.tsx`, `components/CreateNoteForm.tsx`, `components/TermsModal.tsx`, `context/ModalContext.tsx`, `components/Navbar.tsx`, `components/Footer.tsx`, `components/CommandPalette.tsx`, `components/SecurityArchitectureModal.tsx`, `app/n/[id]/page.tsx`, `app/pricing/page.tsx`, `app/sitemap.ts`, `app/.well-known/security.txt/route.ts`, `docs/PROJECT_STATE.md`
+- **Що зроблено (реальна верифікована довіра без фейкових відгуків і маркетингових значків):**
+  1. **Нова сторінка `/trust` — Центр довіри та живої верифікації (`app/trust/page.tsx`, `components/TrustCenterClient.tsx`, 4 мови UK/EN/PL/DE):**
+     - **Інтерактивна пісочниця Zero-Knowledge (`#sandbox`):** запускає реальну продакшн-криптографію (`encryptNote` / `decryptNote` `v4` AES-256-GCM + AAD + CSPRNG length-hiding padding) повністю локально (0 байт у мережу), показує наочне порівняння «Що лишається в браузері (`#key=...`)» vs «Фактичний JSON на сервері (`v4:...`)», дає кнопки живої перевірки підміни 1 біта на сервері (GCM Auth Tag rejection), підбору чужого ключа та покрокову інструкцію перевірки в `DevTools → Network` за 30 секунд.
+     - **Живий аудит браузера та HTTP-заголовків (`#audit` + `GET /api/trust/status`):** перевіряє в реальному часі `isSecureContext`, нативний `verifyWebCryptoIntegrity(true)`, ізоляцію фрейму, `document.cookie` (0 трекінгових cookies) і реальні живі HTTP-заголовки безпеки (`CSP`, `HSTS`, `X-Frame-Options`, `Referrer-Policy`, `X-Content-Type-Options`, `COOP`, `Permissions-Policy`).
+     - **Матриця прозорості даних (`#data`)** та **Чесна модель загроз (`#threat-model`)** (від чого математично захищаємо і де чесні межі веб-додатка).
+     - **Заява Zero-Backdoor & Warrant Canary**, посилання на RFC 9116 `security.txt` + `burnnote.support@proton.me` та **FAQ для скептиків (`#faq`)**.
+  2. **Поліпшення першого враження на головній (`app/page.tsx`, `components/CreateNoteForm.tsx`, `context/ModalContext.tsx`, `components/TermsModal.tsx`):**
+     - Прибрано агресивне блокуюче вікно `TermsModal` на першій секунді візиту — відвідувач одразу бачить чистий сервіс, живий індикатор перевірки WebCrypto, блок `HomeTrustSection` («Що бачить сервер vs. що не залишає браузер» + швидкий FAQ) і посилання на `/trust`.
+     - Серверний `Terms Gate` (`HttpOnly` cookie `burnnote_terms_accepted`) збережено на 100%: для першого гостьового сабміту він відкривається м’яко перед створенням першої нотатки та автоматично продовжує відправку після підтвердження.
+  3. **Наскрізні точки довіри:** додано `/trust` у `Navbar.tsx` (десктоп + мобільна панель), `Footer.tsx`, `CommandPalette.tsx`, `SecurityArchitectureModal.tsx`, на екран `Shield Gate` для отримувачів (`app/n/[id]/page.tsx` у новій вкладці), на `/pricing`, у `app/sitemap.ts` та в `Policy:` у `/.well-known/security.txt`.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 33/33 routes, 0 errors)
+
+---
+
+## [2026-11-24 16:40] — Task: Zero-Impact Trust Layer Expansion (`/privacy`, Offline-Proof Sandbox, Vanilla WebCrypto Console Verifier & Recipient Trust Templates)
+
+- **Змінені файли:** `app/privacy/page.tsx` (створено), `components/PrivacyPolicyClient.tsx` (створено), `components/TrustCenterClient.tsx`, `components/CreatedNoteModal.tsx`, `app/request/page.tsx`, `components/Footer.tsx`, `components/CommandPalette.tsx`, `app/sitemap.ts`, `docs/PROJECT_STATE.md`
+- **Що додано (0% впливу на поверхню атаки, 0 нових зовнішніх скриптів або запитів у БД):**
+  1. **Окрема сторінка `/privacy` (`app/privacy/page.tsx`, `components/PrivacyPolicyClient.tsx` — статичний пререндер, 4 мови UK/EN/PL/DE):** чесна політика Zero-Logging та повний поіменний реєстр кожного cookie / `localStorage` / `sessionStorage` ключа в браузері (доказ відсутності трекерів і рекламних пікселів), підключено в `Footer.tsx`, `CommandPalette.tsx` і `app/sitemap.ts`.
+  2. **Живий Offline-Proof індикатор + незалежний верифікатор на чистому WebCrypto у `/trust` (`components/TrustCenterClient.tsx`):**
+     - Реагує на `online`/`offline` — користувач може вимкнути Wi-Fi або увімкнути `Offline` у DevTools і переконатися, що шифрування працює на 100% без сервера (`OFFLINE VERIFIED`).
+     - Додано 12-рядковий еталонний код на стандартному браузерному `crypto.subtle.decrypt` (0 коду BurnNote) із кнопкою **«Копіювати для Console»**, щоб будь-який розробник міг незалежно розшифрувати `v4:...` у власній консолі DevTools.
+  3. **Кнопка «Скопіювати з поясненням і кодом перевірки для отримувача» (`components/CreatedNoteModal.tsx`):** формує зрозуміле повідомлення з посиланням, лімітом переглядів і SHA-256 `Verify ID` (щоб отримувач не сприймав «голе» посилання в месенджері як фішинг), зі збереженням авто-очищення буфера через 30с.
+  4. **Довіра на екрані відповіді `/request` (`app/request/page.tsx`):** додано заспокійливий рядок верифікації під кнопкою шифрування (відкриває `/trust` у новій вкладці) і плавний just-in-time `openTermsGate` з авто-продовженням для перших гостьових відповідей.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 34/34 routes, 0 errors)
+
+---
+
+## [2026-12-02 18:45] — Task: Full Technical & Brand SEO Overhaul (Google Top Ranking Architecture)
+
+- **Змінені файли:** `app/layout.tsx`, `app/robots.ts`, `app/sitemap.ts`, `app/opengraph-image.tsx` (створено), `app/twitter-image.tsx` (створено), `app/pricing/layout.tsx` (створено), `app/request/layout.tsx` (створено), `app/trust/page.tsx`, `app/privacy/page.tsx`, `app/compare/page.tsx` (створено), `components/CompareClient.tsx` (створено), `app/guides/page.tsx` (створено), `components/GuidesClient.tsx` (створено), `components/Footer.tsx`, `components/CommandPalette.tsx`, `context/LanguageContext.tsx`, `middleware.ts`, `.env.example`, `docs/PROJECT_STATE.md`
+- **Що впроваджено (0% впливу на безпеку):**
+  1. **Повна технічна SEO-база у `app/layout.tsx`:** `metadataBase`, `title.template`, `alternates.canonical`, багатомовні ключові слова (`BurnNote`, `burn note`, `privnote alternative`, `onetimesecret alternative`, `самознищувані нотатки`, `передати пароль безпечно`), `icons`, `robots`/`googleBot` директиви, готові хуки верифікації Google Search Console (`NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`) та Bing (`NEXT_PUBLIC_BING_SITE_VERIFICATION`).
+  2. **JSON-LD структуровані дані (`schema.org`):** `@graph` з `Organization`, `WebSite` (з `alternateName: ['burnnote', 'Burn Note', 'BurnNote Vault']` для Google Site Name), `WebApplication` (тарифи й фічі), а також `BreadcrumbList`, `FAQPage` і `HowTo` на відповідних сторінках.
+  3. **Динамічні брендовані прев’ю-картки (`app/opengraph-image.tsx` + `app/twitter-image.tsx`):** `1200×630` PNG через `next/og` (Edge Runtime) для Google Discover, Telegram, X, LinkedIn, Slack і Discord.
+  4. **Виправлено конфлікт індексації `robots.ts` / `sitemap.ts`:** прибрано `noindex`-сторінку `/request` із `sitemap.xml` (додано `app/request/layout.tsx`), додано `app/pricing/layout.tsx` з унікальним title/canonical, дозволено індексацію `/`, `/trust`, `/compare`, `/guides`, `/pricing`, `/privacy` у `robots.ts`.
+  5. **Дві високоінтентні SEO-сторінки (4 мови UK/EN/PL/DE, статичний пререндер):**
+     - `/compare` — технічне порівняння **BurnNote vs Privnote vs OneTimeSecret**.
+     - `/guides` — практичні інструкції передачі `.env`, паролів (Split-Key 2FA), запиту доступів у клієнтів та захисту від ботів прев’ю.
+  6. **Синхронізація `<html lang>`** у `context/LanguageContext.tsx` та пропуск `opengraph-image`/`twitter-image` у `middleware.ts` matcher.
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 36/36 static pages + Edge OG/Twitter images, 0 errors)
