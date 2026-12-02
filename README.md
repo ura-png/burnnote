@@ -1,83 +1,39 @@
-# 🔥 BurnNote — Enterprise Zero-Knowledge Ephemeral Notes & Files
+# BurnNote — Zero-Knowledge Self-Destructing Notes & Encrypted .env Sharing
 
-BurnNote — високопродуктивний, enterprise-grade SaaS для створення одноразових самознищуваних нотаток та зашифрованих файлів (до 50 МБ), розроблений на базі Next.js 14 (App Router) та оптимізований для деплою на Vercel.
+Live app: **https://burnnote-vault.vercel.app/**
 
----
+BurnNote is a zero-knowledge, client-side encrypted service for sharing one-time self-destructing notes, passwords, API keys, `.env` files, and encrypted attachments up to 250 MB. Built with Next.js 14 (App Router), TypeScript, Tailwind CSS, Supabase, and Upstash Redis.
 
-## ⚡ Головні можливості та архітектура
-
-1. **Клієнтське Zero-Knowledge шифрування (AES-256-GCM):**
-   - Секретний 256-бітний ключ генерується виключно у браузері користувача за допомогою Web Crypto API.
-   - Ключ передається адресату виключно через URL Fragment (`#key=...`). Браузери ніколи не відправляють фрагмент хешу на сервер у HTTP-запитах. Сервер бачить лише зашифрований бінарний шифртекст.
-2. **Захист від ботів та месенджерів (Preview & Bot Shield):**
-   - На сторінці `/n/[id]` встановлено проміжний захисний екран.
-   - Боти Telegram, Slack, Discord або веб-сканери посилань не можуть випадково «спожити» і спалити нотатку завчасно.
-3. **Атомарне знищення (Zero-Footprint DB Deletion):**
-   - Процедура PostgreSQL `consume_note` у транзакції з блокуванням рядка (`FOR UPDATE`) витягує шифртекст та миттєво видаляє запис з бази даних при перегляді.
-4. **Upstash Redis DDoS & Rate Limiting:**
-   - Алгоритм Sliding Window Rate Limiter блокує зловмисників від створення спам-запитів.
-5. **Захищена панель телеметрії (`/security`) [Admin Only]:**
-   - Прихована сторінка моніторингу в реальному часі через WebSocket (Supabase Realtime).
-   - Повністю захищена через `ADMIN_SECRET_KEY`: звичайні користувачі або боти отримують **404 Not Found**.
-   - Доступ відкривається через URL-параметр `?key=...` із збереженням захищеної HTTP-Only сесійної куки.
-6. **QR-код та файлові вкладення (до 50 МБ):**
-   - Автоматична генерація QR-коду з можливістю завантаження PNG.
-   - Клієнтське AES-GCM шифрування файлів перед відправкою.
+- **Create a self-destructing secret:** https://burnnote-vault.vercel.app/
+- **Trust & Live Verification Center (interactive sandbox + offline proof):** https://burnnote-vault.vercel.app/trust
+- **Compare BurnNote vs Privnote vs OneTimeSecret:** https://burnnote-vault.vercel.app/compare
+- **Security Guides (.env, Split-Key 2FA, Client Requests):** https://burnnote-vault.vercel.app/guides
+- **Privacy Policy & Cookie Inventory:** https://burnnote-vault.vercel.app/privacy
 
 ---
 
-## 🛠 Технологічний стек
+## Key Security & Cryptographic Features
 
-- **Фреймворк:** Next.js 14+ (App Router, Server Actions, Middleware, TypeScript)
-- **Стилізація:** Tailwind CSS, Framer Motion, Lucide React (Cyberpunk / Linear Dark Minimalist UI)
-- **База даних & Realtime:** Supabase (PostgreSQL, Row Level Security, Realtime Pub/Sub)
-- **Rate Limiting:** Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`)
-- **Криптографія:** Web Crypto API (AES-256-GCM, SHA-256)
-- **Деплой:** Vercel (повністю оптимізовано для Serverless середовища)
+1. **Client-Side Zero-Knowledge Encryption (`v4` AES-256-GCM + AAD):**
+   - A 256-bit key is generated strictly in the user's browser via the native Web Crypto API and placed in the URL `#key=...` fragment (RFC 3986 — never sent to the server in HTTP requests).
+   - Length-hiding CSPRNG bucket padding (`512B+`) masks plaintext length from network and database observers.
+   - Binary `BNF4` client-side file encryption supports encrypted attachments up to 50 MB (Pro) and 250 MB (Enterprise).
+2. **Shield Gate & Bot-Preview Protection:**
+   - Edge WAF blocks link-preview bots on mutations, and `/n/[id]` requires an explicit click with an IP-bound single-use ticket so Telegram, Slack, or Discord previews never accidentally burn a secret.
+3. **Atomic Permanent Destruction:**
+   - PostgreSQL `consume_note` (`FOR UPDATE`) atomically delivers ciphertext and permanently deletes the row (`SQL DELETE`), while encrypted storage blobs are immediately purged.
+4. **Defense-in-Depth Controls:**
+   - PBKDF2-HMAC-SHA256 (`600,000` iterations + unique per-note salt) dual-key password protection.
+   - Two-Channel Split-Key 2FA delivery, sender-enforced Read-Only / Hold-to-Peek / Decoy (`Ctrl+Shift+D`) viewer policies, and Upstash Redis sliding-window rate limiting.
 
 ---
 
-## 🚀 Швидкий старт та локальний запуск
+## Local Development
 
-### 1. Встановлення залежностей
 ```bash
 npm install
-```
-
-### 2. Налаштування змінних оточення
-Створіть файл `.env.local` на основі `.env.example`:
-```bash
-# Supabase
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
-
-# Upstash Redis
-UPSTASH_REDIS_REST_URL=https://your-redis.upstash.io
-UPSTASH_REDIS_REST_TOKEN=your_upstash_token
-
-# Admin Telemetry Key
-ADMIN_SECRET_KEY=your_secure_admin_key_here
-```
-
-### 3. SQL Міграція (Supabase)
-Перейдіть до **Supabase Dashboard -> SQL Editor** та виконайте вміст файлу `supabase/schema.sql`.
-
-### 4. Запуск у режимі розробки
-```bash
+cp .env.example .env.local
 npm run dev
 ```
 
----
-
-## 🔐 Вхід до панелі телеметрії адміністратора
-
-Звичайні користувачі бачать лише форму створення нотаток. Посилання на телеметрію приховано, а прямий перехід на `/security` повертає **404 Not Found**.
-
-Щоб увійти як адміністратор:
-1. Перейдіть за посиланням з вашим секретним ключем:
-   ```text
-   http://localhost:3000/security?key=ВАШ_ADMIN_SECRET_KEY
-   ```
-2. Сервер автоматично встановить безпечну захищену куку `burnnote_admin_token` та видалить секретний ключ з адресного рядка.
-3. Ви отримаєте повний доступ до живої телеметрії. Для виходу просто натисніть кнопку **«Вийти»** у терміналі.
+See `.env.example` for Supabase, Upstash Redis, NOWPayments, and optional Search Console verification environment variables.
