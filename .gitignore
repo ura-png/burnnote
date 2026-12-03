@@ -35,3 +35,6 @@ cookies.txt
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local video studio rendered mp4 outputs
+video-studio/output/

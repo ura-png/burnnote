@@ -1,0 +1,664 @@
+{
+  "siteUrl": "https://burnnote-vault.vercel.app",
+  "voices": {
+    "uk": "uk-UA-OstapNeural",
+    "en": "en-US-AndrewNeural"
+  },
+  "scripts": [
+    {
+      "id": "uk_01_offline_proof",
+      "lang": "uk",
+      "title": "Не вір сайтам для паролів — вимкни Wi-Fi і перевір сам",
+      "targetPath": "/trust#sandbox",
+      "uploadMeta": {
+        "title": "Як перевірити сайт для паролів БЕЗ інтернету (Zero-Knowledge тест)",
+        "description": "Більшість сайтів просто обіцяють шифрування. На BurnNote можна вимкнути Wi-Fi — і шифрування AES-256-GCM продовжить працювати локально у браузері (0 байт на сервер).",
+        "hashtags": "#кібербезпека #програмування #айті #паролі #burnnote",
+        "pinnedComment": "Перевір сам без Wi-Fi тут: https://burnnote-vault.vercel.app/trust?utm_source=shorts"
+      },
+      "scenes": [
+        {
+          "badge": "01 / ПЕРЕВІРКА БЕЗ ДОВІРИ",
+          "headline": "Не вір сайтам, які кажуть «ми не бачимо твій пароль»",
+          "codeLines": [
+            "POST /api/notes/create",
+            "\"secret\": \"my_real_password_123\"",
+            "WARNING: Server sees plaintext!"
+          ],
+          "statusType": "danger",
+          "statusLabel": "Сліпа довіра ≠ безпека",
+          "voiceover": "Ніколи не вір сайтам на слово, коли вони пишуть про шифрування.",
+          "caption": "Ніколи не вір сайтам на слово про шифрування"
+        },
+        {
+          "badge": "02 / ТЕСТ БЕЗ ІНТЕРНЕТУ",
+          "headline": "Вимкни Wi-Fi і відкрий сторінку перевірки BurnNote",
+          "codeLines": [
+            "navigator.onLine === false",
+            "Mode: OFFLINE VERIFIED",
+            "Network bytes sent: 0 B"
+          ],
+          "statusType": "info",
+          "statusLabel": "Wi-Fi вимкнено · Тестуємо локально",
+          "voiceover": "У БьорнНоут можна вимкнути Вай-Фай прямо на сторінці довіри й ввести тестовий пароль.",
+          "caption": "Вимкни Wi-Fi — і шифрування продовжить працювати"
+        },
+        {
+          "badge": "03 / ЛОКАЛЬНИЙ AES-256-GCM",
+          "headline": "Ключ лишається в #key=, а на сервер летить лише шум",
+          "codeLines": [
+            "Browser: #key=QSs0lJKLKPxY... (256-bit)",
+            "Server:  \"v4:mR7q9:8xK2p...\" (512 B)",
+            "Key transmitted to server: 0%"
+          ],
+          "statusType": "success",
+          "statusLabel": "AES-256-GCM v4 + AAD · Працює офлайн",
+          "voiceover": "Браузер сам генерує ключ після решітки й шифрує текст локально. Сервер не отримує жодного байта ключа.",
+          "caption": "Ключ у #fragment ніколи не потрапляє на сервер"
+        },
+        {
+          "badge": "04 / ЗГОРАЄ ПІСЛЯ 1 ВІДКРИТТЯ",
+          "headline": "Протестуй сам без Wi-Fi на /trust",
+          "codeLines": [
+            "burnnote-vault.vercel.app/trust",
+            "SQL DELETE (FOR UPDATE) after 1 read",
+            "0 Trackers · Free to use"
+          ],
+          "statusType": "success",
+          "statusLabel": "Спробуй прямо зараз безкоштовно",
+          "voiceover": "Після першого читання записка знищується назавжди. Посилання у профілі та коментарі.",
+          "caption": "Перевір сам: burnnote-vault.vercel.app/trust"
+        }
+      ]
+    },
+    {
+      "id": "uk_02_telegram_env_leak",
+      "lang": "uk",
+      "title": "Чому не можна кидати паролі та .env у Telegram чи Slack",
+      "targetPath": "/guides#env-files",
+      "uploadMeta": {
+        "title": "Чому «Видалити для всіх» у чаті НЕ рятує твій пароль",
+        "description": "Навіть якщо ти видалив повідомлення в Telegram або Slack, пароль міг лишитися в сповіщеннях, кеші та бекапах. Як передавати доступи й .env безпечно за 15 секунд.",
+        "hashtags": "#безпека #telegram #devops #айті #burnnote",
+        "pinnedComment": "Надіслати одноразовий пароль без сліду: https://burnnote-vault.vercel.app/?utm_source=shorts"
+      },
+      "scenes": [
+        {
+          "badge": "01 / ТИПОВА ПОМИЛКА",
+          "headline": "Кидаєш паролі або .env у Telegram і потім видаляєш?",
+          "codeLines": [
+            "DATABASE_URL=postgres://admin:9xK2@db",
+            "STRIPE_SECRET=sk_live_4eC39HqLyj...",
+            "Status: Cached in chat history & push"
+          ],
+          "statusType": "danger",
+          "statusLabel": "Паролі осідають в історії назавжди",
+          "voiceover": "Навіть якщо ти видалиш пароль у чаті через хвилину, він уже лишився в пуш-сповіщеннях і кеші.",
+          "caption": "Видалення в чаті не стирає пуш-сповіщення і кеш"
+        },
+        {
+          "badge": "02 / А ЯКЩО ЗРОБИТЬ ПРЕВ'Ю?",
+          "headline": "Боти прев'ю в чатах теж не спалять секрет",
+          "codeLines": [
+            "TelegramBot / Slackbot -> Blocked by WAF",
+            "GET /n/<id> -> Shield Gate Screen",
+            "Consumed ONLY on human click"
+          ],
+          "statusType": "info",
+          "statusLabel": "Shield Gate захищає від прев'ю-ботів",
+          "voiceover": "Боти месенджерів часто спалюють звичайні посилання при прев'ю, але у БьорнНоут стоїть захист Shield Gate.",
+          "caption": "Прев'ю Telegram і Slack не спалюють нотатку"
+        },
+        {
+          "badge": "03 / ВІДКРИТИЙ ТЕКСТ НЕ ЙДЕ В ЧАТ",
+          "headline": "Передавай лінк — після 1 читання він мертвий",
+          "codeLines": [
+            "Link: burnnote-vault.vercel.app/n/x9K2#key=...",
+            "After 1st view -> Atomic SQL DELETE",
+            "Reload page -> 404 Data Purged"
+          ],
+          "statusType": "success",
+          "statusLabel": "1 перегляд → миттєве знищення",
+          "voiceover": "Просто кидаєш одноразове посилання. Колега відкрив — і запис стирається з бази назавжди.",
+          "caption": "1 перегляд і запис зникає з бази назавжди"
+        },
+        {
+          "badge": "04 / БЕЗ РЕЄСТРАЦІЇ",
+          "headline": "Передавай доступи й .env без сліду",
+          "codeLines": [
+            "burnnote-vault.vercel.app",
+            "Text · Code / .env · Files up to 250 MB",
+            "Zero-Knowledge · AES-256-GCM"
+          ],
+          "statusType": "success",
+          "statusLabel": "Зберігай корисний інструмент",
+          "voiceover": "Безкоштовно й без реєстрації. Посилання закріпив у коментарі.",
+          "caption": "burnnote-vault.vercel.app"
+        }
+      ]
+    },
+    {
+      "id": "uk_03_one_bit_tamper",
+      "lang": "uk",
+      "title": "Що буде, якщо адмін чи хакер змінить 1 біт на сервері",
+      "targetPath": "/trust#sandbox",
+      "uploadMeta": {
+        "title": "Що станеться, якщо хакер зламає сервер і підмінить 1 біт нотатки?",
+        "description": "Живий тест криптостійкості AES-256-GCM v4 + AAD. Будь-яка підміна на сервері миттєво блокується браузером.",
+        "hashtags": "#криптографія #кібербезпека #хакінг #розробка #burnnote",
+        "pinnedComment": "Натисни «Змінити 1 біт» сам у пісочниці: https://burnnote-vault.vercel.app/trust#sandbox"
+      },
+      "scenes": [
+        {
+          "badge": "01 / ТЕСТ ЗЛОМУ СЕРВЕРА",
+          "headline": "Уяви: хакер зламав БД і змінив усього 1 біт",
+          "codeLines": [
+            "DB row: v4:mR7q9:8xK2p...A9f1",
+            "Tamper: v4:mR7q9:8xK2p...B9f1",
+            "Changed: 1 single bit in ciphertext"
+          ],
+          "statusType": "info",
+          "statusLabel": "Перевіряємо підміну в реальному часі",
+          "voiceover": "Уяви, що сервер зламали й підмінили всього один біт у зашифрованій нотатці.",
+          "caption": "Хакер змінив усього 1 біт у базі даних"
+        },
+        {
+          "badge": "02 / ПЕРЕВІРКА AAD ТА ТЕГУ",
+          "headline": "AES-256-GCM + AAD миттєво б'є тривогу",
+          "codeLines": [
+            "Auth Tag + AAD Verification...",
+            "AAD: burnnote:v4:note:zk-envelope",
+            "ERROR: OperationError (Tag mismatch)"
+          ],
+          "statusType": "danger",
+          "statusLabel": "ВІДХИЛЕНО — підміну виявлено математично",
+          "voiceover": "Браузер перевіряє криптографічний тег і миттєво блокує розшифрування.",
+          "caption": "Підміну 1 біта миттєво заблоковано"
+        },
+        {
+          "badge": "03 / І ДОВЖИНА ТЕЖ ПРИХОВАНА",
+          "headline": "Навіть довжина пароля прихована в базі",
+          "codeLines": [
+            "4-digit PIN       -> 512 B bucket",
+            "24-word seed      -> 512 B bucket",
+            "Padding: CSPRNG random bytes"
+          ],
+          "statusType": "success",
+          "statusLabel": "PIN і seed-фраза виглядають однаково",
+          "voiceover": "Навіть 4-значний пін-код і довга сід-фраза займають у базі однаковий блок 512 байт.",
+          "caption": "Навіть довжина секрету прихована паддінгом"
+        },
+        {
+          "badge": "04 / ПЕРЕВІР У КОНСОЛІ",
+          "headline": "Розшифруй 12 рядками чистого WebCrypto",
+          "codeLines": [
+            "burnnote-vault.vercel.app/trust",
+            "Copy 12-line WebCrypto verifier",
+            "Zero BurnNote code required"
+          ],
+          "statusType": "success",
+          "statusLabel": "Математика відкрита кожному",
+          "voiceover": "Зайди на сторінку траст, натисни змінити один біт або розшифруй усе сам у консолі.",
+          "caption": "burnnote-vault.vercel.app/trust"
+        }
+      ]
+    },
+    {
+      "id": "uk_04_split_key_2fa",
+      "lang": "uk",
+      "title": "Навіть якщо твій чат зламають — пароль не відкриють (Split-Key 2FA)",
+      "targetPath": "/guides#split-key",
+      "uploadMeta": {
+        "title": "Секретна фішка: розділи посилання й 256-бітний ключ на 2 канали",
+        "description": "Як передати надважливий пароль чи криптоключ так, щоб навіть злом переписки нічого не дав зловмиснику.",
+        "hashtags": "#opsec #кібербезпека #приватність #паролі #burnnote",
+        "pinnedComment": "Спробувати Split-Key 2FA: https://burnnote-vault.vercel.app/guides#split-key"
+      },
+      "scenes": [
+        {
+          "badge": "01 / ЗАГРОЗА ЗЛОМУ ЧАТУ",
+          "headline": "А якщо месенджер читає хтось третій?",
+          "codeLines": [
+            "Single chat leaked!",
+            "Link without split: URL + #key together",
+            "Risk: First opener burns the note"
+          ],
+          "statusType": "danger",
+          "statusLabel": "Один канал — одна точка відмови",
+          "voiceover": "Якщо твій месенджер уже зламали, звичайне посилання з ключем усередині може перехопити чужий.",
+          "caption": "Один канал зв'язку може бути під загрозою"
+        },
+        {
+          "badge": "02 / SPLIT-KEY 2FA",
+          "headline": "Розділи посилання і 256-бітний ключ одним кліком",
+          "codeLines": [
+            "Channel 1 (Telegram): .../n/k9P2mX",
+            "Channel 2 (Signal/SMS): 9fA4k8Z1... (256-bit)",
+            "Without Channel 2 -> 0% decryption"
+          ],
+          "statusType": "success",
+          "statusLabel": "Злом одного чату дає 0% доступу",
+          "voiceover": "У БьорнНоут є режим Спліт-Кі 2FA: лінк без ключа летить у Телеграм, а сам ключ — по СМС чи в Сигнал.",
+          "caption": "Посилання окремо · 256-бітний ключ окремо"
+        },
+        {
+          "badge": "03 / ЗАХИСТ ЕКРАНА",
+          "headline": "Плюс утримання для перегляду та режим Decoy",
+          "codeLines": [
+            "Hold-to-Peek -> Zero-DOM when released",
+            "No-Copy Mode -> Ctrl+C & print blocked",
+            "Ctrl+Shift+D -> Instant Decoy text"
+          ],
+          "statusType": "info",
+          "statusLabel": "Зникає з DOM тієї ж мілісекунди",
+          "voiceover": "Ще можна заборонити копіювання, увімкнути показ лише поки тримаєш кнопку й миттєву підміну тексту.",
+          "caption": "Hold-to-Peek + заборона копіювання + Decoy"
+        },
+        {
+          "badge": "04 / БЕЗКОШТОВНО",
+          "headline": "Спробуй двоканальний захист на BurnNote",
+          "codeLines": [
+            "burnnote-vault.vercel.app/guides",
+            "AES-256-GCM · PBKDF2-600k · Zero-Knowledge"
+          ],
+          "statusType": "success",
+          "statusLabel": "Лінк у коментарі",
+          "voiceover": "Передавай важливі паролі розумно. Посилання у закріпленому коментарі.",
+          "caption": "burnnote-vault.vercel.app/guides"
+        }
+      ]
+    },
+    {
+      "id": "uk_05_password_gen_burn",
+      "lang": "uk",
+      "title": "Згенерував пароль → 1 клік → згорить після 1 читання",
+      "targetPath": "/tools/password-generator",
+      "uploadMeta": {
+        "title": "Найшвидший спосіб створити й безпечно передати пароль клієнту",
+        "description": "Локальний генератор криптостійких паролів на WebCrypto + миттєва відправка через самознищувану нотатку BurnNote в 1 клік.",
+        "hashtags": "#паролі #веброзробка #безпека #інструменти #burnnote",
+        "pinnedComment": "Генератор паролів безкоштовно: https://burnnote-vault.vercel.app/tools/password-generator"
+      },
+      "scenes": [
+        {
+          "badge": "01 / ШВИДКИЙ СПОСІБ",
+          "headline": "Треба створити надійний пароль і скинути клієнту?",
+          "codeLines": [
+            "window.crypto.getRandomValues(Uint32Array)",
+            "Length: 24 chars | Entropy: ~157 bits",
+            "Generated 100% locally in RAM"
+          ],
+          "statusType": "info",
+          "statusLabel": "WebCrypto CSPRNG · 0 байт на сервер",
+          "voiceover": "Потрібно згенерувати складний пароль і безпечно скинути його клієнту чи колезі?",
+          "caption": "Генерація пароля локально в браузері (157 біт)"
+        },
+        {
+          "badge": "02 / КНОПКА В 1 КЛІК",
+          "headline": "Тиснеш одну кнопку — пароль одразу в BurnNote",
+          "codeLines": [
+            "[ Надіслати через BurnNote ]",
+            "Transfer: ephemeral sessionStorage",
+            "Encrypted: AES-256-GCM v4"
+          ],
+          "statusType": "success",
+          "statusLabel": "Жодних чатів із відкритим паролем",
+          "voiceover": "У новому генераторі БьорнНоут тиснеш одну кнопку — і пароль одразу шифрується в одноразову нотатку.",
+          "caption": "1 клік — і пароль зашифровано в одноразову нотатку"
+        },
+        {
+          "badge": "03 / ЗГОРИТЬ ПІСЛЯ ЧИТАННЯ",
+          "headline": "Клієнт відкрив один раз — і секрет зник назавжди",
+          "codeLines": [
+            "1 view -> SQL DELETE + RAM zeroize",
+            "Clipboard auto-wipe: 30 seconds",
+            "Zero logs · Zero accounts"
+          ],
+          "statusType": "success",
+          "statusLabel": "Безпечно для обох сторін",
+          "voiceover": "Людина відкрила лінк один раз, скопіювала пароль — і посилання більше не існує.",
+          "caption": "Прочитано → видалено назавжди"
+        },
+        {
+          "badge": "04 / ЗБЕРЕЖИ В ЗАКЛАДКИ",
+          "headline": "Користуйся безкоштовно на BurnNote",
+          "codeLines": [
+            "burnnote-vault.vercel.app/tools/password-generator",
+            "8–64 chars · Batch x5 · Works offline"
+          ],
+          "statusType": "success",
+          "statusLabel": "Посилання в коментарі",
+          "voiceover": "Зберігай інструмент у закладки, посилання вже в закріпленому коментарі.",
+          "caption": "burnnote-vault.vercel.app/tools/password-generator"
+        }
+      ]
+    },
+    {
+      "id": "en_01_offline_proof",
+      "lang": "en",
+      "title": "Don't trust Zero-Knowledge claims — turn off Wi-Fi and test it",
+      "targetPath": "/trust#sandbox",
+      "uploadMeta": {
+        "title": "How to prove a Zero-Knowledge app works with Wi-Fi OFF",
+        "description": "Any website can claim AES-256 encryption. On BurnNote /trust you can turn off Wi-Fi and watch real v4 AES-256-GCM encryption keep running 100% locally in your browser.",
+        "hashtags": "#cybersecurity #privacy #webdev #infosec #burnnote",
+        "pinnedComment": "Try it offline yourself: https://burnnote-vault.vercel.app/trust?utm_source=shorts"
+      },
+      "scenes": [
+        {
+          "badge": "01 / DON'T TRUST BLINDLY",
+          "headline": "Any site can claim 'Zero-Knowledge Encryption'",
+          "codeLines": [
+            "\"We promise we never read your notes!\"",
+            "Reality check: Can you verify it?",
+            "Or are you just trusting a badge?"
+          ],
+          "statusType": "danger",
+          "statusLabel": "Marketing badges prove nothing",
+          "voiceover": "Any website can slap a zero-knowledge badge on its homepage. Here is how to verify it yourself in 10 seconds.",
+          "caption": "Never trust marketing claims without verification"
+        },
+        {
+          "badge": "02 / TURN OFF WI-FI",
+          "headline": "Disconnect Wi-Fi and type a test secret on /trust",
+          "codeLines": [
+            "navigator.onLine === false",
+            "Status: OFFLINE VERIFIED",
+            "Network traffic: 0 bytes sent"
+          ],
+          "statusType": "info",
+          "statusLabel": "Running 100% offline in browser RAM",
+          "voiceover": "Go to BurnNote slash trust, turn off your Wi-Fi, and type any test password.",
+          "caption": "Turn off Wi-Fi — encryption still works locally"
+        },
+        {
+          "badge": "03 / INSPECT THE EXACT PAYLOAD",
+          "headline": "The 256-bit key stays in #fragment — never sent",
+          "codeLines": [
+            "Browser only: #key=QSs0lJKLKPxY... (RFC 3986)",
+            "Server gets:  \"v4:v0Eq16:8xK2p...\" (512 B)",
+            "Server key knowledge: 0%"
+          ],
+          "statusType": "success",
+          "statusLabel": "AES-256-GCM v4 + AAD · Length-Padded",
+          "voiceover": "Your browser encrypts locally and keeps the 256-bit key inside the URL hash fragment, which browsers never send over HTTP.",
+          "caption": "Key lives in #fragment — 0% ever sent to server"
+        },
+        {
+          "badge": "04 / VERIFY YOURSELF",
+          "headline": "Test it offline right now at /trust",
+          "codeLines": [
+            "burnnote-vault.vercel.app/trust",
+            "Atomic SQL DELETE after 1st read",
+            "Zero trackers · Free to use"
+          ],
+          "statusType": "success",
+          "statusLabel": "Link in pinned comment",
+          "voiceover": "Once opened, the record is wiped forever. Try the offline sandbox at the link in the comment.",
+          "caption": "burnnote-vault.vercel.app/trust"
+        }
+      ]
+    },
+    {
+      "id": "en_02_slack_env_leak",
+      "lang": "en",
+      "title": "Stop pasting .env files into Slack or email",
+      "targetPath": "/guides#env-files",
+      "uploadMeta": {
+        "title": "Stop pasting .env secrets into Slack (do this in 10 seconds instead)",
+        "description": "Pasting API keys or database URLs in Slack leaves them indexed forever. Send self-destructing AES-256-GCM links that survive Slack/Telegram link-preview bots.",
+        "hashtags": "#devops #webdev #cybersecurity #programming #burnnote",
+        "pinnedComment": "Share .env safely: https://burnnote-vault.vercel.app/?utm_source=shorts"
+      },
+      "scenes": [
+        {
+          "badge": "01 / THE SLACK TRAP",
+          "headline": "Still pasting .env secrets straight into Slack?",
+          "codeLines": [
+            "DATABASE_URL=postgres://prod:s3cr3t@db",
+            "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI...",
+            "Indexed forever in cloud chat logs"
+          ],
+          "statusType": "danger",
+          "statusLabel": "1 leaked chat token = full breach",
+          "voiceover": "Every API key or dot-env file you paste into Slack or email stays indexed in cloud backups forever.",
+          "caption": "Secrets pasted in chat stay there forever"
+        },
+        {
+          "badge": "02 / PREVIEW BOT SHIELD",
+          "headline": "Slack & Telegram crawlers won't burn your link",
+          "codeLines": [
+            "Slackbot / TelegramBot -> Blocked by WAF",
+            "GET /n/<id> -> Shield Gate Confirmation",
+            "Only real human click decrypts"
+          ],
+          "statusType": "info",
+          "statusLabel": "Shield Gate stops preview-bot burns",
+          "voiceover": "Unlike naive secret-link tools, BurnNote blocks Slack and Telegram preview bots so your note never burns before your teammate opens it.",
+          "caption": "Slack & Telegram link previews never burn it early"
+        },
+        {
+          "badge": "03 / ATOMIC OBLITERATION",
+          "headline": "1 read -> permanent SQL DELETE + file wipe",
+          "codeLines": [
+            "1st read -> Decrypt in browser",
+            "Server   -> Atomic SQL DELETE (FOR UPDATE)",
+            "Refresh  -> 404 Data Purged"
+          ],
+          "statusType": "success",
+          "statusLabel": "Plain text & BNF4 files up to 250 MB",
+          "voiceover": "The moment your teammate reads it, the encrypted row is atomically deleted from the database forever.",
+          "caption": "Read once, then permanently wiped from DB"
+        },
+        {
+          "badge": "04 / ZERO SIGNUP",
+          "headline": "Share .env & credentials cleanly in 10 seconds",
+          "codeLines": [
+            "burnnote-vault.vercel.app",
+            "Code / .env mode · Local secret scanner"
+          ],
+          "statusType": "success",
+          "statusLabel": "Try free — no account needed",
+          "voiceover": "Free with no signup required. Link is in the pinned comment.",
+          "caption": "burnnote-vault.vercel.app"
+        }
+      ]
+    },
+    {
+      "id": "en_03_vanilla_webcrypto",
+      "lang": "en",
+      "title": "Decrypt our ciphertext with 12 lines of vanilla WebCrypto",
+      "targetPath": "/trust#sandbox",
+      "uploadMeta": {
+        "title": "Decrypt our ciphertext with 12 lines of pure WebCrypto (Zero our code)",
+        "description": "Don't even trust our decrypt button. Copy 12 lines of standard browser WebCrypto on BurnNote /trust and decrypt our live v4 ciphertext in DevTools Console.",
+        "hashtags": "#javascript #webcrypto #cryptography #infosec #burnnote",
+        "pinnedComment": "Copy the 12-line verifier: https://burnnote-vault.vercel.app/trust#sandbox"
+      },
+      "scenes": [
+        {
+          "badge": "01 / FOR SKEPTICAL DEVS",
+          "headline": "Don't even trust our own Decrypt button",
+          "codeLines": [
+            "Format: v4:<iv_b64>:<ciphertext_b64>",
+            "Cipher: AES-256-GCM + AAD",
+            "Can standard JS decrypt it alone?"
+          ],
+          "statusType": "info",
+          "statusLabel": "Zero proprietary crypto tricks",
+          "voiceover": "Skeptical developer? You don't even have to trust our decrypt button.",
+          "caption": "Don't trust our UI — verify with standard JS"
+        },
+        {
+          "badge": "02 / 12 LINES OF PURE WEBCRYPTO",
+          "headline": "Paste 12 lines of vanilla WebCrypto in Console",
+          "codeLines": [
+            "const key = await crypto.subtle.importKey(...)",
+            "const frame = await crypto.subtle.decrypt(",
+            "  { name: 'AES-GCM', iv, additionalData },",
+            "  key, cipherBytes );"
+          ],
+          "statusType": "success",
+          "statusLabel": "0 BurnNote libraries required",
+          "voiceover": "On BurnNote slash trust, copy our 12-line standard browser WebCrypto snippet and paste it straight into DevTools Console.",
+          "caption": "12 lines of pure browser WebCrypto — zero our code"
+        },
+        {
+          "badge": "03 / TAMPER TEST",
+          "headline": "Flip 1 bit on the server -> instant rejection",
+          "codeLines": [
+            "Modify 1 bit of ciphertext...",
+            "crypto.subtle.decrypt() -> OperationError",
+            "Integrity: 100% mathematically verified"
+          ],
+          "statusType": "danger",
+          "statusLabel": "GCM Auth Tag catches 1-bit tampering",
+          "voiceover": "Even flipping a single bit of ciphertext on the server causes WebCrypto to reject it immediately.",
+          "caption": "1-bit tampering is caught instantly by AES-GCM"
+        },
+        {
+          "badge": "04 / TRY THE SANDBOX",
+          "headline": "Verify the math yourself at /trust",
+          "codeLines": [
+            "burnnote-vault.vercel.app/trust",
+            "Live Sandbox · HTTP Header Audit · Threat Model"
+          ],
+          "statusType": "success",
+          "statusLabel": "Link in pinned comment",
+          "voiceover": "Test the live sandbox yourself at BurnNote slash trust.",
+          "caption": "burnnote-vault.vercel.app/trust"
+        }
+      ]
+    },
+    {
+      "id": "en_04_pin_vs_seed_padding",
+      "lang": "en",
+      "title": "Why a 4-digit PIN and a 24-word seed phrase look identical in our DB",
+      "targetPath": "/trust#sandbox",
+      "uploadMeta": {
+        "title": "Why standard AES-GCM still leaks your secret length (and how we fixed it)",
+        "description": "AES-GCM is CTR mode under the hood, so ciphertext length reveals whether you sent a 4-digit PIN or a 24-word recovery phrase. BurnNote v4 hides exact length with CSPRNG bucket padding.",
+        "hashtags": "#cryptography #infosec #security #coding #burnnote",
+        "pinnedComment": "Inspect padded buckets live: https://burnnote-vault.vercel.app/trust#sandbox"
+      },
+      "scenes": [
+        {
+          "badge": "01 / HIDDEN AES-GCM LEAK",
+          "headline": "Standard AES-GCM leaks your secret's length",
+          "codeLines": [
+            "PIN \"4928\"          -> ~20 bytes",
+            "API key \"sk_live_\"  -> ~50 bytes",
+            "24-word seed phrase -> ~180 bytes"
+          ],
+          "statusType": "danger",
+          "statusLabel": "DB & sniffers can guess what you sent",
+          "voiceover": "Standard AES-GCM encrypts your data, but its length still leaks whether you sent a 4-digit PIN or a 24-word seed phrase.",
+          "caption": "Naive AES-GCM still leaks exact plaintext length"
+        },
+        {
+          "badge": "02 / CSPRNG BUCKET PADDING",
+          "headline": "BurnNote v4 pads every note into fixed buckets",
+          "codeLines": [
+            "[4B uint32 length][plaintext][CSPRNG bytes]",
+            "Buckets: 512 B / 2048 B / 4096 B / 6144 B",
+            "Filled with crypto.getRandomValues()"
+          ],
+          "statusType": "info",
+          "statusLabel": "Length-hiding binary frame",
+          "voiceover": "BurnNote version 4 packs every secret into a length-prefixed binary frame padded with cryptographically random bytes.",
+          "caption": "CSPRNG random padding hides exact length"
+        },
+        {
+          "badge": "03 / IDENTICAL FOOTPRINT",
+          "headline": "A 4-digit PIN and a seed phrase look identical",
+          "codeLines": [
+            "PIN \"4928\" (4 B)     -> 512 B on server",
+            "24-word seed (180 B) -> 512 B on server",
+            "Server cannot tell them apart"
+          ],
+          "statusType": "success",
+          "statusLabel": "512 B uniform ciphertext in DB",
+          "voiceover": "So in PostgreSQL and on the wire, a 4-digit PIN and a full recovery phrase look completely identical.",
+          "caption": "Both look identical (512 B) on the server"
+        },
+        {
+          "badge": "04 / SEE IT LIVE",
+          "headline": "Compare payload sizes live at /trust",
+          "codeLines": [
+            "burnnote-vault.vercel.app/trust",
+            "Test short PIN vs long .env in real time"
+          ],
+          "statusType": "success",
+          "statusLabel": "Link in pinned comment",
+          "voiceover": "Test it yourself with a 4-digit PIN in our live sandbox. Link in the comment.",
+          "caption": "burnnote-vault.vercel.app/trust"
+        }
+      ]
+    },
+    {
+      "id": "en_05_password_gen_burn",
+      "lang": "en",
+      "title": "Generate a 24-char WebCrypto password & burn it after 1 read",
+      "targetPath": "/tools/password-generator",
+      "uploadMeta": {
+        "title": "Generate a 24-char WebCrypto password & send it as a 1-time burn link",
+        "description": "Free offline CSPRNG password generator with 1-click conversion into a self-destructing BurnNote link.",
+        "hashtags": "#cybersecurity #passwords #devtools #privacy #burnnote",
+        "pinnedComment": "Try the free generator: https://burnnote-vault.vercel.app/tools/password-generator"
+      },
+      "scenes": [
+        {
+          "badge": "01 / STOP USING MATH.RANDOM()",
+          "headline": "Generate a strong password 100% locally",
+          "codeLines": [
+            "window.crypto.getRandomValues(Uint32Array)",
+            "Length: 24 chars | Entropy: ~157 bits",
+            "Zero network requests"
+          ],
+          "statusType": "info",
+          "statusLabel": "True WebCrypto CSPRNG · Works offline",
+          "voiceover": "Need to generate a strong password and send it to a teammate or client without leaving traces?",
+          "caption": "157-bit WebCrypto password generated locally"
+        },
+        {
+          "badge": "02 / 1-CLICK TO BURNNOTE",
+          "headline": "Click once to seal it in a self-destructing note",
+          "codeLines": [
+            "[ Send via BurnNote (1-time read) ]",
+            "Transferred via ephemeral sessionStorage",
+            "Encrypted: AES-256-GCM v4 + #key="
+          ],
+          "statusType": "success",
+          "statusLabel": "Never paste raw passwords into chat",
+          "voiceover": "Click Send via BurnNote and it seals the password inside a zero-knowledge one-time link locally.",
+          "caption": "1 click seals it in an AES-256-GCM burn note"
+        },
+        {
+          "badge": "03 / AUTO-WIPED",
+          "headline": "Opened once -> obliterated forever",
+          "codeLines": [
+            "1st view -> Atomic SQL DELETE",
+            "Clipboard auto-clear -> 30s timer",
+            "Zero backups · Zero tracking cookies"
+          ],
+          "statusType": "success",
+          "statusLabel": "Clean & effortless opsec",
+          "voiceover": "Your recipient opens it once, copies the password, and the record vanishes permanently.",
+          "caption": "Opened once -> deleted forever"
+        },
+        {
+          "badge": "04 / BOOKMARK IT",
+          "headline": "Free offline WebCrypto password generator",
+          "codeLines": [
+            "burnnote-vault.vercel.app/tools/password-generator",
+            "8–64 chars · Batch x5 · Zero trackers"
+          ],
+          "statusType": "success",
+          "statusLabel": "Link in pinned comment",
+          "voiceover": "Bookmark it for daily dev and client work. Link is in the pinned comment.",
+          "caption": "burnnote-vault.vercel.app/tools/password-generator"
+        }
+      ]
+    }
+  ]
+}

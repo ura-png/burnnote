@@ -93,6 +93,13 @@ export default function CreateNoteForm() {
   const generatedPassTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    try {
+      const prefill = sessionStorage.getItem('burnnote_prefill_draft');
+      if (prefill) {
+        sessionStorage.removeItem('burnnote_prefill_draft');
+        setContent(prefill);
+      }
+    } catch {}
     return () => {
       if (generatedPassTimerRef.current) {
         clearTimeout(generatedPassTimerRef.current);

@@ -288,6 +288,31 @@ export default function CommandPalette() {
         },
       },
       {
+        id: 'password-generator-tool',
+        title:
+          lang === 'uk'
+            ? 'Генератор паролів + миттєва відправка (/tools/password-generator)'
+            : lang === 'pl'
+            ? 'Generator haseł WebCrypto (/tools/password-generator)'
+            : lang === 'de'
+            ? 'Passwort-Generator WebCrypto (/tools/password-generator)'
+            : 'WebCrypto Password Generator (/tools/password-generator)',
+        subtitle:
+          lang === 'uk'
+            ? 'Локальна генерація CSPRNG і передача в 1 клік через BurnNote'
+            : lang === 'pl'
+            ? 'Lokalne generowanie CSPRNG i wysyłka jednym kliknięciem'
+            : lang === 'de'
+            ? 'Lokale CSPRNG-Erzeugung & 1-Klick-Versand über BurnNote'
+            : 'Generate strong local CSPRNG passwords & send via BurnNote in 1 click',
+        category: t.commandPalette.sectionActions,
+        icon: <KeyRound className="w-4 h-4" />,
+        action: () => {
+          closeCommandPalette();
+          router.push('/tools/password-generator');
+        },
+      },
+      {
         id: 'compare',
         title:
           lang === 'uk'

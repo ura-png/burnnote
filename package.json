@@ -10,7 +10,12 @@
     "autoposter:start": "node autoposter/src/index.mjs",
     "autoposter:once": "node autoposter/src/index.mjs --once",
     "autoposter:test": "node --test autoposter/test/autoposter.test.mjs",
-    "autoposter:cloud:webhook": "node autoposter/scripts/setup-cloud.mjs --register-webhook"
+    "autoposter:cloud:webhook": "node autoposter/scripts/setup-cloud.mjs --register-webhook",
+    "video:list": "python video-studio/render.py --list",
+    "video:make": "python video-studio/render.py --id",
+    "video:uk": "python video-studio/render.py --lang uk",
+    "video:en": "python video-studio/render.py --lang en",
+    "video:all": "python video-studio/render.py --all"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

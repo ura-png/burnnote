@@ -509,6 +509,15 @@ function createSeedPosts(siteUrl: string): AutopostItem[] {
       textUk: 'Ми опублікували повний чесний реєстр кожного cookie та ключа localStorage у BurnNote: нуль рекламних трекерів, нуль логів вмісту нотаток і миттєвий SQL DELETE після читання.',
       tags: ['privacy', 'gdpr', 'infosec', 'webdev'],
     },
+    {
+      id: 'post_seed_password_generator',
+      path: '/tools/password-generator',
+      title: 'Free offline WebCrypto password generator with 1-click self-destructing sharing',
+      text: 'Generate 8–64 char passwords locally using window.crypto.getRandomValues() (0 bytes sent to server), inspect entropy bits, and send the password in 1 click via a self-destructing BurnNote link.',
+      titleUk: 'Локальний WebCrypto-генератор паролів із відправкою в 1 клік через BurnNote',
+      textUk: 'Генеруй криптостійкі паролі до 64 символів локально в браузері (0 байт на сервер) і за 1 клік перетворюй на одноразову нотатку BurnNote, що згорає після прочитання.',
+      tags: ['security', 'passwords', 'webcrypto', 'devtools'],
+    },
   ];
 
   return base.map((item) => {

@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/trust', '/compare', '/guides', '/pricing', '/privacy'],
+        allow: ['/', '/trust', '/compare', '/guides', '/tools/password-generator', '/pricing', '/privacy'],
         disallow: ['/n/', '/api/', '/admin', '/created', '/burned', '/auth/', '/request'],
       },
     ],

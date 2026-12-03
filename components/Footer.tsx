@@ -77,6 +77,18 @@ export default function Footer() {
                 ? 'Anleitungen'
                 : 'Guides'}
             </Link>
+            <Link
+              href="/tools/password-generator"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Генератор паролів'
+                : lang === 'pl'
+                ? 'Generator haseł'
+                : lang === 'de'
+                ? 'Passwort-Generator'
+                : 'Password Generator'}
+            </Link>
             <button
               type="button"
               onClick={openSecurityArch}

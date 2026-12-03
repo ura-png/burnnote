@@ -977,3 +977,15 @@
      - `/guides` — практичні інструкції передачі `.env`, паролів (Split-Key 2FA), запиту доступів у клієнтів та захисту від ботів прев’ю.
   6. **Синхронізація `<html lang>`** у `context/LanguageContext.tsx` та пропуск `opengraph-image`/`twitter-image` у `middleware.ts` matcher.
 - **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS — 36/36 static pages + Edge OG/Twitter images, 0 errors)
+
+---
+
+## [2026-12-03 23:06] — Task: `/tools/password-generator` SEO Magnet + Automated Short-Video Studio (`video-studio/`) + 14-Day Growth Plan
+
+- **Змінені файли:** `app/tools/password-generator/page.tsx` (створено), `components/PasswordGeneratorClient.tsx` (створено), `components/CreateNoteForm.tsx`, `app/robots.ts`, `app/sitemap.ts`, `components/Footer.tsx`, `components/CommandPalette.tsx`, `app/api/analytics/visit/route.ts`, `lib/autoposter-server.ts`, `video-studio/scripts.json` (створено), `video-studio/render.py` (створено), `video-studio/README.md` (створено), `docs/VIDEO_AND_GROWTH_PLAN.md` (створено), `package.json`, `.gitignore`, `docs/PROJECT_STATE.md`
+- **Що зроблено:**
+  1. **SEO-магніт `/tools/password-generator` (`UK/EN/PL/DE`):** локальна генерація криптостійких паролів (8–64 символи, CSPRNG `crypto.getRandomValues` + unbiased rejection sampling), жива оцінка ентропії (`evaluatePasswordStrength`), авто-очищення буфера через 30с, генерація 5 паролів одразу та кнопка **«Надіслати через BurnNote»** (переносить пароль локально через ефемерний `sessionStorage` у `CreateNoteForm.tsx`, без URL-параметрів і без передачі на сервер).
+  2. **Повна SEO та аналітична інтеграція:** додано `schema.org` (`BreadcrumbList`, `WebApplication`, `FAQPage`), підключено в `robots.ts`, `sitemap.ts`, `Footer.tsx`, `CommandPalette.tsx`, додано новий сид-пост `post_seed_password_generator` в `lib/autoposter-server.ts` і розпізнавання переходів із `tiktok` / `youtube` / `instagram` / `dou` / `indiehackers` в `app/api/analytics/visit/route.ts`.
+  3. **Автоматизована відео-студія (`video-studio/`):** 10 готових вертикальних сценаріїв (`5 UK + 5 EN`), генератор кадрів `1080×1920` (Astryx Dark + безпечні зони TikTok/Shorts/Reels), автоматична озвучка (`edge-tts` + `gTTS` fallback + Windows SAPI fallback), плавний рух камери через `ffmpeg` та готовий `caption.txt` із заголовком, хештегами, закріпленим коментарем і UTM-посиланнями (`npm run video:uk / video:en / video:all`). Перевірено живим рендером `uk_01_offline_proof.mp4` (`27.4s`, H.264 + AAC) та `en_01_offline_proof.mp4` (`31.5s`, H.264 + AAC).
+  4. **14-денний покроковий план росту (`docs/VIDEO_AND_GROWTH_PLAN.md`)** + OSINT-посилення `robots.ts` (прибрано підказку `/security`).
+- **Поточний статус:** ✅ Verified (`npx tsc --noEmit` PASS, `npm run build` PASS)

@@ -37,6 +37,11 @@ function inferSourceFromHost(host: string): string {
   if (h.includes('ycombinator.com')) return 'hackernews';
   if (h.includes('producthunt.com')) return 'producthunt';
   if (h.includes('alternativeto.net')) return 'alternativeto';
+  if (h.includes('tiktok.com')) return 'tiktok';
+  if (h.includes('youtube.com') || h.includes('youtu.be')) return 'youtube';
+  if (h.includes('instagram.com')) return 'instagram';
+  if (h.includes('dou.ua')) return 'dou';
+  if (h.includes('indiehackers.com')) return 'indiehackers';
   return h.slice(0, 40);
 }
 
