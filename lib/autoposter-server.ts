@@ -230,6 +230,7 @@ function createSeedPosts(siteUrl: string): AutopostItem[] {
   const now = new Date().toISOString();
   const base: Array<{
     id: string;
+    path?: string;
     title: string;
     text: string;
     titleUk: string;
@@ -431,20 +432,95 @@ function createSeedPosts(siteUrl: string): AutopostItem[] {
     {
       id: 'post_seed_try',
       title: 'Send a secret that leaves zero trace',
-      text: 'Client-side AES-256-GCM encryption, Bot Shield against accidental link-preview burns, 50MB encrypted file transfers, and QR sharing—all free to try with no account needed.',
+      text: 'Client-side AES-256-GCM encryption, Bot Shield against accidental link-preview burns, encrypted file transfers up to 250 MB, and QR sharing—all free to try with no account needed.',
       titleUk: 'Надсилай секрети, які не залишають жодного сліду',
-      textUk: 'Клієнтське шифрування AES-256-GCM, захист від ботів прев’ю, передача файлів до 50 МБ і QR-коди — спробуй BurnNote прямо зараз без реєстрації.',
+      textUk: 'Клієнтське шифрування AES-256-GCM, захист від ботів прев’ю, передача зашифрованих файлів до 250 МБ і QR-коди — спробуй BurnNote прямо зараз без реєстрації.',
       tags: ['privacy', 'encryption', 'burnnote'],
+    },
+    {
+      id: 'post_seed_offline_sandbox',
+      path: '/trust#sandbox',
+      title: "Don't trust 'Zero-Knowledge' claims — turn off Wi-Fi and verify it yourself",
+      text: 'Any app can claim "military-grade encryption". On BurnNote /trust you can disconnect your Wi-Fi (or toggle Offline in DevTools), type a test secret, and watch real v4 AES-256-GCM + AAD encryption run 100% locally with 0 bytes sent.',
+      titleUk: 'Не вір словам про Zero-Knowledge — вимкни Wi-Fi і перевір сам',
+      textUk: 'Будь-який сайт може написати «надійне шифрування». На сторінці BurnNote /trust вимкни інтернет (або Offline у DevTools) і введи тестовий текст — шифрування v4 AES-256-GCM продовжить працювати локально (0 байт на сервер).',
+      tags: ['infosec', 'webcrypto', 'privacy', 'devtools'],
+    },
+    {
+      id: 'post_seed_vanilla_webcrypto',
+      path: '/trust#sandbox',
+      title: '12 lines of vanilla WebCrypto (zero BurnNote code) to verify our encryption',
+      text: 'Skeptical of web encryption? Copy our 12-line standard browser crypto.subtle.decrypt snippet from /trust, paste it into DevTools Console, and independently decrypt our live v4 ciphertext without a single line of our code.',
+      titleUk: '12 рядків чистого WebCrypto — розшифруй наш шифротекст без коду BurnNote',
+      textUk: 'Сумніваєшся у веб-шифруванні? Скопіюй на /trust 12 рядків стандартного браузерного crypto.subtle.decrypt, встав у DevTools Console і незалежно розшифруй живий v4-пакет без жодного нашого скрипта.',
+      tags: ['webcrypto', 'cryptography', 'javascript', 'infosec'],
+    },
+    {
+      id: 'post_seed_compare_privnote',
+      path: '/compare',
+      title: 'BurnNote vs Privnote vs OneTimeSecret: technical security breakdown',
+      text: 'Compared BurnNote against Privnote and OneTimeSecret: true client-side AES-256-GCM v4 + AAD, length-hiding CSPRNG padding, Split-Key 2FA, Shield Gate bot defense, and binary encrypted files up to 250 MB.',
+      titleUk: 'BurnNote vs Privnote vs OneTimeSecret: чесне технічне порівняння',
+      textUk: 'Порівняли BurnNote з Privnote та OneTimeSecret: клієнтський AES-256-GCM v4 + AAD, приховування довжини пароля, Split-Key 2FA, захист від ботів прев’ю та зашифровані файли до 250 МБ.',
+      tags: ['privnote', 'privacy', 'infosec', 'devops'],
+    },
+    {
+      id: 'post_seed_length_padding',
+      path: '/trust#sandbox',
+      title: 'Why a 4-digit PIN and a 24-word seed phrase look identical in our database',
+      text: 'Standard AES-GCM still leaks plaintext length. BurnNote v4 packs every note into CSPRNG length-hiding buckets (512B+), so network sniffers and DB observers cannot tell if you sent a 4-digit PIN or a 24-word recovery phrase.',
+      titleUk: 'Чому 4-значний PIN і 24-слівна seed-фраза виглядають однаково в нашій БД',
+      textUk: 'Звичайний AES-GCM видає довжину повідомлення. У BurnNote v4 кожна нотатка вирівнюється CSPRNG-бакетами (512B+), тож ані трафік, ані база даних не видають навіть довжину твого секрету.',
+      tags: ['cryptography', 'infosec', 'opsec', 'privacy'],
+    },
+    {
+      id: 'post_seed_split_key_guide',
+      path: '/guides#split-key',
+      title: 'Even if Slack or Telegram gets hacked, Split-Key 2FA keeps your secret safe',
+      text: 'With Two-Channel Split-Key 2FA, send the keyless BurnNote URL over Email/Slack and the separate 256-bit key over Signal/SMS. Compromising a single chat gives an attacker 0% of the decryption key.',
+      titleUk: 'Навіть якщо Telegram чи Slack зламають — Split-Key 2FA не дасть відкрити секрет',
+      textUk: 'У двоканальному режимі Split-Key 2FA ти шлеш посилання без ключа в один месенджер, а 256-бітний ключ — іншим каналом. Злом одного чату дає зловмиснику рівно 0% доступу.',
+      tags: ['opsec', 'cybersecurity', 'privacy', 'devops'],
+    },
+    {
+      id: 'post_seed_env_guide',
+      path: '/guides#env-files',
+      title: 'Stop pasting .env files and DB passwords into Slack or Gmail',
+      text: 'Credentials pasted in chat stay indexed forever in backups and search. Here is our 15-second playbook for sharing .env variables and API tokens via one-time encrypted links that self-destruct after 1 read.',
+      titleUk: 'Годі кидати .env файли й паролі від БД у Slack чи пошту',
+      textUk: 'Ключі в месенджерах роками лежать у хмарних бекапах. Короткий гайд на 15 секунд: як передавати .env, токени й доступи через одноразові зашифровані лінки, що зникають після 1 читання.',
+      tags: ['devops', 'webdev', 'infosec', 'programming'],
+    },
+    {
+      id: 'post_seed_live_header_audit',
+      path: '/trust#audit',
+      title: 'Audit our live CSP, HSTS, COOP & WebCrypto integrity right in your browser',
+      text: 'Zero marketing badges: open BurnNote /trust#audit to run a real-time WebCrypto anti-tamper self-test, verify 0 tracking cookies in document.cookie, and inspect live HTTP security headers straight from our server.',
+      titleUk: 'Перевір живі HTTP-заголовки CSP, HSTS і WebCrypto прямо у своєму браузері',
+      textUk: 'Жодних фейкових значків безпеки: відкрий /trust#audit, щоб у реальному часі перевірити нативний WebCrypto, переконатися у 0 трекінгових cookies і побачити живі заголовки безпеки сервера.',
+      tags: ['appsec', 'cybersecurity', 'webdev', 'privacy'],
+    },
+    {
+      id: 'post_seed_cookie_inventory',
+      path: '/privacy',
+      title: 'Zero ad pixels: every single cookie & localStorage key BurnNote uses, listed openly',
+      text: 'We published a complete, plain-language inventory of every cookie and browser storage key BurnNote touches—zero ad networks, zero session replay, zero plaintext logs, and atomic SQL DELETE after read.',
+      titleUk: 'Нуль рекламних пікселів: відкритий список кожного cookie і ключа браузера в BurnNote',
+      textUk: 'Ми опублікували повний чесний реєстр кожного cookie та ключа localStorage у BurnNote: нуль рекламних трекерів, нуль логів вмісту нотаток і миттєвий SQL DELETE після читання.',
+      tags: ['privacy', 'gdpr', 'infosec', 'webdev'],
     },
   ];
 
-  return base.map((item) => ({
-    ...item,
-    url: siteUrl,
-    usedCount: 0,
-    lastUsedAt: null,
-    createdAt: now,
-  }));
+  return base.map((item) => {
+    const { path: customPath, ...rest } = item as typeof item & { path?: string };
+    return {
+      ...rest,
+      url: customPath ? `${siteUrl}${customPath}` : siteUrl,
+      usedCount: 0,
+      lastUsedAt: null,
+      createdAt: now,
+    };
+  });
 }
 
 function buildConfiguredChannels(cfg: CloudConfig): ChannelState[] {
