@@ -264,7 +264,7 @@ export default function Navbar() {
           ) : (
             <button
               onClick={() => openAuthModal('login')}
-              className="astryx-btn-primary h-8 px-3.5 text-xs"
+              className="astryx-btn-secondary h-8 px-3.5 text-xs"
             >
               <span>{t.nav.signIn}</span>
             </button>

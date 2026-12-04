@@ -24,7 +24,7 @@ export default function PrivacyPolicyClient() {
       title: 'Приватність, підтверджена архітектурою, а не дрібним шрифтом',
       subtitle:
         'Коротко, простою мовою й без юридичного туману: які саме технічні дані існують у BurnNote, скільки секунд вони живуть і чому ми фізично не можемо продати чи передати ваші секрети.',
-      updated: 'Останнє оновлення: листопад 2026',
+      updated: 'Останнє оновлення: грудень 2026',
       s1Title: '01 / Нотатки та файли: нульове знання (Zero-Knowledge)',
       s1Points: [
         'Текст нотаток, паролі, .env-змінні та файли шифруються у вашому браузері за стандартом AES-256-GCM (v4 + AAD + приховування довжини) ще до відправки в мережу.',
@@ -34,13 +34,13 @@ export default function PrivacyPolicyClient() {
       ],
       s2Title: '02 / Мінімальні технічні дані (анти-спам та безпека)',
       s2Points: [
-        'Для захисту від DDoS, спаму та підбору паролів IP-адреса перетворюється на короткоживучий солений SHA-256 хеш у пам’яті Redis на кілька хвилин і ніколи не зберігається поруч із текстом нотатки.',
-        'Ми не використовуємо сторонні рекламні мережі, ретаргетинг-пікселі (Meta Pixel, Google Ads), записи сесій екрана (Hotjar/FullStory) або крос-сайтове стеження.',
-        'При використанні акаунта (опційно — потрібен лише для Pro/Enterprise) зберігається ваша електронна пошта в Supabase Auth та активний статус підписки. При оплаті криптовалютою через NOWPayments ми не отримуємо й не зберігаємо номери банківських карток чи домашні адреси.',
+        'Для захисту від DDoS, спаму та підбору паролів використовуються короткоживучі лічильники запитів (Redis / PostgreSQL / пам’ять сервера на кілька хвилин), а журнали інцидентів безпеки фіксують IP лише при виявленні атак або авто-банів. Для звичайного створення чи спалення нотаток зберігається лише денний ротований солений хеш (anon:<hash>), без сирого IP чи вмісту нотатки.',
+        'Ми використовуємо власний безкуковий лічильник переглядів сторінок (POST /api/analytics/visit) із денним ротованим соленим хешем — без запису ID нотаток, URL-#фрагментів чи сирих IP. Жодних сторонніх рекламних мереж, пікселів (Meta Pixel, Google Ads), Vercel Analytics чи записів екрана (Hotjar/FullStory).',
+        'При використанні акаунта (опційно — потрібен лише для Pro/Enterprise понад безкоштовні 5 МБ / 10 000 символів) зберігається ваша електронна пошта в Supabase Auth та активний статус підписки. При оплаті криптовалютою через NOWPayments ми не отримуємо й не зберігаємо номери банківських карток чи домашні адреси.',
       ],
       s3Title: '03 / Повний перелік cookies та локального сховища браузера',
       s3Desc:
-        'Жодного прихованого трекера. Нижче — буквально кожен ключ, який BurnNote використовує у вашому браузері:',
+        'Жодного стороннього трекера. Нижче — буквально кожен ключ, який BurnNote використовує у вашому браузері:',
       colKey: 'Назва ключа / cookie',
       colPlace: 'Де зберігається',
       colPurpose: 'Навіщо потрібен',
@@ -48,7 +48,7 @@ export default function PrivacyPolicyClient() {
         {
           key: 'burnnote_terms_accepted',
           place: 'HttpOnly Cookie (1 рік)',
-          purpose: 'Підписане підтвердження умов використання для серверного захисту від ботів.',
+          purpose: 'Підписане підтвердження умов використання, що автоматично виставляється при створенні нотатки.',
         },
         {
           key: 'burnnote_astryx_theme',
@@ -57,13 +57,18 @@ export default function PrivacyPolicyClient() {
         },
         {
           key: 'burnnote_lang',
-          place: 'localStorage',
+          place: 'localStorage + Cookie',
           purpose: 'Зберігає обрану мову інтерфейсу (UK / EN / PL / DE).',
         },
         {
           key: 'burnnote_terms_accepted_v1',
           place: 'localStorage',
-          purpose: 'Локальний прапорець, щоб не показувати вікно умов повторно.',
+          purpose: 'Локальний прапорець прийняття умов.',
+        },
+        {
+          key: 'bn_v_*',
+          place: 'sessionStorage (тимчасово)',
+          purpose: 'Дедуплікує власний безкуковий лічильник переглядів у межах вкладки; ніколи не зберігає ID нотаток.',
         },
         {
           key: 'burnnote_created_payload / burnnote_key_*',
@@ -72,7 +77,7 @@ export default function PrivacyPolicyClient() {
         },
         {
           key: 'sb-*-auth-token (лише якщо ви увійшли)',
-          place: 'HttpOnly / Auth Cookie',
+          place: 'Auth Cookie (Supabase SSR)',
           purpose: 'Стандартна сесія входу Supabase Auth для акаунтів Pro / Enterprise. Гостям не встановлюється.',
         },
       ],
@@ -87,7 +92,7 @@ export default function PrivacyPolicyClient() {
       title: 'Privacy enforced by architecture, not legal fine print',
       subtitle:
         'Plain, transparent, and verifiable: exactly what minimal technical data exists in BurnNote, how long it lives, and why we are technically incapable of reading, leaking, or selling your secrets.',
-      updated: 'Last updated: November 2026',
+      updated: 'Last updated: December 2026',
       s1Title: '01 / Notes & Files: Strict Zero-Knowledge',
       s1Points: [
         'Note contents, passwords, .env variables, and attached files are encrypted locally inside your browser using AES-256-GCM (v4 + AAD + length-hiding padding) before crossing the network.',
@@ -97,13 +102,13 @@ export default function PrivacyPolicyClient() {
       ],
       s2Title: '02 / Minimal Technical Data (Anti-Abuse & Optional Billing)',
       s2Points: [
-        'To stop DDoS, spam, and password brute-force attacks, visitor IPs are hashed with a short-lived salted SHA-256 key in Redis memory (expiring in minutes) and are never linked to note plaintext.',
-        'We run zero ad networks, zero retargeting pixels (Meta Pixel, Google Ads), zero session replay recorders, and zero cross-site tracking cookies.',
-        'Accounts are 100% optional (only needed for Pro/Enterprise limits). If you register, Supabase Auth stores your email and subscription status. Crypto payments via NOWPayments mean we never collect or store bank cards or billing addresses.',
+        'To stop DDoS, spam, and brute-force attacks, BurnNote maintains short-lived rate-limit counters (Redis / PostgreSQL / server memory, expiring in minutes) and security logs with client IPs only for detected attacks or bans. Routine note creation and burn events store only a daily rotating salted hash (anon:<hash>), never plaintext or raw IPs.',
+        'We run a first-party, zero-cookie page-view counter (POST /api/analytics/visit) using a daily rotating salted hash — never logging note IDs, URL #fragments, or raw IPs. Zero third-party ad networks, retargeting pixels, session replay recorders, or third-party analytics scripts.',
+        'Accounts are 100% optional (only needed beyond Free 5 MB / 10,000 char limits). If you register, Supabase Auth stores your email and subscription status. Crypto payments via NOWPayments mean we never collect or store bank cards or billing addresses.',
       ],
       s3Title: '03 / Complete Cookie & Browser Storage Inventory',
       s3Desc:
-        'Zero hidden trackers. Below is every single key BurnNote stores in your browser:',
+        'Zero third-party trackers. Below is every single key BurnNote stores in your browser:',
       colKey: 'Cookie / Storage Key',
       colPlace: 'Location',
       colPurpose: 'Purpose',
@@ -111,7 +116,7 @@ export default function PrivacyPolicyClient() {
         {
           key: 'burnnote_terms_accepted',
           place: 'HttpOnly Cookie (1 year)',
-          purpose: 'HMAC-signed terms confirmation used by the server-side anti-bot Terms Gate.',
+          purpose: 'HMAC-signed terms confirmation issued automatically on note submission.',
         },
         {
           key: 'burnnote_astryx_theme',
@@ -120,13 +125,18 @@ export default function PrivacyPolicyClient() {
         },
         {
           key: 'burnnote_lang',
-          place: 'localStorage',
+          place: 'localStorage + Cookie',
           purpose: 'Remembers your selected interface language (EN / UK / PL / DE).',
         },
         {
           key: 'burnnote_terms_accepted_v1',
           place: 'localStorage',
-          purpose: 'Client flag so the first-time Terms dialog is not shown repeatedly.',
+          purpose: 'Client flag recording implicit terms acceptance.',
+        },
+        {
+          key: 'bn_v_*',
+          place: 'sessionStorage (ephemeral)',
+          purpose: 'Deduplicates our first-party zero-cookie page-view counter per tab; never stores note IDs.',
         },
         {
           key: 'burnnote_created_payload / burnnote_key_*',
@@ -135,7 +145,7 @@ export default function PrivacyPolicyClient() {
         },
         {
           key: 'sb-*-auth-token (signed-in users only)',
-          place: 'HttpOnly / Auth Cookie',
+          place: 'Auth Cookie (Supabase SSR)',
           purpose: 'Standard Supabase Auth session cookie for optional Pro / Enterprise accounts. Never set for guests.',
         },
       ],
@@ -150,7 +160,7 @@ export default function PrivacyPolicyClient() {
       title: 'Prywatność gwarantowana architekturą, nie drobnym drukiem',
       subtitle:
         'Prosto i przejrzyście: jakie minimalne dane techniczne istnieją w BurnNote, jak krótko żyją i dlaczego technicznie nie możemy przeczytać ani sprzedać Twoich sekretów.',
-      updated: 'Ostatnia aktualizacja: listopad 2026',
+      updated: 'Ostatnia aktualizacja: grudzień 2026',
       s1Title: '01 / Notatki i pliki: pełne Zero-Knowledge',
       s1Points: [
         'Treść notatek, hasła, zmienne .env oraz pliki są szyfrowane lokalnie w przeglądarce (AES-256-GCM v4 + AAD + padding długości) przed wysłaniem.',
@@ -160,9 +170,9 @@ export default function PrivacyPolicyClient() {
       ],
       s2Title: '02 / Minimalne dane techniczne (ochrona przed nadużyciami)',
       s2Points: [
-        'Adres IP jest wyłącznie tymczasowo hashowany (SHA-256 w Redis na kilka minut) na potrzeby ochrony przed DDoS i brute-force — nigdy nie jest łączony z treścią notatek.',
-        'Zero sieci reklamowych, zero pikseli śledzących, zero nagrywania sesji użytkownika.',
-        'Konta są opcjonalne (tylko dla Pro/Enterprise). Płatności kryptowalutowe przez NOWPayments oznaczają brak kart płatniczych i adresów rozliczeniowych.',
+        'Aby chronić przed DDoS, spamem i brute-force, stosujemy krótkotrwałe liczniki limitów (Redis / PostgreSQL / pamięć serwera na kilka minut) oraz logi incydentów z IP wyłącznie dla wykrytych ataków lub blokad. Zwykłe utworzenie lub spalenie notatki zapisuje wyłącznie dzienny rotowany hash z solą (anon:<hash>), bez surowego IP.',
+        'Używamy własnego bezciasteczkowego licznika odsłon (POST /api/analytics/visit) z dziennym rotowanym hashem — bez zapisywania ID notatek, #fragmentów URL ani surowych IP. Zero sieci reklamowych, zero zewnętrznych skryptów analitycznych i zero nagrywania sesji.',
+        'Konta są opcjonalne (tylko ponad darmowe limity 5 MB / 10 000 znaków). Płatności kryptowalutowe przez NOWPayments oznaczają brak kart płatniczych i adresów rozliczeniowych.',
       ],
       s3Title: '03 / Pełna lista cookies i pamięci przeglądarki',
       s3Desc: 'Poniżej znajduje się każdy klucz używany przez BurnNote w Twojej przeglądarce:',
@@ -173,7 +183,7 @@ export default function PrivacyPolicyClient() {
         {
           key: 'burnnote_terms_accepted',
           place: 'HttpOnly Cookie (1 rok)',
-          purpose: 'Podpisane potwierdzenie regulaminu (ochrona przed botami).',
+          purpose: 'Podpisane potwierdzenie regulaminu wystawiane automatycznie przy tworzeniu notatki.',
         },
         {
           key: 'burnnote_astryx_theme',
@@ -182,7 +192,7 @@ export default function PrivacyPolicyClient() {
         },
         {
           key: 'burnnote_lang',
-          place: 'localStorage',
+          place: 'localStorage + Cookie',
           purpose: 'Zapamiętuje wybrany język interfejsu.',
         },
         {
@@ -191,13 +201,18 @@ export default function PrivacyPolicyClient() {
           purpose: 'Lokalna flaga akceptacji zasad.',
         },
         {
+          key: 'bn_v_*',
+          place: 'sessionStorage (tymczasowe)',
+          purpose: 'Deduplikuje własny bezciasteczkowy licznik odsłon w obrębie karty; nigdy nie zapisuje ID notatek.',
+        },
+        {
           key: 'burnnote_created_payload / burnnote_key_*',
           place: 'sessionStorage (tymczasowe)',
           purpose: 'Przekazuje klucz w obrębie jednej karty; czyszczone natychmiast po wyświetleniu lub zamknięciu karty.',
         },
         {
           key: 'sb-*-auth-token (tylko zalogowani)',
-          place: 'HttpOnly / Auth Cookie',
+          place: 'Auth Cookie (Supabase SSR)',
           purpose: 'Sesja logowania Supabase Auth dla opcjonalnych kont Pro/Enterprise.',
         },
       ],
@@ -212,7 +227,7 @@ export default function PrivacyPolicyClient() {
       title: 'Privatsphäre durch Architektur statt Kleingedrucktem',
       subtitle:
         'Klar und überprüfbar: welche minimalen technischen Daten in BurnNote existieren, wie kurz sie gespeichert werden und warum wir Ihre Geheimnisse technisch nicht lesen können.',
-      updated: 'Stand: November 2026',
+      updated: 'Stand: Dezember 2026',
       s1Title: '01 / Notizen & Dateien: Striktes Zero-Knowledge',
       s1Points: [
         'Notizinhalte, Passwörter, .env-Variablen und Dateien werden lokal im Browser per AES-256-GCM (v4 + AAD + Längen-Padding) verschlüsselt, bevor Daten übertragen werden.',
@@ -222,12 +237,12 @@ export default function PrivacyPolicyClient() {
       ],
       s2Title: '02 / Minimale technische Daten (Missbrauchsschutz & optionales Billing)',
       s2Points: [
-        'Zur Abwehr von DDoS und Brute-Force werden IP-Adressen nur kurzzeitig als gesalzener SHA-256-Hash in Redis gespeichert (TTL wenige Minuten) und nie mit Notizinhalten verknüpft.',
-        'Keine Werbenetzwerke, keine Tracking-Pixel, kein Session-Recording, kein Cross-Site-Tracking.',
-        'Konten sind optional (nur für Pro/Enterprise). Durch Krypto-Zahlungen über NOWPayments speichern wir weder Kreditkarten noch Rechnungsadressen.',
+        'Zur Abwehr von DDoS und Brute-Force nutzt BurnNote kurzlebige Rate-Limit-Zähler (Redis / PostgreSQL / Serverspeicher, wenige Minuten TTL) sowie Sicherheitslogs mit IP nur bei erkannten Angriffen oder Sperren. Normale Notiz-Erstellungen speichern nur einen täglich rotierenden gesalzenen Hash (anon:<hash>), niemals Klartext-IPs.',
+        'Wir nutzen einen eigenen Cookie-freien Seitenaufruf-Zähler (POST /api/analytics/visit) mit täglich rotierendem Hash — ohne Notiz-IDs, URL-#Fragmente oder Roh-IPs. Keine Werbenetzwerke, keine Tracking-Pixel, keine Drittanbieter-Analyse.',
+        'Konten sind optional (nur über die kostenlosen 5 MB / 10.000 Zeichen hinaus). Durch Krypto-Zahlungen über NOWPayments speichern wir weder Kreditkarten noch Rechnungsadressen.',
       ],
       s3Title: '03 / Vollständiges Cookie- & Browser-Storage-Verzeichnis',
-      s3Desc: 'Kein verstecktes Tracking. Hier ist jeder einzelne Schlüssel, den BurnNote verwendet:',
+      s3Desc: 'Kein verstecktes Drittanbieter-Tracking. Hier ist jeder einzelne Schlüssel, den BurnNote verwendet:',
       colKey: 'Schlüssel / Cookie',
       colPlace: 'Speicherort',
       colPurpose: 'Zweck',
@@ -235,7 +250,7 @@ export default function PrivacyPolicyClient() {
         {
           key: 'burnnote_terms_accepted',
           place: 'HttpOnly Cookie (1 Jahr)',
-          purpose: 'HMAC-signierte Bestätigung der Nutzungsbedingungen gegen Bots.',
+          purpose: 'HMAC-signierte Bestätigung der Nutzungsbedingungen, automatisch beim Erstellen gesetzt.',
         },
         {
           key: 'burnnote_astryx_theme',
@@ -244,13 +259,18 @@ export default function PrivacyPolicyClient() {
         },
         {
           key: 'burnnote_lang',
-          place: 'localStorage',
+          place: 'localStorage + Cookie',
           purpose: 'Speichert die gewählte Sprache.',
         },
         {
           key: 'burnnote_terms_accepted_v1',
           place: 'localStorage',
-          purpose: 'Lokaler Hinweis, um den Dialog nicht erneut anzuzeigen.',
+          purpose: 'Lokaler Hinweis zur Zustimmung.',
+        },
+        {
+          key: 'bn_v_*',
+          place: 'sessionStorage (temporär)',
+          purpose: 'Dedupliziert unseren Cookie-freien Seitenaufruf-Zähler pro Tab; speichert niemals Notiz-IDs.',
         },
         {
           key: 'burnnote_created_payload / burnnote_key_*',
@@ -259,7 +279,7 @@ export default function PrivacyPolicyClient() {
         },
         {
           key: 'sb-*-auth-token (nur angemeldet)',
-          place: 'HttpOnly / Auth Cookie',
+          place: 'Auth Cookie (Supabase SSR)',
           purpose: 'Standard-Supabase-Auth-Sitzung für optionale Pro-/Enterprise-Konten.',
         },
       ],

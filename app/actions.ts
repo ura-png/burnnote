@@ -162,6 +162,17 @@ function getClientIp(): string {
   }
 }
 
+function anonymizeIpForAudit(ip: string): string {
+  const dayBucket = new Date().toISOString().slice(0, 10);
+  const salt = (process.env.CRON_SECRET || process.env.ADMIN_SECRET_KEY || 'burnnote-audit-salt').trim();
+  const digest = crypto
+    .createHash('sha256')
+    .update(`${dayBucket}:${salt}:${ip}`)
+    .digest('hex')
+    .slice(0, 12);
+  return `anon:${digest}`;
+}
+
 function isNetworkOrDnsError(err: any): boolean {
   const str = String(err?.message || '') + ' ' + String(err?.details || '') + ' ' + String(err || '');
   return (
@@ -639,7 +650,7 @@ export async function createBurnNoteAction(data: {
         const burnToken = signNoteBurnToken(noteId, effectiveHours * 3600);
         const postCommitTasks: PromiseLike<unknown>[] = [
           supabaseAdmin.from('security_logs').insert({
-            ip_address: ip,
+            ip_address: anonymizeIpForAudit(ip),
             action: 'NOTE_CREATED',
             details: `Створено зашифровану нотатку [${activeTier} TIER]. Ліміт: ${effectiveViews} перегляд(ів), термін: ${effectiveHours} год.`,
           }),
@@ -688,7 +699,7 @@ export async function createBurnNoteAction(data: {
   });
 
   pushInMemoryLog({
-    ip_address: ip,
+    ip_address: anonymizeIpForAudit(ip),
     action: 'NOTE_CREATED',
     details: `Створено зашифровану нотатку [${isPro ? 'PRO TIER' : 'FREE TIER'}] (Локальний буфер). Ліміт: ${effectiveViews} перегляд(ів).`,
   });
@@ -1067,7 +1078,7 @@ export async function consumeNoteAction(
     await clearBruteforceLockDistributed(noteId, ip).catch(() => {});
 
     pushInMemoryLog({
-      ip_address: ip,
+      ip_address: anonymizeIpForAudit(ip),
       action: 'NOTE_CONSUMED',
       details: `Зашифрована нотатка успішно прочитана та безповоротно знищена з пам’яті.`,
     });
@@ -1282,7 +1293,7 @@ export async function consumeNoteAction(
       // Reliable audit log for Admin Dashboard `burnedNotes` telemetry (awaited so Vercel Serverless doesn't drop it)
       await Promise.allSettled([
         supabaseAdmin.from('security_logs').insert({
-          ip_address: ip,
+          ip_address: anonymizeIpForAudit(ip),
           action: 'NOTE_CONSUMED',
           details: isFinalView
             ? 'Зашифровану нотатку прочитано та остаточно знищено (BURNED).'

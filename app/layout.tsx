@@ -10,7 +10,6 @@ import { AuthProvider } from '@/context/AuthContext';
 import { ModalProvider } from '@/context/ModalContext';
 import GlobalModals from '@/components/GlobalModals';
 import VisitTracker from '@/components/VisitTracker';
-import { Analytics } from '@vercel/analytics/react';
 import { getConfiguredProductionOrigin } from '@/lib/app-url';
 
 const figtree = Figtree({
@@ -251,7 +250,6 @@ export default function RootLayout({
                 {/* Editorial Footer */}
                 <Footer />
                 <VisitTracker />
-                <Analytics />
               </ModalProvider>
             </AuthProvider>
           </LanguageProvider>

@@ -697,23 +697,13 @@ export default function ViewNotePage() {
     }
   };
 
-  // Keyboard shortcut listener: Ctrl+Enter to decrypt, Esc to burn, plus Anti-Screenshot / Window-Blur shield
+  // Keyboard shortcut listener: Ctrl+Enter to decrypt, plus optional Hold-to-Peek / Decoy / Print guard
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         if (stage === 'PREVIEW_PROTECTION') {
           e.preventDefault();
           handleDecryptAndRead();
-        }
-      }
-      if (e.key === 'Escape') {
-        if (stage === 'REVEALED') {
-          e.preventDefault();
-          if (e.shiftKey) {
-            triggerInstantPanicWipe();
-          } else {
-            triggerBurnSequence();
-          }
         }
       }
       if (stage === 'REVEALED') {
@@ -725,17 +715,8 @@ export default function ViewNotePage() {
           return;
         }
         // Intercept Print (Ctrl/Cmd+P) & Save Page (Ctrl/Cmd+S) so decrypted secrets are never dumped to PDF/HTML
-        if ((e.ctrlKey || e.metaKey) && (lowerKey === 'p' || lowerKey === 's' || lowerKey === 'u')) {
-          e.preventDefault();
-          setIsScreenBlurred(true);
-          setIsPeeking(false);
-          return;
-        }
-        // Intercept DevTools hotkeys (F12, Ctrl/Cmd+Shift+I/J/C, Cmd+Opt+I/J/C) -> auto-unmount DOM secret
-        if (
-          e.key === 'F12' ||
-          ((e.ctrlKey || e.metaKey) && (e.shiftKey || e.altKey) && ['i', 'j', 'c'].includes(lowerKey))
-        ) {
+        // Never intercept F12, Ctrl+Shift+I/J/C, or Ctrl+U so anyone can audit Zero-Knowledge in DevTools.
+        if ((e.ctrlKey || e.metaKey) && (lowerKey === 'p' || lowerKey === 's')) {
           e.preventDefault();
           setIsScreenBlurred(true);
           setIsPeeking(false);
@@ -754,11 +735,6 @@ export default function ViewNotePage() {
             setIsPeeking(true);
           }
         }
-        // Anti-Screenshot: PrintScreen or macOS Cmd+Shift+3/4/5
-        if (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey)) {
-          setIsScreenBlurred(true);
-          setIsPeeking(false);
-        }
       }
     };
 
@@ -768,35 +744,11 @@ export default function ViewNotePage() {
       }
     };
 
-    const handleWindowBlur = () => {
-      if (stage === 'REVEALED') {
-        setIsScreenBlurred(true);
-        setIsPeeking(false);
-        try {
-          window.getSelection()?.removeAllRanges();
-        } catch {}
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (stage === 'REVEALED' && document.hidden) {
-        setIsScreenBlurred(true);
-        setIsPeeking(false);
-        try {
-          window.getSelection()?.removeAllRanges();
-        } catch {}
-      }
-    };
-
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleWindowBlur);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleWindowBlur);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [
     stage,
@@ -805,8 +757,6 @@ export default function ViewNotePage() {
     metadata,
     noCopyEnforced,
     holdToPeekMode,
-    triggerBurnSequence,
-    triggerInstantPanicWipe,
     triggerDecoySwap,
   ]);
 
@@ -902,20 +852,6 @@ export default function ViewNotePage() {
       hasCopiedSecretRef.current = true;
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-
-      if (clipboardWipeTimerRef.current) {
-        clearInterval(clipboardWipeTimerRef.current);
-      }
-      setClipboardWipeSeconds(30);
-      clipboardWipeTimerRef.current = setInterval(() => {
-        setClipboardWipeSeconds((prev) => {
-          if (prev === null || prev <= 1) {
-            clearClipboardNow();
-            return null;
-          }
-          return prev - 1;
-        });
-      }, 1000);
     } catch {}
   };
 
@@ -930,11 +866,19 @@ export default function ViewNotePage() {
     if (attachedFile.storage === 'supabase') {
       const access = fileAccessRef.current;
       if (!access || access.burned) {
-        alert('Зашифрований файл уже знищено зі сховища.');
+        setPreviewWarning(
+          lang === 'uk'
+            ? 'Зашифрований файл уже знищено зі сховища.'
+            : lang === 'pl'
+            ? 'Zaszyfrowany plik został już usunięty z magazynu.'
+            : lang === 'de'
+            ? 'Die verschlüsselte Datei wurde bereits aus dem Speicher gelöscht.'
+            : 'The encrypted file has already been purged from storage.'
+        );
         return null;
       }
       if (!activeKey) {
-        alert(t.view.keyMissingTitle);
+        setPreviewWarning(t.view.keyMissingTitle);
         return null;
       }
 
@@ -1015,7 +959,7 @@ export default function ViewNotePage() {
         );
       }
     } catch {
-      alert(t.view.fileDownloadError);
+      setPreviewWarning(t.view.fileDownloadError);
     } finally {
       setIsDownloadingFile(false);
     }
@@ -1024,6 +968,7 @@ export default function ViewNotePage() {
   const handleDownloadFile = async () => {
     if (!attachedFile || isDownloadingFile) return;
 
+    setPreviewWarning(null);
     setIsDownloadingFile(true);
     try {
       const blob = await fetchAndDecryptAttachmentBlob();
@@ -1060,7 +1005,7 @@ export default function ViewNotePage() {
         } catch {}
       }, 10_000);
     } catch {
-      alert(t.view.fileDownloadError);
+      setPreviewWarning(t.view.fileDownloadError);
     } finally {
       setIsDownloadingFile(false);
     }

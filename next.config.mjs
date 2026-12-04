@@ -37,6 +37,11 @@ const nextConfig = {
       destination: "/auth/register",
       permanent: false,
     },
+    {
+      source: "/contact",
+      destination: "/about#contact",
+      permanent: false,
+    },
   ],
   webpack: (config, { dev }) => {
     if (dev) {

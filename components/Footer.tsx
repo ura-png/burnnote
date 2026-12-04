@@ -133,6 +133,18 @@ export default function Footer() {
                 ? 'Geheimnis anfragen'
                 : 'Request Secret'}
             </Link>
+            <Link
+              href="/about"
+              className="hover:text-[var(--color-text-primary)] transition-colors"
+            >
+              {lang === 'uk'
+                ? 'Про проєкт'
+                : lang === 'pl'
+                ? 'O projekcie'
+                : lang === 'de'
+                ? 'Über uns'
+                : 'About'}
+            </Link>
           </div>
         </div>
 
