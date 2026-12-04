@@ -233,9 +233,50 @@ const nextConfig = {
           key: "Pragma",
           value: "no-cache",
         },
+      ],
+    },
+    {
+      source: "/opengraph-image",
+      headers: [
         {
-          key: "X-Robots-Tag",
-          value: "noindex, nofollow, noarchive",
+          key: "Cross-Origin-Resource-Policy",
+          value: "cross-origin",
+        },
+      ],
+    },
+    {
+      source: "/twitter-image",
+      headers: [
+        {
+          key: "Cross-Origin-Resource-Policy",
+          value: "cross-origin",
+        },
+      ],
+    },
+    {
+      source: "/icon.svg",
+      headers: [
+        {
+          key: "Cross-Origin-Resource-Policy",
+          value: "cross-origin",
+        },
+      ],
+    },
+    {
+      source: "/favicon.ico",
+      headers: [
+        {
+          key: "Cross-Origin-Resource-Policy",
+          value: "cross-origin",
+        },
+      ],
+    },
+    {
+      source: "/manifest.webmanifest",
+      headers: [
+        {
+          key: "Cross-Origin-Resource-Policy",
+          value: "cross-origin",
         },
       ],
     },

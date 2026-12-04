@@ -4,10 +4,14 @@ export const metadata: Metadata = {
   title: 'Request a Secret Securely',
   description:
     'Generate a zero-knowledge secret request link so a client or teammate can send you a password or API key encrypted in their browser.',
-  robots: {
-    index: false,
-    follow: false,
-    nocache: true,
+  alternates: {
+    canonical: '/request',
+  },
+  openGraph: {
+    title: 'Request a Secret Securely | BurnNote',
+    description:
+      'Generate a zero-knowledge secret request link so a client or teammate can send you a password or API key encrypted in their browser.',
+    url: '/request',
   },
 };
 

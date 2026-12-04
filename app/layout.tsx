@@ -141,6 +141,7 @@ const SITE_JSON_LD = {
       name: 'BurnNote',
       url: SITE_ORIGIN,
       logo: `${SITE_ORIGIN}/icon.svg`,
+      sameAs: ['https://github.com/ura-png/burnnote'],
       email: 'burnnote.support@proton.me',
       contactPoint: {
         '@type': 'ContactPoint',
@@ -165,6 +166,7 @@ const SITE_JSON_LD = {
       '@id': `${SITE_ORIGIN}/#app`,
       name: 'BurnNote',
       url: SITE_ORIGIN,
+      isAccessibleForFree: true,
       applicationCategory: 'SecurityApplication',
       operatingSystem: 'Web, Windows, macOS, Linux, iOS, Android',
       browserRequirements: 'Requires Web Crypto API (HTTPS)',

@@ -255,10 +255,10 @@ function createSeedPosts(siteUrl: string): AutopostItem[] {
     },
     {
       id: 'post_seed_files',
-      title: 'Share encrypted files up to 50MB that self-destruct',
-      text: 'Need to send a confidential PDF, SSH key, or backup archive without leaving copies on cloud drives? BurnNote encrypts files up to 50MB directly in your browser before upload and wipes them permanently after download.',
-      titleUk: 'Передавай зашифровані файли до 50 МБ із самознищенням',
-      textUk: 'Потрібно скинути конфіденційний PDF, SSH-ключ чи архів без копій на Google Drive? BurnNote шифрує файл до 50 МБ ще до завантаження на сервер і назавжди знищує його після завантаження отримувачем.',
+      title: 'Share encrypted files up to 5 MB free (250 MB Pro/Enterprise) that self-destruct',
+      text: 'Need to send a confidential PDF, .env, SSH key, or archive without leaving copies on cloud drives? BurnNote encrypts files up to 5 MB for free (no signup) and up to 250 MB on paid plans directly in your browser before upload, wiping them permanently after download.',
+      titleUk: 'Передавай зашифровані файли до 5 МБ безкоштовно (до 250 МБ у тарифах) із самознищенням',
+      textUk: 'Потрібно скинути конфіденційний PDF, .env, SSH-ключ чи архів без копій на Google Drive? BurnNote шифрує файли до 5 МБ безкоштовно (без реєстрації) прямо у браузері та назавжди знищує їх після завантаження.',
       tags: ['privacy', 'encryption', 'security'],
     },
     {
@@ -303,10 +303,10 @@ function createSeedPosts(siteUrl: string): AutopostItem[] {
     },
     {
       id: 'post_seed_noaccount',
-      title: 'No signup required for one-time encrypted sharing',
-      text: 'Good privacy tools should not demand an account just to send a secret. Open BurnNote, paste your note or drop a file, encrypt client-side with AES-256-GCM, and share a single-use link in seconds.',
-      titleUk: 'Зашифрована передача секретів без реєстрації',
-      textUk: 'Щоб безпечно передати пароль чи файл, не треба створювати черговий акаунт. Відкрив BurnNote, вставив текст або файл, отримав одноразовий зашифрований лінк — готово за 5 секунд.',
+      title: 'No signup required: 10k chars, 5 MB files & password lock free',
+      text: 'Good privacy tools should not demand an account just to send a secret. Open BurnNote without registering: send up to 10,000 chars, attach encrypted files up to 5 MB, add a PBKDF2-600k password lock, and pick timers from 5m to 24h—zero ad trackers.',
+      titleUk: 'Без реєстрації: 10 000 символів, файли до 5 МБ і пароль-замок безкоштовно',
+      textUk: 'Щоб безпечно передати пароль чи файл, не треба створювати акаунт. Відкрий BurnNote без реєстрації: до 10 000 символів, зашифровані файли до 5 МБ, пароль PBKDF2-600k і таймери від 5 хв до 24 год — з нулем рекламних трекерів.',
       tags: ['privacy', 'minimalism', 'security'],
     },
     {
@@ -458,10 +458,10 @@ function createSeedPosts(siteUrl: string): AutopostItem[] {
     {
       id: 'post_seed_compare_privnote',
       path: '/compare',
-      title: 'BurnNote vs Privnote vs OneTimeSecret: technical security breakdown',
-      text: 'Compared BurnNote against Privnote and OneTimeSecret: true client-side AES-256-GCM v4 + AAD, length-hiding CSPRNG padding, Split-Key 2FA, Shield Gate bot defense, and binary encrypted files up to 250 MB.',
-      titleUk: 'BurnNote vs Privnote vs OneTimeSecret: чесне технічне порівняння',
-      textUk: 'Порівняли BurnNote з Privnote та OneTimeSecret: клієнтський AES-256-GCM v4 + AAD, приховування довжини пароля, Split-Key 2FA, захист від ботів прев’ю та зашифровані файли до 250 МБ.',
+      title: 'BurnNote vs Privnote vs OneTimeSecret: open-source security breakdown',
+      text: 'Compared BurnNote against Privnote and OneTimeSecret: open-source MIT codebase, client-side AES-256-GCM v4 + AAD, CSPRNG length padding, Split-Key 2FA, Shield Gate bot defense, and free 5 MB (up to 250 MB) encrypted files.',
+      titleUk: 'BurnNote vs Privnote vs OneTimeSecret: відкритий код і технічне порівняння',
+      textUk: 'Порівняли BurnNote з Privnote та OneTimeSecret: відкритий код (MIT), клієнтський AES-256-GCM v4 + AAD, приховування довжини секрету, Split-Key 2FA, захист від ботів прев’ю та безкоштовні файли до 5 МБ (до 250 МБ).',
       tags: ['privnote', 'privacy', 'infosec', 'devops'],
     },
     {
@@ -517,6 +517,24 @@ function createSeedPosts(siteUrl: string): AutopostItem[] {
       titleUk: 'Локальний WebCrypto-генератор паролів із відправкою в 1 клік через BurnNote',
       textUk: 'Генеруй криптостійкі паролі до 64 символів локально в браузері (0 байт на сервер) і за 1 клік перетворюй на одноразову нотатку BurnNote, що згорає після прочитання.',
       tags: ['security', 'passwords', 'webcrypto', 'devtools'],
+    },
+    {
+      id: 'post_seed_open_source_github',
+      path: '/trust',
+      title: 'BurnNote is now 100% open-source (MIT) — inspect every line of crypto yourself',
+      text: 'Never trust closed-source secret tools blindly. BurnNote is MIT-licensed on GitHub (github.com/ura-png/burnnote): verify our client-side AES-256-GCM v4 WebCrypto, atomic PostgreSQL deletion, and 0 ad trackers directly in source.',
+      titleUk: 'Код BurnNote тепер повністю відкритий (MIT) на GitHub — перевір шифрування сам',
+      textUk: 'Не вір закритим сервісам на слово. Репозиторій BurnNote відкритий під ліцензією MIT (github.com/ura-png/burnnote): перевір клієнтський AES-256-GCM v4, атомарне видалення в БД і 0 рекламних трекерів напряму в коді.',
+      tags: ['opensource', 'cryptography', 'privacy', 'infosec'],
+    },
+    {
+      id: 'post_seed_free_5mb_password',
+      path: '/',
+      title: 'Upgraded Free tier: 5 MB encrypted files, password lock & 10k chars without signup',
+      text: 'BurnNote Free now includes up to 10,000 chars, client-side encrypted files up to 5 MB, PBKDF2-600k password protection, and 5m–24h expiry timers—all with zero account required and zero ad pixels.',
+      titleUk: 'Оновлений Free-тариф: файли до 5 МБ, захист паролем і 10k символів без реєстрації',
+      textUk: 'У безкоштовному BurnNote без реєстрації тепер доступні: нотатки до 10 000 символів, шифровані файли до 5 МБ, додатковий пароль PBKDF2-600k та таймери від 5 хв до 24 год.',
+      tags: ['privacy', 'security', 'devtools', 'encryption'],
     },
   ];
 
@@ -760,13 +778,20 @@ async function loadState(cfg: CloudConfig): Promise<AutoposterState> {
     };
   }
 
-  // Auto-merge any newly added built-in seed posts (preserving custom user posts & usage stats)
+  // Auto-merge & sync built-in seed posts (preserving custom user posts & usage stats)
   const seedPosts = createSeedPosts(cfg.siteUrl);
   const existingById = new Map(state.posts.map((p) => [p.id, p]));
   for (const seed of seedPosts) {
     const prev = existingById.get(seed.id);
     if (!prev) {
       state.posts.push(seed);
+    } else if (seed.id.startsWith('post_seed_')) {
+      prev.title = seed.title;
+      prev.text = seed.text;
+      prev.titleUk = seed.titleUk;
+      prev.textUk = seed.textUk;
+      prev.tags = seed.tags;
+      prev.url = seed.url;
     } else {
       if (!prev.titleUk && seed.titleUk) prev.titleUk = seed.titleUk;
       if (!prev.textUk && seed.textUk) prev.textUk = seed.textUk;

@@ -79,11 +79,17 @@ export async function POST(req: NextRequest) {
     };
 
     const safePath = sanitizePath(body.path);
+    const currentHost = (req.headers.get('host') || '').split(':')[0].toLowerCase();
     let refHost = '';
     if (body.referrer) {
       try {
         const u = new URL(body.referrer);
-        if (u.host && !u.host.includes('burnnote-vault.vercel.app') && !u.host.includes('localhost')) {
+        const refHostname = u.hostname.toLowerCase();
+        const isSameSite =
+          (currentHost && (refHostname === currentHost || refHostname.endsWith(`.${currentHost}`))) ||
+          u.host.includes('burnnote-vault.vercel.app') ||
+          u.host.includes('localhost');
+        if (u.host && !isSameSite) {
           refHost = u.host.toLowerCase().slice(0, 80);
         }
       } catch {}
