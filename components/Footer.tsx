@@ -145,6 +145,14 @@ export default function Footer() {
                 ? 'Über uns'
                 : 'About'}
             </Link>
+            <a
+              href="https://github.com/ura-png/burnnote"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[var(--color-text-primary)] transition-colors font-medium text-[var(--color-text-primary)]"
+            >
+              GitHub
+            </a>
           </div>
         </div>
 

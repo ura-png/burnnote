@@ -16,6 +16,7 @@ import {
   Send,
   ShieldCheck,
   CreditCard,
+  Github,
 } from 'lucide-react';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLanguage } from '@/context/LanguageContext';
@@ -205,6 +206,18 @@ export default function Navbar() {
             </Link>
           )}
 
+          {/* Open-Source GitHub Link */}
+          <a
+            href="https://github.com/ura-png/burnnote"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="BurnNote on GitHub"
+            title="GitHub (Open Source)"
+            className="hidden sm:flex w-8 h-8 shrink-0 rounded-[var(--radius-element)] items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+          >
+            <Github className="w-4 h-4" />
+          </a>
+
           {/* Theme Toggle */}
           <button
             type="button"
@@ -388,6 +401,16 @@ export default function Navbar() {
               <ShieldCheck className="w-4 h-4 text-[var(--color-text-secondary)]" />
               <span>{t.nav.cipherBadge}</span>
             </Link>
+            <a
+              href="https://github.com/ura-png/burnnote"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+            >
+              <Github className="w-4 h-4 text-[var(--color-text-secondary)]" />
+              <span>GitHub (Open Source)</span>
+            </a>
             {isAdmin && (
               <Link
                 href="/security"

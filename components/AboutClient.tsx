@@ -10,6 +10,7 @@ import {
   Lock,
   Coins,
   Terminal,
+  Github,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { SUPPORT_EMAIL } from '@/components/Footer';
@@ -187,6 +188,15 @@ export default function AboutClient() {
           <Link href="/privacy" className="astryx-btn-secondary h-9 px-4 text-xs">
             <span>{a.ctaPrivacy}</span>
           </Link>
+          <a
+            href="https://github.com/ura-png/burnnote"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="astryx-btn-secondary h-9 px-4 text-xs"
+          >
+            <Github className="w-3.5 h-3.5" />
+            <span>GitHub</span>
+          </a>
           <Link href="/" className="astryx-btn-primary h-9 px-4 text-xs">
             <span>{a.ctaHome}</span>
             <ArrowRight className="w-3.5 h-3.5" />
