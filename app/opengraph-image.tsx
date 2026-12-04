@@ -119,7 +119,7 @@ export default function OpenGraphImage() {
             fontFamily: 'monospace',
           }}
         >
-          <span>#key= client-only · PBKDF2-600k · Atomic DELETE · 0 Trackers</span>
+          <span>#key= client-only · PBKDF2-600k · Atomic DELETE · 0 Ad Trackers</span>
           <span style={{ color: '#FFFFFF' }}>burnnote-vault.vercel.app</span>
         </div>
       </div>

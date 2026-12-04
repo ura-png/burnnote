@@ -123,7 +123,6 @@ export default function ViewNotePage() {
     return 'ZK0000';
   });
   const [revealUtcStamp, setRevealUtcStamp] = useState<string>('');
-  const lastActivityRef = useRef<number>(Date.now());
   const broadcastRef = useRef<BroadcastChannel | null>(null);
 
   const hasCheckedRef = useRef(false);
@@ -759,34 +758,6 @@ export default function ViewNotePage() {
     holdToPeekMode,
     triggerDecoySwap,
   ]);
-
-  // 30-Second Inactivity Dead-Man's Auto-Mask Timer (prevents shoulder-surfing if user walks away)
-  useEffect(() => {
-    if (stage !== 'REVEALED' || isScreenBlurred || isDecoyActive) return;
-    lastActivityRef.current = Date.now();
-    const markActive = () => {
-      lastActivityRef.current = Date.now();
-    };
-    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
-    for (const ev of events) {
-      window.addEventListener(ev, markActive, { passive: true });
-    }
-    const idleTimer = setInterval(() => {
-      if (Date.now() - lastActivityRef.current >= 30_000) {
-        setIsScreenBlurred(true);
-        setIsPeeking(false);
-        try {
-          window.getSelection()?.removeAllRanges();
-        } catch {}
-      }
-    }, 3000);
-    return () => {
-      clearInterval(idleTimer);
-      for (const ev of events) {
-        window.removeEventListener(ev, markActive);
-      }
-    };
-  }, [stage, isScreenBlurred, isDecoyActive]);
 
   // Real-Time DOM Injection / Malicious Extension Tamper Watcher while secret is visible
   useEffect(() => {
@@ -1582,10 +1553,7 @@ export default function ViewNotePage() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => {
-                        setIsScreenBlurred(false);
-                        lastActivityRef.current = Date.now();
-                      }}
+                      onClick={() => setIsScreenBlurred(false)}
                       className="astryx-btn-secondary h-10 px-4 text-xs shadow-sm"
                     >
                       <Lock className="w-3.5 h-3.5" />

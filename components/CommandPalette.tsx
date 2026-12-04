@@ -374,12 +374,12 @@ export default function CommandPalette() {
             : 'Privacy Policy & Cookie Inventory (/privacy)',
         subtitle:
           lang === 'uk'
-            ? 'Повний прозорий перелік усіх даних і ключів браузера (0 трекерів)'
+            ? 'Повний прозорий перелік усіх даних і ключів браузера (0 рекламних трекерів)'
             : lang === 'pl'
-            ? 'Pełna lista kluczy przeglądarki i zasada Zero-Logging (0 trackerów)'
+            ? 'Pełna lista kluczy przeglądarki i zasada Zero-Logging (0 trackerów reklamowych)'
             : lang === 'de'
-            ? 'Vollständiges Verzeichnis aller Browser-Schlüssel (0 Tracker)'
-            : 'Complete transparent inventory of every browser key & cookie (0 trackers)',
+            ? 'Vollständiges Verzeichnis aller Browser-Schlüssel (0 Werbe-Tracker)'
+            : 'Complete transparent inventory of every browser key & cookie (0 ad trackers)',
         category: t.commandPalette.sectionLegal,
         icon: <FileText className="w-4 h-4" />,
         action: () => {

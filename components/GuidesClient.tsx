@@ -34,7 +34,7 @@ export default function GuidesClient() {
             'Надсилання .env у Slack, Telegram чи на Gmail означає, що ваші ключі назавжди осідають у хмарній історії чатів, поштових бекапах і пошуковому індексі.',
           steps: [
             'Відкрийте BurnNote і перемкніть редактор у режим «Код / .env».',
-            'Вставте змінні середовища або прикріпіть файл .env (у Pro/Enterprise файли шифруються бінарно BNF4 до 250 МБ).',
+            'Вставте змінні середовища або прикріпіть файл .env (до 5 МБ безкоштовно, до 50–250 МБ у Pro/Enterprise — бінарне шифрування BNF4).',
             'Залиште правило «1 перегляд (знищити одразу)» та короткий TTL (наприклад 1 год).',
             'Надішліть одноразове посилання колезі — після прочитання запис на сервері видаляється назавжди.',
           ],
@@ -104,7 +104,7 @@ export default function GuidesClient() {
             'Pasting .env secrets into Slack, Telegram, or Gmail leaves live credentials permanently indexed in cloud chat history, backups, and third-party servers.',
           steps: [
             'Open BurnNote and switch the editor to Code / .env mode.',
-            'Paste your environment variables or attach your encrypted file (binary BNF4 up to 250 MB on Pro/Enterprise).',
+            'Paste your environment variables or attach your encrypted file (binary BNF4 up to 5 MB free, or 50–250 MB on Pro/Enterprise).',
             'Keep the default 1-view self-destruct rule and a short TTL (e.g. 1 hour).',
             'Share the one-time link — the moment your teammate reads it, the server record is permanently deleted.',
           ],
@@ -174,7 +174,7 @@ export default function GuidesClient() {
             'Wysłanie kluczy w Slacku lub e-mailu sprawia, że na stałe zostają w historii czatu i kopiach zapasowych.',
           steps: [
             'Otwórz BurnNote i przełącz edytor na tryb Kod / .env.',
-            'Wklej zmienne lub załącz zaszyfrowany plik (BNF4 do 250 MB w Pro/Enterprise).',
+            'Wklej zmienne lub załącz zaszyfrowany plik (BNF4 do 5 MB za darmo, 50–250 MB w Pro/Enterprise).',
             'Zostaw limit 1 odczytu i krótki czas wygaśnięcia TTL.',
             'Wyślij link — natychmiast po odczytaniu rekord znika z serwera.',
           ],
@@ -229,7 +229,7 @@ export default function GuidesClient() {
             'Zugangsdaten in Slack, Teams oder E-Mails bleiben dauerhaft in Chat-Logs und Backups gespeichert.',
           steps: [
             'Öffnen Sie BurnNote und wechseln Sie in den Code- / .env-Modus.',
-            'Fügen Sie Variablen ein oder hängen Sie eine verschlüsselte Datei an (BNF4 bis 250 MB).',
+            'Fügen Sie Variablen ein oder hängen Sie eine verschlüsselte Datei an (BNF4 bis 5 MB kostenlos, 50–250 MB in Pro/Enterprise).',
             'Belassen Sie das Limit bei 1 Aufruf und wählen Sie eine kurze TTL.',
             'Nach dem ersten Lesen wird der Datensatz dauerhaft vom Server gelöscht.',
           ],
