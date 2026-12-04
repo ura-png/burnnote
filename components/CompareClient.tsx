@@ -88,7 +88,7 @@ export default function CompareClient() {
         },
         {
           feature: 'Зашифровані файли (PDF, .env, ZIP, ключі)',
-          burnnote: { level: 'yes', note: 'Бінарне шифрування BNF4 до 50 МБ (Pro) / 250 МБ (Enterprise)' },
+          burnnote: { level: 'yes', note: 'Бінарне шифрування BNF4 до 5 МБ (Free) / 50 МБ (Pro) / 250 МБ (Enterprise)' },
           privnote: { level: 'no', note: 'Лише звичайний текст' },
           ots: { level: 'no', note: 'Лише звичайний текст' },
         },
@@ -176,7 +176,7 @@ export default function CompareClient() {
         },
         {
           feature: 'Encrypted file attachments (.env, PDF, ZIP, keys)',
-          burnnote: { level: 'yes', note: 'Binary BNF4 encryption up to 50 MB (Pro) / 250 MB (Enterprise)' },
+          burnnote: { level: 'yes', note: 'Binary BNF4 encryption up to 5 MB (Free) / 50 MB (Pro) / 250 MB (Enterprise)' },
           privnote: { level: 'no', note: 'Plain text only' },
           ots: { level: 'no', note: 'Plain text only' },
         },
@@ -264,7 +264,7 @@ export default function CompareClient() {
         },
         {
           feature: 'Zaszyfrowane załączniki (.env, PDF, ZIP)',
-          burnnote: { level: 'yes', note: 'Binarne BNF4 do 50 MB (Pro) / 250 MB (Enterprise)' },
+          burnnote: { level: 'yes', note: 'Binarne BNF4 do 5 MB (Free) / 50 MB (Pro) / 250 MB (Enterprise)' },
           privnote: { level: 'no', note: 'Tylko tekst' },
           ots: { level: 'no', note: 'Tylko tekst' },
         },
@@ -334,7 +334,7 @@ export default function CompareClient() {
         },
         {
           feature: 'Verschlüsselte Dateianhänge (.env, PDF, ZIP)',
-          burnnote: { level: 'yes', note: 'Binäres BNF4 bis 50 MB (Pro) / 250 MB (Enterprise)' },
+          burnnote: { level: 'yes', note: 'Binäres BNF4 bis 5 MB (Free) / 50 MB (Pro) / 250 MB (Enterprise)' },
           privnote: { level: 'no', note: 'Nur Text' },
           ots: { level: 'no', note: 'Nur Text' },
         },

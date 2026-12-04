@@ -48,7 +48,7 @@ export default function CreateNoteForm() {
   const router = useRouter();
   const { t, lang } = useLanguage();
   const { user, isPro, isEnterprise, planLimits, openProGateModal } = useAuth();
-  const { openTermsGate } = useModals();
+  const { openTerms, openTermsGate } = useModals();
   const [content, setContent] = useState('');
   const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [isCodeSnippet, setIsCodeSnippet] = useState(false);
@@ -110,36 +110,26 @@ export default function CreateNoteForm() {
 
   // Keep form state within current plan limits if the user logs out or downgrades plan
   useEffect(() => {
-    if (!isPro) {
-      if (expiresInHours !== 24) setExpiresInHours(24);
-      if (maxViews !== 1) setMaxViews(1);
-      if (burnAfterReadSeconds !== 300) setBurnAfterReadSeconds(300);
-      if (enablePassword) {
-        setEnablePassword(false);
-        setPassword('');
-        setConfirmPassword('');
-      }
-      if (selectedFile) {
-        setSelectedFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-      }
-    } else {
-      if (expiresInHours > planLimits.maxTtlHours) {
-        setExpiresInHours(planLimits.maxTtlHours);
-      }
-      const maxAllowedViews = planLimits.allowedViews[planLimits.allowedViews.length - 1] || 1;
-      if (maxViews > maxAllowedViews) {
-        setMaxViews(maxAllowedViews);
-      }
-      if (selectedFile && selectedFile.size > planLimits.maxFileSizeBytes) {
-        setSelectedFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-      }
+    if (expiresInHours > planLimits.maxTtlHours) {
+      setExpiresInHours(planLimits.maxTtlHours);
     }
-  }, [isPro, planLimits]);
+    const maxAllowedViews = planLimits.allowedViews[planLimits.allowedViews.length - 1] || 1;
+    if (maxViews > maxAllowedViews) {
+      setMaxViews(maxAllowedViews);
+    }
+    if (!planLimits.allowPassword && enablePassword) {
+      setEnablePassword(false);
+      setPassword('');
+      setConfirmPassword('');
+    }
+    if (selectedFile && selectedFile.size > planLimits.maxFileSizeBytes) {
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }, [planLimits]);
 
   const validateAndSetFile = async (file: File) => {
-    if (!isPro || planLimits.maxFileSizeBytes === 0) {
+    if (planLimits.maxFileSizeBytes <= 0) {
       openProGateModal(t.proGate.reasonFile);
       return;
     }
@@ -148,8 +138,15 @@ export default function CreateNoteForm() {
       setErrorMessage(
         lang === 'uk'
           ? `Розмір файлу перевищує ліміт вашого тарифу (макс. ${maxMb} МБ).`
+          : lang === 'pl'
+          ? `Rozmiar pliku przekracza limit planu (maks. ${maxMb} MB).`
+          : lang === 'de'
+          ? `Dateigröße überschreitet das Tariflimit (max. ${maxMb} MB).`
           : `File size exceeds your plan limit (max ${maxMb} MB).`
       );
+      if (!isPro) {
+        openProGateModal(t.proGate.reasonFile);
+      }
       return;
     }
 
@@ -203,10 +200,6 @@ export default function CreateNoteForm() {
   };
 
   const handleTtlChange = (val: number) => {
-    if (!isPro && val !== 24) {
-      openProGateModal(t.proGate.reasonTtl);
-      return;
-    }
     if (val > planLimits.maxTtlHours) {
       openProGateModal(t.proGate.reasonTtl);
       return;
@@ -224,15 +217,11 @@ export default function CreateNoteForm() {
   };
 
   const handleBurnAfterReadChange = (seconds: number) => {
-    if (!isPro && seconds !== 300) {
-      openProGateModal(t.proGate.reasonTtl);
-      return;
-    }
     setBurnAfterReadSeconds(seconds);
   };
 
   const handleTogglePassword = () => {
-    if (!isPro && !enablePassword) {
+    if (!planLimits.allowPassword && !enablePassword) {
       openProGateModal(t.proGate.reasonPassword);
       return;
     }
@@ -243,7 +232,7 @@ export default function CreateNoteForm() {
   };
 
   const handleGeneratePassword = () => {
-    if (!isPro) {
+    if (!planLimits.allowPassword) {
       openProGateModal(t.proGate.reasonPassword);
       return;
     }
@@ -284,7 +273,7 @@ export default function CreateNoteForm() {
     const handleGeneratedPass = (e: Event) => {
       const customEvent = e as CustomEvent<{ password?: string }>;
       if (customEvent.detail?.password) {
-        if (!isPro) {
+        if (!planLimits.allowPassword) {
           openProGateModal(t.proGate.reasonPassword);
           return;
         }
@@ -304,7 +293,7 @@ export default function CreateNoteForm() {
       window.removeEventListener('burnnote:toggle-privacy', handleTogglePrivacy);
       window.removeEventListener('burnnote:generated-password', handleGeneratedPass);
     };
-  }, [isPro, openProGateModal, t.proGate.reasonPassword]);
+  }, [planLimits.allowPassword, openProGateModal, t.proGate.reasonPassword]);
 
   // Keyboard shortcut listener: Ctrl+Enter / Cmd+Enter
   useEffect(() => {
@@ -401,20 +390,11 @@ export default function CreateNoteForm() {
       }
     }
 
-    // Just-in-time Terms Gate for first-time guest visitors:
-    // Never interrupt browsing on initial page load; confirm once cleanly right before first note creation
-    // and automatically continue submission after the HMAC HttpOnly cookie is issued.
+    // Implicit Terms acceptance: mark locally on submit without blocking first-time guests
     if (!user) {
-      let acceptedLocally = false;
       try {
-        acceptedLocally = localStorage.getItem(TERMS_STORAGE_KEY) === 'true';
+        localStorage.setItem(TERMS_STORAGE_KEY, 'true');
       } catch {}
-      if (!acceptedLocally) {
-        openTermsGate(() => {
-          void executeSubmit();
-        });
-        return;
-      }
     }
 
     try {
@@ -684,12 +664,25 @@ export default function CreateNoteForm() {
     setMaxViews(1);
     setIsCodeSnippet(true);
     setIsPrivacyMasked(true);
-    if (isPro) {
-      setExpiresInHours(0.25); // 15 min
-      setBurnAfterReadSeconds(60); // 1 min screen wipe
-      setEnablePassword(true);
-      setShowAdvanced(true);
-    }
+    setExpiresInHours(0.25); // 15 min
+    setBurnAfterReadSeconds(60); // 1 min screen wipe
+    setEnablePassword(true);
+    setShowAdvanced(true);
+  };
+
+  const handleInsertDemoEnv = () => {
+    setContent(
+      '# Demo secret — test self-destruction\nDATABASE_URL=postgres://app:demo_pass@db.internal:5432/prod\nSTRIPE_SECRET_KEY=sk_test_51DemoBurnNoteKey99\nJWT_SECRET=demo_ephemeral_secret_256bit'
+    );
+    setIsCodeSnippet(true);
+    setErrorMessage(null);
+    textareaRef.current?.focus();
+  };
+
+  const handleInsertRandomPassword = () => {
+    setContent(generateSecurePassword(24));
+    setErrorMessage(null);
+    textareaRef.current?.focus();
   };
 
   return (
@@ -872,6 +865,44 @@ export default function CreateNoteForm() {
           </div>
         )}
 
+        {/* 1-Click Quick-Start Starter Chips when sheet is empty */}
+        {!content && !selectedFile && !isPrivacyMasked && (
+          <div className="px-4 sm:px-6 pb-9 -mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleInsertDemoEnv}
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-background-subtle)] text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-border-emphasized)] transition-colors"
+            >
+              <Code2 className="w-3 h-3 text-[var(--color-brand)]" />
+              <span>
+                {lang === 'uk'
+                  ? 'Спробувати тестовий .env'
+                  : lang === 'pl'
+                  ? 'Przykładowy .env'
+                  : lang === 'de'
+                  ? 'Beispiel-.env testen'
+                  : 'Try sample .env'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleInsertRandomPassword}
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-background-subtle)] text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-border-emphasized)] transition-colors"
+            >
+              <Sparkles className="w-3 h-3 text-[var(--color-brand)]" />
+              <span>
+                {lang === 'uk'
+                  ? 'Згенерувати пароль'
+                  : lang === 'pl'
+                  ? 'Wstaw losowe hasło'
+                  : lang === 'de'
+                  ? 'Zufallspasswort einfügen'
+                  : 'Insert random password'}
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* Quiet Monospace Meter */}
         <div className="absolute bottom-3 left-4 sm:left-6 right-4 sm:right-6 flex items-center justify-between gap-4 text-[11px] text-[var(--color-text-tertiary)] select-none pointer-events-none">
           <div className="hidden sm:flex items-center gap-2.5 flex-1 max-w-[140px]">
@@ -930,12 +961,12 @@ export default function CreateNoteForm() {
             <Lock className="w-3 h-3" />
             <span>
               {lang === 'uk'
-                ? isPro
-                  ? 'Макс. захист (15 хв + пароль)'
-                  : 'Макс. захист (1 перегляд + маска)'
-                : isPro
-                ? 'Max protection (15m + password)'
-                : 'Max protection (1 view + mask)'}
+                ? 'Макс. захист (15 хв + пароль)'
+                : lang === 'pl'
+                ? 'Maks. ochrona (15 min + hasło)'
+                : lang === 'de'
+                ? 'Max. Schutz (15 Min. + Passwort)'
+                : 'Max protection (15m + password)'}
             </span>
           </button>
         </div>
@@ -1053,11 +1084,6 @@ export default function CreateNoteForm() {
           >
             <Lock className="w-3.5 h-3.5" />
             <span>{enablePassword ? t.form.passwordProtectedTag : t.form.addPasswordTag}</span>
-            {!isPro && (
-              <span className="px-1 py-0.2 rounded-[3px] astryx-badge-brand font-mono text-[9px] font-semibold">
-                PRO
-              </span>
-            )}
           </button>
 
           <button
@@ -1072,19 +1098,20 @@ export default function CreateNoteForm() {
               isEnterprise
                 ? 'Enterprise: до 250 МБ'
                 : isPro
-                ? t.form.dropzoneProLimit
-                : 'Pro / Enterprise'
+                ? `Pro: ${t.form.dropzoneProLimit}`
+                : lang === 'uk'
+                ? 'Free: до 5 МБ (Pro: 50 МБ)'
+                : lang === 'pl'
+                ? 'Free: do 5 MB (Pro: 50 MB)'
+                : lang === 'de'
+                ? 'Free: bis 5 MB (Pro: 50 MB)'
+                : 'Free: up to 5 MB (Pro: 50 MB)'
             }
           >
             <Paperclip className="w-3.5 h-3.5" />
             <span>
               {lang === 'uk' ? 'Файл' : lang === 'pl' ? 'Plik' : lang === 'de' ? 'Datei' : 'File'}
             </span>
-            {!isPro && (
-              <span className="px-1 py-0.2 rounded-[3px] astryx-badge-brand font-mono text-[9px] font-semibold">
-                PRO
-              </span>
-            )}
           </button>
 
           <button
@@ -1124,6 +1151,61 @@ export default function CreateNoteForm() {
         </button>
       </div>
 
+      {/* Subtle Implicit Terms & Local Encryption Caption */}
+      <div className="px-4 sm:px-6 py-2 border-t border-[var(--color-border)] bg-[var(--color-background-surface)] text-[11px] text-[var(--color-text-tertiary)] flex flex-wrap items-center justify-between gap-2">
+        <span>
+          {lang === 'uk' ? (
+            <>
+              Створюючи нотатку, ви приймаєте{' '}
+              <button
+                type="button"
+                onClick={openTerms}
+                className="underline underline-offset-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+              >
+                Умови використання
+              </button>{' '}
+              · Шифрування відбувається локально у браузері.
+            </>
+          ) : lang === 'pl' ? (
+            <>
+              Tworząc notatkę, akceptujesz{' '}
+              <button
+                type="button"
+                onClick={openTerms}
+                className="underline underline-offset-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+              >
+                Warunki korzystania
+              </button>{' '}
+              · Szyfrowanie odbywa się lokalnie w przeglądarce.
+            </>
+          ) : lang === 'de' ? (
+            <>
+              Mit dem Erstellen akzeptieren Sie die{' '}
+              <button
+                type="button"
+                onClick={openTerms}
+                className="underline underline-offset-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+              >
+                Nutzungsbedingungen
+              </button>{' '}
+              · Verschlüsselung erfolgt lokal im Browser.
+            </>
+          ) : (
+            <>
+              By creating a note, you agree to the{' '}
+              <button
+                type="button"
+                onClick={openTerms}
+                className="underline underline-offset-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+              >
+                Terms of Use
+              </button>{' '}
+              · Encryption happens locally in your browser.
+            </>
+          )}
+        </span>
+      </div>
+
       {/* Expandable Security Options Drawer */}
       <AnimatePresence>
         {showAdvanced && (
@@ -1141,15 +1223,15 @@ export default function CreateNoteForm() {
                     <Clock className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
                     {t.form.ttlBeforeOpening}
                   </span>
-                  {!isPro && (
+                  {!isEnterprise && (
                     <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
                       {lang === 'uk'
-                        ? 'PRO: 5 хв – 24 год'
+                        ? 'Enterprise: 48–72 год'
                         : lang === 'pl'
-                        ? 'PRO: 5 min – 24 godz.'
+                        ? 'Enterprise: 48–72 godz.'
                         : lang === 'de'
-                        ? 'PRO: 5 Min. – 24 Std.'
-                        : 'PRO: 5m – 24h'}
+                        ? 'Enterprise: 48–72 Std.'
+                        : 'Enterprise: 48h–72h'}
                     </span>
                   )}
                 </label>
@@ -1159,21 +1241,11 @@ export default function CreateNoteForm() {
                   className="astryx-input w-full px-3 py-2 text-xs"
                 >
                   <option value={24}>{t.form.ttlOption24h}</option>
-                  <option value={0.0833}>
-                    {t.form.ttl5m} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
-                  <option value={0.25}>
-                    {t.form.ttl15m} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
-                  <option value={1}>
-                    {t.form.ttl1h} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
-                  <option value={6}>
-                    {t.form.ttl6h} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
-                  <option value={12}>
-                    {t.form.ttl12h} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
+                  <option value={0.0833}>{t.form.ttl5m}</option>
+                  <option value={0.25}>{t.form.ttl15m}</option>
+                  <option value={1}>{t.form.ttl1h}</option>
+                  <option value={6}>{t.form.ttl6h}</option>
+                  <option value={12}>{t.form.ttl12h}</option>
                   <option value={48}>
                     {lang === 'uk'
                       ? `48 годин${!isEnterprise ? ' (Enterprise)' : ''}`
@@ -1248,17 +1320,6 @@ export default function CreateNoteForm() {
                     <Flame className="w-3.5 h-3.5 text-[var(--color-error)]" />
                     {t.form.screenCountdown}
                   </span>
-                  {!isPro && (
-                    <span className="text-[10px] font-semibold text-[var(--color-brand-text)]">
-                      {lang === 'uk'
-                        ? 'PRO: 1 хв – 1 год'
-                        : lang === 'pl'
-                        ? 'PRO: 1 min – 1 godz.'
-                        : lang === 'de'
-                        ? 'PRO: 1 Min. – 1 Std.'
-                        : 'PRO: 1m – 1h'}
-                    </span>
-                  )}
                 </label>
                 <select
                   value={burnAfterReadSeconds}
@@ -1266,18 +1327,10 @@ export default function CreateNoteForm() {
                   className="astryx-input w-full px-3 py-2 text-xs"
                 >
                   <option value={300}>{t.form.postReadOption5m}</option>
-                  <option value={60}>
-                    {t.form.postReadOption1m} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
-                  <option value={900}>
-                    {t.form.postReadOption15m} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
-                  <option value={3600}>
-                    {t.form.postReadOption1h} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
-                  <option value={0}>
-                    {t.form.postReadOptionManual} {!isPro ? t.form.proBadgeShort : ''}
-                  </option>
+                  <option value={60}>{t.form.postReadOption1m}</option>
+                  <option value={900}>{t.form.postReadOption15m}</option>
+                  <option value={3600}>{t.form.postReadOption1h}</option>
+                  <option value={0}>{t.form.postReadOptionManual}</option>
                 </select>
               </div>
             </div>

@@ -248,26 +248,23 @@ function RequestSecretContent() {
       setError(r.emptyErr);
       return;
     }
-    if (secretText.length > 2000) {
+    if (secretText.length > 10000) {
       setError(
         lang === 'uk'
-          ? 'Максимальна довжина секрету у швидкій відповіді — 2 000 символів.'
-          : 'Maximum secret length for quick reply is 2,000 characters.'
+          ? 'Максимальна довжина секрету у швидкій відповіді — 10 000 символів.'
+          : lang === 'pl'
+          ? 'Maksymalna długość sekretu w szybkiej odpowiedzi to 10 000 znaków.'
+          : lang === 'de'
+          ? 'Die maximale Länge einer Schnellantwort beträgt 10.000 Zeichen.'
+          : 'Maximum secret length for quick reply is 10,000 characters.'
       );
       return;
     }
 
     if (!user) {
-      let acceptedLocally = false;
       try {
-        acceptedLocally = localStorage.getItem(TERMS_STORAGE_KEY) === 'true';
+        localStorage.setItem(TERMS_STORAGE_KEY, 'true');
       } catch {}
-      if (!acceptedLocally) {
-        openTermsGate(() => {
-          void submitEncryptedReply();
-        });
-        return;
-      }
     }
 
     setIsEncrypting(true);

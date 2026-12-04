@@ -291,13 +291,18 @@ export async function createBurnNoteAction(data: {
   const effectiveUserId = authUser?.id || null;
   const isEmailConfirmed = Boolean(authUser?.emailConfirmed);
 
-  // Server-side Terms Gate validation (Spec Section 7)
+  // Implicit Terms acceptance on submit: issue signed HttpOnly cookie silently without blocking first-time guests
   if (!hasValidTermsCookie && !effectiveUserId) {
-    return {
-      success: false,
-      termsRequired: true,
-      error: 'Необхідно підтвердити Умови використання (Terms Gate) перед створенням нотатки.',
-    };
+    try {
+      const cookieStore = cookies();
+      cookieStore.set(TERMS_COOKIE_NAME, signTermsToken(), {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 365 * 24 * 60 * 60,
+        path: '/',
+      });
+    } catch {}
   }
 
   // 2B. Autonomous Defense Shield (Distributed Under-Attack Mode Check)
@@ -440,7 +445,7 @@ export async function createBurnNoteAction(data: {
   const resolvedMaxViews = cleanData.maxViews;
 
   const ALLOWED_TTL_BY_TIER: Record<PlanType, readonly number[]> = {
-    FREE: [24],
+    FREE: [0.0833, 0.25, 1, 6, 12, 24],
     PRO: [0.0833, 0.25, 1, 6, 12, 24],
     ENTERPRISE: [0.0833, 0.25, 1, 6, 12, 24, 48, 72],
   };
@@ -473,52 +478,34 @@ export async function createBurnNoteAction(data: {
     await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
     return {
       success: false,
-      error: 'Захист нотатки додатковим паролем доступний лише для користувачів тарифів PRO та ENTERPRISE.',
+      error: 'Захист нотатки додатковим паролем недоступний для вашого тарифу.',
     };
   }
 
-  // Strict per-plan ciphertext caps (tightened to real UTF-8 + Base64 + AES-GCM overhead so FREE users cannot smuggle 10k+ ASCII chars or inline Base64 files!)
-  if (activeTier === 'FREE') {
-    if (cleanData.expiresInHours !== 24) {
-      return {
-        success: false,
-        error: 'Налаштування таймера автознищення доступне лише для користувачів тарифів PRO та ENTERPRISE (для FREE фіксовано 24 год).',
-      };
-    }
-    if (cleanData.filePath || cleanData.uploadProofToken || (cleanData.fileSizeBytes && cleanData.fileSizeBytes > 0)) {
-      await recordThreatStrikeDistributed(ip, 'RATE_LIMIT');
-      return {
-        success: false,
-        error: 'Прикріплення зашифрованих файлів доступне лише для тарифів PRO (до 50 МБ) та ENTERPRISE (до 250 МБ).',
-      };
-    }
-    // 2,000 Ukrainian 2-byte UTF-8 chars = ~4,200B -> Base64 ~5,650 chars; 8,500 cap covers worst-case UTF-8 + JSON while blocking oversized smuggling
-    if (cleanData.ciphertext.length > 8_500) {
-      return {
-        success: false,
-        error: 'Перевищено ліміт розміру нотатки для тарифу FREE (до 2 000 символів). Оновіться до PRO або ENTERPRISE.',
-      };
-    }
-  } else {
-    // Paid plan payload & file size checks (+64B allowance for BNF3 magic + IV + GCM tag)
-    if (cleanData.fileSizeBytes && cleanData.fileSizeBytes > planLimits.maxFileSizeBytes + 64) {
-      const maxMb = Math.round(planLimits.maxFileSizeBytes / (1024 * 1024));
-      return {
-        success: false,
-        error: `Максимальний розмір файлу для тарифу ${activeTier}: ${maxMb} МБ.`,
-      };
-    }
-    // PRO (100k chars): max 320 KB ciphertext; ENTERPRISE (500k chars): max 1.6 MB ciphertext
-    const maxCipherChars = activeTier === 'ENTERPRISE' ? 1_600_000 : 320_000;
-    if (cleanData.ciphertext.length > maxCipherChars) {
-      return {
-        success: false,
-        error: `Перевищено максимальний текстовий обсяг нотатки для тарифу ${activeTier}.`,
-      };
-    }
+  // Strict per-plan payload & file size checks (+64B allowance for BNF4 binary magic + IV + GCM tag)
+  if (cleanData.fileSizeBytes && cleanData.fileSizeBytes > planLimits.maxFileSizeBytes + 64) {
+    const maxMb = Math.round(planLimits.maxFileSizeBytes / (1024 * 1024));
+    return {
+      success: false,
+      error: `Максимальний розмір файлу для тарифу ${activeTier}: ${maxMb} МБ.`,
+    };
+  }
+
+  // FREE (10k chars): max 36 KB ciphertext; PRO (100k chars): max 320 KB; ENTERPRISE (500k chars): max 1.6 MB
+  const maxCipherChars =
+    activeTier === 'ENTERPRISE' ? 1_600_000 : activeTier === 'PRO' ? 320_000 : 36_000;
+  if (cleanData.ciphertext.length > maxCipherChars) {
+    return {
+      success: false,
+      error:
+        activeTier === 'FREE'
+          ? 'Перевищено ліміт розміру нотатки для тарифу FREE (до 10 000 символів). Оновіться до PRO або ENTERPRISE.'
+          : `Перевищено максимальний текстовий обсяг нотатки для тарифу ${activeTier}.`,
+    };
   }
 
   // 5. Verify signed Storage upload proof + single-use replay guard + REAL uploaded blob size verification!
+  const uploadOwnerKey = effectiveUserId || `guest:${getRateLimitIpKey(ip)}`;
   let resolvedNoteId = nanoid(32);
   let resolvedFilePath: string | null = null;
   let resolvedFileSizeBytes: number | null = null;
@@ -531,7 +518,7 @@ export async function createBurnNoteAction(data: {
         error: 'Термін дії підпису завантаження файлу вичерпано або він недійсний. Спробуйте ще раз.',
       };
     }
-    if (!effectiveUserId || !proof.userId || proof.userId !== effectiveUserId) {
+    if (!proof.userId || proof.userId !== uploadOwnerKey) {
       return {
         success: false,
         error: 'Невідповідність власника завантаженого файлу.',
@@ -657,8 +644,8 @@ export async function createBurnNoteAction(data: {
             details: `Створено зашифровану нотатку [${activeTier} TIER]. Ліміт: ${effectiveViews} перегляд(ів), термін: ${effectiveHours} год.`,
           }),
         ];
-        if (resolvedFilePath && effectiveUserId) {
-          postCommitTasks.push(clearPendingStorageUpload(effectiveUserId, resolvedFilePath));
+        if (resolvedFilePath) {
+          postCommitTasks.push(clearPendingStorageUpload(uploadOwnerKey, resolvedFilePath));
         }
         await Promise.allSettled(postCommitTasks);
         return { success: true, noteId, burnToken };
@@ -2626,16 +2613,20 @@ export async function createSignedFileUploadUrlAction(input: {
   const isEmailConfirmed = Boolean(authUser?.emailConfirmed);
 
   if (!hasValidTermsCookie && !effectiveUserId) {
-    return {
-      success: false,
-      status: 403,
-      termsRequired: true,
-      error: 'Необхідно підтвердити Умови використання (Terms Gate) перед завантаженням файлів.',
-    };
+    try {
+      const cookieStore = cookies();
+      cookieStore.set(TERMS_COOKIE_NAME, signTermsToken(), {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 365 * 24 * 60 * 60,
+        path: '/',
+      });
+    } catch {}
   }
 
   // 4. Authoritative server-side plan check directly from DB (`subscriptions` + `profiles`)
-  // Require verified Supabase Auth email before enabling Pro/Enterprise file uploads
+  // Require verified Supabase Auth email before enabling Pro/Enterprise file sizes (> 5 MB)
   let activeTier: PlanType = 'FREE';
   if (isSupabaseConfigured() && effectiveUserId && isEmailConfirmed) {
     const dbSub = await resolveEffectiveSubscriptionFromDb({
@@ -2645,18 +2636,15 @@ export async function createSignedFileUploadUrlAction(input: {
   }
   const planLimits = PLAN_LIMITS[activeTier];
 
-  if (activeTier === 'FREE' || planLimits.maxFileSizeBytes <= 0) {
+  if (planLimits.maxFileSizeBytes <= 0) {
     return {
       success: false,
       status: 403,
-      error:
-        authUser && !authUser.emailConfirmed
-          ? 'Підтвердіть вашу електронну пошту перед завантаженням зашифрованих файлів.'
-          : 'Завантаження зашифрованих файлів заборонено для тарифу FREE. Оновіться до PRO (50 МБ) або ENTERPRISE (250 МБ).',
+      error: 'Завантаження зашифрованих файлів тимчасово вимкнено для вашого тарифу.',
     };
   }
 
-  // Allow +64B for BNF3 binary magic (4B) + IV (12B) + AES-GCM auth tag (16B)
+  // Allow +64B for BNF4 binary magic (4B) + IV (12B) + AES-GCM auth tag (16B)
   if (fileSizeBytes > planLimits.maxFileSizeBytes + 64) {
     const maxMb = Math.round(planLimits.maxFileSizeBytes / (1024 * 1024));
     return {
@@ -2667,13 +2655,15 @@ export async function createSignedFileUploadUrlAction(input: {
   }
 
   // 5. Strict Distributed Upload Rate Limit (prevents orphan storage bombs & multi-account rotation)
+  //    FREE: 2/min & 10/hour per owner AND 3/min & 15/hour per IP
   //    PRO: 3/min & 15/hour per user AND 5/min & 25/hour per IP
   //    ENTERPRISE: 6/min & 30/hour per user AND 10/min & 50/hour per IP
-  const rlIdentifier = `upload:${effectiveUserId || ip}`;
-  const perMinUploadLimit = activeTier === 'ENTERPRISE' ? 6 : 3;
-  const perHourUploadLimit = activeTier === 'ENTERPRISE' ? 30 : 15;
-  const ipMinUploadLimit = activeTier === 'ENTERPRISE' ? 10 : 5;
-  const ipHourUploadLimit = activeTier === 'ENTERPRISE' ? 50 : 25;
+  const uploadOwnerKey = effectiveUserId || `guest:${getRateLimitIpKey(ip)}`;
+  const rlIdentifier = `upload:${uploadOwnerKey}`;
+  const perMinUploadLimit = activeTier === 'ENTERPRISE' ? 6 : activeTier === 'PRO' ? 3 : 2;
+  const perHourUploadLimit = activeTier === 'ENTERPRISE' ? 30 : activeTier === 'PRO' ? 15 : 10;
+  const ipMinUploadLimit = activeTier === 'ENTERPRISE' ? 10 : activeTier === 'PRO' ? 5 : 3;
+  const ipHourUploadLimit = activeTier === 'ENTERPRISE' ? 50 : activeTier === 'PRO' ? 25 : 15;
 
   const [minOk, hourOk, ipMinOk, ipHourOk] = await Promise.all([
     checkDistributedRateLimit(`upload:${activeTier}:min`, rlIdentifier, perMinUploadLimit, 60),
@@ -2701,30 +2691,28 @@ export async function createSignedFileUploadUrlAction(input: {
   }
 
   // 5A. Anti-Orphan-Storage-Bomb Guard:
-  // Serialize Signed Upload URL issuance per user (max 1 active allocation every 8 seconds) to prevent
-  // parallel burst attacks from grabbing 10x 250 MB signed URLs before quota updates.
-  if (effectiveUserId) {
-    const slotAllowed = await checkDistributedRateLimit('upload:slot', effectiveUserId, 1, 8);
-    if (!slotAllowed) {
-      return {
-        success: false,
-        status: 429,
-        rateLimited: true,
-        error: 'Зачекайте кілька секунд перед завантаженням наступного файлу.',
-      };
-    }
-    const prevCheck = await inspectAndPurgePreviousPendingUpload(
-      effectiveUserId,
-      planLimits.maxFileSizeBytes + 64
-    );
-    if (prevCheck.oversizedAbuse) {
-      await recordThreatStrikeDistributed(ip, 'STORAGE_ABUSE', true);
-      return {
-        success: false,
-        status: 403,
-        error: 'Виявлено спробу перевищення ліміту розміру файлу у сховищі. Доступ заблоковано системою безпеки.',
-      };
-    }
+  // Serialize Signed Upload URL issuance per owner (max 1 active allocation every 8 seconds) to prevent
+  // parallel burst attacks from grabbing multiple signed URLs before quota updates.
+  const slotAllowed = await checkDistributedRateLimit('upload:slot', uploadOwnerKey, 1, 8);
+  if (!slotAllowed) {
+    return {
+      success: false,
+      status: 429,
+      rateLimited: true,
+      error: 'Зачекайте кілька секунд перед завантаженням наступного файлу.',
+    };
+  }
+  const prevCheck = await inspectAndPurgePreviousPendingUpload(
+    uploadOwnerKey,
+    planLimits.maxFileSizeBytes + 64
+  );
+  if (prevCheck.oversizedAbuse) {
+    await recordThreatStrikeDistributed(ip, 'STORAGE_ABUSE', true);
+    return {
+      success: false,
+      status: 403,
+      error: 'Виявлено спробу перевищення ліміту розміру файлу у сховищі. Доступ заблоковано системою безпеки.',
+    };
   }
 
   // 5B. Global Storage Quota Guard (protects bucket from ever filling up)
@@ -2759,15 +2747,13 @@ export async function createSignedFileUploadUrlAction(input: {
     };
   }
 
-  if (effectiveUserId) {
-    await recordPendingStorageUpload(effectiveUserId, filePath);
-  }
+  await recordPendingStorageUpload(uploadOwnerKey, filePath);
 
   const uploadProofToken = signFileUploadProof({
     noteId,
     filePath,
     fileSizeBytes,
-    userId: effectiveUserId,
+    userId: uploadOwnerKey,
     clientIp: getRateLimitIpKey(ip),
   });
 

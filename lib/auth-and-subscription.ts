@@ -18,11 +18,11 @@ export interface PlanLimits {
 export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
   FREE: {
     name: 'FREE',
-    maxChars: 2000,
-    maxFileSizeBytes: 0, // File attachments forbidden on FREE plan (Spec)
+    maxChars: 10000,
+    maxFileSizeBytes: 5 * 1024 * 1024, // 5MB
     maxTtlHours: 24,
     allowedViews: [1],
-    allowPassword: false, // Additional password protection is a PRO/ENTERPRISE feature
+    allowPassword: true,
     priorityQueue: false,
     priceMonthlyUah: 0,
     priceMonthlyUsd: 0,

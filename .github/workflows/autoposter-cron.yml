@@ -2,8 +2,8 @@ name: BurnNote 24/7 Autoposter Cron
 
 on:
   schedule:
-    # Runs every 30 minutes 24/7 (each platform enforces its own independent cooldown in Supabase)
-    - cron: '7,37 * * * *'
+    # Runs every 2 hours 24/7 (cuts Vercel cron invocations by 75%; platform cooldowns are 4h–24h)
+    - cron: '17 */2 * * *'
   workflow_dispatch:
 
 jobs:

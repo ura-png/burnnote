@@ -78,6 +78,16 @@ export default function HomePage() {
         <p className="text-sm sm:text-[15px] text-[var(--color-text-secondary)] leading-relaxed max-w-xl">
           {t.home.subtitle}
         </p>
+
+        <p className="font-mono text-[11px] text-[var(--color-text-tertiary)] leading-relaxed">
+          {lang === 'uk'
+            ? 'Безкоштовно й без реєстрації · до 10 000 символів · файли до 5 МБ · захист паролем'
+            : lang === 'pl'
+            ? 'Za darmo, bez rejestracji · do 10 000 znaków · pliki do 5 MB · ochrona hasłem'
+            : lang === 'de'
+            ? 'Kostenlos, ohne Registrierung · bis 10.000 Zeichen · Dateien bis 5 MB · Passwortschutz'
+            : 'Free, no signup · up to 10,000 chars · encrypted files up to 5 MB · password lock'}
+        </p>
       </section>
 
       {/* Main Cryptographic Workbench */}
