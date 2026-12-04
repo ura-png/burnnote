@@ -9,7 +9,6 @@ import {
   Crown,
   Shield,
   ArrowLeft,
-  Search,
   Sun,
   Moon,
   Menu,
@@ -21,14 +20,12 @@ import {
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
-import { useModals } from '@/context/ModalContext';
 import { useTheme } from '@/context/ThemeContext';
 
 export default function Navbar() {
   const pathname = usePathname();
   const { t, lang } = useLanguage();
   const { user, isPro, isEnterprise, openAuthModal, openAccountModal } = useAuth();
-  const { toggleCommandPalette } = useModals();
   const { theme, toggleTheme } = useTheme();
   const [isAdmin, setIsAdmin] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -183,18 +180,6 @@ export default function Navbar() {
 
         {/* Right Utilities — Official Astryx Concentric Controls (10px element / 6px inner) */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Quiet Compact Command Palette Trigger */}
-          <button
-            type="button"
-            onClick={toggleCommandPalette}
-            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-element)] border border-[var(--color-border-emphasized)] bg-[var(--color-background-subtle)] hover:bg-[var(--color-background-muted)] text-[11px] font-mono text-[var(--color-text-secondary)] transition-colors"
-            title="Command Palette (Cmd+K / Ctrl+K)"
-            aria-label="Command Palette"
-          >
-            <Search className="w-3 h-3 text-[var(--color-text-tertiary)]" />
-            <span>⌘K</span>
-          </button>
-
           {/* Admin-only quick switcher (invisible to non-admin visitors) */}
           {isAdmin && (
             <Link
@@ -403,17 +388,6 @@ export default function Navbar() {
               <ShieldCheck className="w-4 h-4 text-[var(--color-text-secondary)]" />
               <span>{t.nav.cipherBadge}</span>
             </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                toggleCommandPalette();
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] text-left"
-            >
-              <Search className="w-4 h-4 text-[var(--color-text-secondary)]" />
-              <span>{t.nav.commandPaletteBtn}</span>
-            </button>
             {isAdmin && (
               <Link
                 href="/security"

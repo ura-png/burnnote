@@ -114,8 +114,8 @@ export default function CreatedNoteModal({
     }
   };
 
-  // Auto-clear clipboard in 30s state
-  const [autoClearEnabled, setAutoClearEnabled] = useState(true);
+  // Auto-clear clipboard in 30s state (opt-in so users never lose a copied link while switching apps)
+  const [autoClearEnabled, setAutoClearEnabled] = useState(false);
   const [clipboardCountdown, setClipboardCountdown] = useState<number | null>(null);
   const [clipboardCleared, setClipboardCleared] = useState(false);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -196,24 +196,17 @@ export default function CreatedNoteModal({
         } catch {}
       }
     };
-    const handleBlurOrHide = () => {
+    const handleBeforePrint = () => {
       setIsKeyRevealed(false);
       try {
         window.getSelection()?.removeAllRanges();
       } catch {}
     };
-    const handleVis = () => {
-      if (document.hidden) handleBlurOrHide();
-    };
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('blur', handleBlurOrHide);
-    window.addEventListener('beforeprint', handleBlurOrHide);
-    document.addEventListener('visibilitychange', handleVis);
+    window.addEventListener('beforeprint', handleBeforePrint);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('blur', handleBlurOrHide);
-      window.removeEventListener('beforeprint', handleBlurOrHide);
-      document.removeEventListener('visibilitychange', handleVis);
+      window.removeEventListener('beforeprint', handleBeforePrint);
     };
   }, [onReset]);
 

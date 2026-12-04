@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Command, Mail } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useModals } from '@/context/ModalContext';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -11,7 +11,7 @@ export const SUPPORT_EMAIL = 'burnnote.support@proton.me';
 
 export default function Footer() {
   const { t, lang } = useLanguage();
-  const { openSecurityArch, openTerms, openCommandPalette } = useModals();
+  const { openSecurityArch, openTerms } = useModals();
 
   return (
     <footer className="border-t border-[var(--color-border)] bg-[var(--color-background-surface)] mt-auto transition-colors">
@@ -133,14 +133,6 @@ export default function Footer() {
                 ? 'Geheimnis anfragen'
                 : 'Request Secret'}
             </Link>
-            <button
-              onClick={openCommandPalette}
-              type="button"
-              className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
-            >
-              <Command className="w-3 h-3" />
-              <span>⌘K</span>
-            </button>
           </div>
         </div>
 

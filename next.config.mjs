@@ -108,9 +108,9 @@ const nextConfig = {
           value: [
             "default-src 'self'",
             isProd ? "script-src 'self' 'unsafe-inline'" : "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data: blob:",
-            "font-src 'self' data: https://fonts.gstatic.com",
+            "font-src 'self' data:",
             `connect-src 'self' ${pinnedSupabaseOrigin}`,
             "object-src 'none'",
             "worker-src 'none'",

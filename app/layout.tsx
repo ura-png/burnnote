@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { Figtree, Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import Navbar from '@/components/Navbar';
 import CyberBackground from '@/components/CyberBackground';
@@ -7,16 +8,31 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { ModalProvider } from '@/context/ModalContext';
-import AuthModal from '@/components/AuthModal';
-import AccountModal from '@/components/AccountModal';
-import CheckoutModal from '@/components/CheckoutModal';
-import ProGateModal from '@/components/ProGateModal';
-import CommandPalette from '@/components/CommandPalette';
-import TermsModal from '@/components/TermsModal';
-import SecurityArchitectureModal from '@/components/SecurityArchitectureModal';
+import GlobalModals from '@/components/GlobalModals';
 import VisitTracker from '@/components/VisitTracker';
 import { Analytics } from '@vercel/analytics/react';
 import { getConfiguredProductionOrigin } from '@/lib/app-url';
+
+const figtree = Figtree({
+  subsets: ['latin', 'latin-ext'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-figtree',
+  display: 'swap',
+});
+
+const inter = Inter({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-inter',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600'],
+  variable: '--font-jetbrains-mono',
+  display: 'swap',
+});
 
 const SITE_ORIGIN = getConfiguredProductionOrigin();
 const GOOGLE_VERIFICATION =
@@ -202,16 +218,10 @@ export default function RootLayout({
       lang="en"
       data-theme="light"
       data-astryx-theme="neutral"
+      className={`${figtree.variable} ${inter.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          rel="stylesheet"
-          referrerPolicy="no-referrer"
-          href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
-        />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <script
           type="application/ld+json"
@@ -235,14 +245,8 @@ export default function RootLayout({
                   {children}
                 </main>
 
-                {/* Modals & Command Palette */}
-                <AuthModal />
-                <AccountModal />
-                <CheckoutModal />
-                <ProGateModal />
-                <CommandPalette />
-                <TermsModal />
-                <SecurityArchitectureModal />
+                {/* Lazy-loaded Modals & Command Palette */}
+                <GlobalModals />
 
                 {/* Editorial Footer */}
                 <Footer />

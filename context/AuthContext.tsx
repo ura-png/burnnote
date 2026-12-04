@@ -124,6 +124,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    // Fast-path: anonymous visitors without any Supabase auth cookie do not need a server session round-trip
+    const hasPotentialAuthCookie =
+      typeof document !== 'undefined' &&
+      /(?:^|;\s*)(sb-|[^;=]*auth-token)/.test(document.cookie);
+
+    if (!hasPotentialAuthCookie) {
+      setIsLoading(false);
+      return;
+    }
+
     refreshUser(true);
 
     let unsubscribe: (() => void) | null = null;

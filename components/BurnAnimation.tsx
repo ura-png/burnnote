@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Flame, PlusCircle, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Flame, PlusCircle, ArrowRight, ShieldCheck, Send } from 'lucide-react';
 import Link from 'next/link';
 import { useLanguage } from '@/context/LanguageContext';
 
@@ -13,7 +13,7 @@ interface BurnAnimationProps {
 }
 
 export default function BurnAnimation({ message }: BurnAnimationProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const displayMsg = message || t.burnAnimation.destroyedDefaultDesc;
 
   return (
@@ -89,12 +89,47 @@ export default function BurnAnimation({ message }: BurnAnimationProps) {
         </div>
       </motion.div>
 
-      {/* Primary Action */}
-      <Link href="/" className="astryx-btn-primary h-10 px-5 text-sm">
-        <PlusCircle className="w-4 h-4" />
-        <span>{t.burnAnimation.createAnotherBtn}</span>
-        <ArrowRight className="w-4 h-4" />
-      </Link>
+      {/* Viral Reply & Request CTAs */}
+      <div className="flex flex-col items-center gap-3 w-full max-w-md">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 w-full">
+          <Link href="/" className="astryx-btn-primary w-full sm:w-auto justify-center h-10 px-5 text-sm">
+            <PlusCircle className="w-4 h-4" />
+            <span>
+              {lang === 'uk'
+                ? 'Надіслати секрет у відповідь'
+                : lang === 'pl'
+                ? 'Wyślij sekret w odpowiedzi'
+                : lang === 'de'
+                ? 'Geheimnis zurücksenden'
+                : 'Send a secret back'}
+            </span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+
+          <Link href="/request" className="astryx-btn-secondary w-full sm:w-auto justify-center h-10 px-4 text-xs">
+            <Send className="w-3.5 h-3.5" />
+            <span>
+              {lang === 'uk'
+                ? 'Запросити секрет'
+                : lang === 'pl'
+                ? 'Poproś o sekret'
+                : lang === 'de'
+                ? 'Geheimnis anfragen'
+                : 'Request a secret'}
+            </span>
+          </Link>
+        </div>
+
+        <p className="font-mono text-[11px] text-[var(--color-text-tertiary)]">
+          {lang === 'uk'
+            ? 'Безкоштовно й без реєстрації · до 10 000 символів · файли до 5 МБ · захист паролем'
+            : lang === 'pl'
+            ? 'Za darmo, bez rejestracji · do 10 000 znaków · pliki do 5 MB · ochrona hasłem'
+            : lang === 'de'
+            ? 'Kostenlos, ohne Registrierung · bis 10.000 Zeichen · Dateien bis 5 MB · Passwortschutz'
+            : 'Free, no signup · up to 10,000 chars · encrypted files up to 5 MB · password lock'}
+        </p>
+      </div>
     </div>
   );
 }

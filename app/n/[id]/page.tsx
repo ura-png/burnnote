@@ -1110,18 +1110,14 @@ export default function ViewNotePage() {
             </div>
           </div>
 
-          {/* Non-blocking Local Environment Risk Alert (Automation / Docked DevTools) */}
-          {(envRisk.isAutomated || envRisk.isDevToolsSuspected) && (
+          {/* Non-blocking Local Environment Risk Alert (Automation / WebDriver only — never warn on DevTools) */}
+          {envRisk.isAutomated && (
             <div className="p-3 rounded-[var(--radius-element)] astryx-badge-warning flex items-start gap-2.5 text-xs leading-relaxed">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                {envRisk.isAutomated
-                  ? lang === 'uk'
-                    ? 'Виявлено автоматизований браузер (WebDriver). Переконайтеся, що сторонні скрипти не перехоплюють екран перед розшифруванням.'
-                    : 'Automated browser environment (WebDriver) detected. Ensure no capture script is active before decrypting.'
-                  : lang === 'uk'
-                  ? 'Схоже, у браузері відкрито панель розробника (DevTools). Закрийте її перед розшифруванням для максимальної конфіденційності.'
-                  : 'Browser Developer Tools appear to be open. Close DevTools before decrypting for maximum privacy.'}
+                {lang === 'uk'
+                  ? 'Виявлено автоматизований браузер (WebDriver). Переконайтеся, що сторонні скрипти не перехоплюють екран перед розшифруванням.'
+                  : 'Automated browser environment (WebDriver) detected. Ensure no capture script is active before decrypting.'}
               </span>
             </div>
           )}
